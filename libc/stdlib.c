@@ -20,12 +20,13 @@ typedef struct blk {
 static int *heap_start = (int *)(1 * 1024 * 1024);
 static int *heap_end = (int *)(3 * 1024 * 1024 - 1);
 static blk *first;
+static blk *rover;          /* where the last search ended: next-fit, so allocating many small blocks stays linear */
 
 void v32_set_heap(void *start, void *end)
 {
     heap_start = (int *)start;
     heap_end = (int *)end;
-    first = NULL;
+    first = rover = NULL;
 }
 
 static blk *next_of(blk *b)
@@ -40,6 +41,7 @@ static void heap_init(void)
     first->size = (heap_end - heap_start + 1) - HDR;
     first->free = 1;
     first->prev = NULL;
+    rover = first;
 }
 
 static void carve(blk *b, int n)
@@ -64,12 +66,20 @@ void *malloc(size_t n)
         heap_init();
     if (n == 0)
         n = 1;
-    for (b = first; b; b = next_of(b))
+    b = rover;
+    do {
         if (b->free && b->size >= (int)n) {
+            blk *nx;
             carve(b, n);
             b->free = 0;
+            nx = next_of(b);
+            rover = nx ? nx : first;
             return (int *)b + HDR;
         }
+        b = next_of(b);
+        if (!b)
+            b = first;
+    } while (b != rover);
     errno = ENOMEM;
     return NULL;
 }
@@ -83,17 +93,24 @@ void free(void *p)
     b->free = 1;
     nx = next_of(b);
     if (nx && nx->free) {
+        if (rover == nx)
+            rover = b;
         b->size += HDR + nx->size;
         nx = next_of(b);
         if (nx)
             nx->prev = b;
     }
     if (b->prev && b->prev->free) {
+        if (rover == b)
+            rover = b->prev;
         b->prev->size += HDR + b->size;
         nx = next_of(b->prev);
         if (nx)
             nx->prev = b->prev;
+        b = b->prev;
     }
+    if (b < rover)
+        rover = b;                          /* the earliest hole is searched first again */
 }
 
 void *calloc(size_t count, size_t size)
@@ -128,6 +145,8 @@ void *realloc(void *p, size_t n)
     nx = next_of(b);
     if (nx && nx->free && b->size + HDR + nx->size >= (int)n) {
         blk *after;
+        if (rover == nx)
+            rover = b;
         b->size += HDR + nx->size;
         after = next_of(b);
         if (after)

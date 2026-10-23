@@ -5,7 +5,7 @@ Vircon32 C dialect the stock `compile` tool reads (and ordinary C beyond it) and
 `v32as` or the stock `assemble`.
 
 ```
-make -C src                              # builds src/v32cc (a C99 compiler and make are all it needs)
+make -C src                              # builds src/v32cc and the C library (lib/libc*.v32a); a C99 compiler and make are all it needs
 v32cc game.c -o game.asm                 # one step, like `compile`
 v32cc -c a.c; v32cc -c b.c               # separate compilation: a.v32o, b.v32o
 v32cc a.v32o b.v32o libx.v32a -o game.asm
@@ -26,12 +26,19 @@ v32as game.asm                           # -> game.vbin
   register spilling for deep expressions, `__atomic_*` / `__sync_*` and `<stdatomic.h>`.
 * `-g` writes the stock `asmfile,asmline,cfile,cline[,function]` debug file; `v32as -g --map` turns it into
   the address-to-C-line file `v32sim` reads.
+* The **stock Vircon32 headers** (`video.h`, `string.h`, `misc.h`, ...) are included unmodified and on the default path, so
+  programs written for the stock `compile` build as they are; `NULL` is -1 and pointers are true when not `NULL`, as there.
+* An **ISO C library** (`--hosted`): `string.h ctype.h stdlib.h stdio.h math.h time.h setjmp.h errno.h assert.h`, built by
+  v32cc itself into an archive. There is no terminal or file system on the console, so `stdout` goes through a hook and
+  files live in memory (see [include/hosted/README.md](include/hosted/README.md)).
+* **Self-hosting**: v32cc compiled by v32cc runs on the console (in the emulator) and compiles C files to the same objects
+  as the host build (`tests/selfhost.py`).
 * Conventions for operating-system code: `main(argc, argv)` filled in by a `v32_main_args` hook,
   `v32_main_exit(status)`, `-e` entry function, `-k` keep symbols, `--data-base`, `#texture` / `#sound` with
   `--rom-xml` for `packrom`.
 
 `v32cc --help` lists every option. Known limits: `uint8_t` and friends are not truncated, `long long` is 32
-bits, RAM is assumed zeroed at start-up, and there is no hosted C library yet.
+bits, RAM is assumed zeroed at start-up. The ISO library has no real console or file system behind it unless the environment supplies one.
 
 ## Tests
 
@@ -41,6 +48,8 @@ V32_AS=bin/v32as ...                          # also builds everything in the en
 V32_SIM, V32_PACKROM, V32_BIOS ...            # also runs each test as a cartridge in v32sim
 tests/linkerr.py V32CC WORKDIR                # link diagnostics, ROM definition output
 tools/nixcheck.py ...                         # builds and tests v32nix with v32cc alone
+tests/selfhost.py V32CC V32AS VRUN WORKDIR    # the compiler, built by itself, compiles its own sources on the console
+tests/difftest.py STOCKBIN VRUN V32CC WORKDIR tests/stock/*.c   # against the stock compiler (needs its `compile`)
 ```
 
 `ASSEMBLE` is the stock `assemble` (it builds without SDL if `SDL.h` is stubbed, it only uses it for the base
@@ -48,6 +57,7 @@ path) and `VRUN` is `tools/vrun` ([tools/build-vrun.sh](tools/build-vrun.sh), ag
 
 ## More
 
+* [docs/DESIGN.md](docs/DESIGN.md): how the compiler works, the ABI, and the decisions behind it.
 * [docs/OBJECT-FORMAT.md](docs/OBJECT-FORMAT.md): objects, archives and how linking works.
 * [docs/TOOLS.md](docs/TOOLS.md): what v32cc needs from, and gives to, `v32as`, `v32sim`, `v32dos`, `v32nix`.
 * [NOTES.md](NOTES.md): status and the to-do list.
