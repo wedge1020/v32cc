@@ -227,6 +227,7 @@ Obj *new_string_literal(int *data, int len)
     o->sdata = data;
     o->slen = len;
     o->label = xformat("__literal_string_%d", string_counter++);
+    o->skey = o->label;
     map_put(&string_map, k, o);
     if (tu_tail)
         tu_tail = tu_tail->next = o;
@@ -946,7 +947,7 @@ static Type *enum_specifier(Token **rest, Token *tok)
 
 /* ------------------------------------------------------- declarations */
 
-static int is_const_object(Type *ty)
+int is_const_object(Type *ty)
 {
     while (ty->kind == TY_ARRAY)
         ty = ty->base;

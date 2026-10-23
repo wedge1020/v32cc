@@ -18,6 +18,8 @@ int opt_keep_data;
 static Map defs;                /* external name -> canonical definition */
 static Map str_defs;            /* string contents -> canonical literal */
 static Map reported;
+static Map *unit_maps;          /* per unit: key -> unit-local object (statics, strings, anonymous) */
+static int n_units;
 
 Obj *obj_canon(Obj *o)
 {
@@ -104,16 +106,21 @@ Image *link_programs(Vec *programs)
     Vec work;
     int pi, i;
     long addr = opt_data_base;
+    int string_labels = 0;
     int string_ok = 0;
     (void)string_ok;
     memset(&work, 0, sizeof work);
 
     /* ---- pass 1: file numbers, canonical definitions */
+    n_units = programs->len;
+    unit_maps = xalloc(sizeof(Map) * (size_t)(n_units ? n_units : 1));
     for (pi = 0; pi < programs->len; pi++) {
         Program *p = programs->data[pi];
         Obj *o;
         for (o = p->globals; o; o = o->next) {
             o->file_no = pi;
+            if (o->is_string || o->is_static || !o->name[0])
+                map_put(&unit_maps[pi], o->is_string ? o->skey : o->name, o);
             if (o->is_string) {
                 Buf key;
                 char *k;
@@ -215,7 +222,7 @@ Image *link_programs(Vec *programs)
             if (o->def && o->def != o)
                 continue;               /* not canonical */
             if (o->is_string) {
-                /* label was assigned by the parser */
+                o->label = xformat("__literal_string_%d", string_labels++);
                 vec_push(&img->rom, o);
                 continue;
             }
@@ -247,4 +254,85 @@ Image *link_programs(Vec *programs)
     }
     img->ram_end = addr;
     return img;
+}
+
+/* ------------------------------------------------------------- relocation */
+
+Obj *link_lookup(int unit, const char *key)
+{
+    if (key[0] == '~') {
+        Obj *o = map_get(&unit_maps[unit], key + 1);
+        return o ? obj_canon(o) : NULL;
+    }
+    return map_get(&defs, key);
+}
+
+/* Replaces the markers that gen.c leaves in the code of fn (see there). */
+char *relocate_text(Obj *fn, const char *text)
+{
+    Buf b;
+    const char *p;
+    memset(&b, 0, sizeof b);
+    for (p = text; *p; p++) {
+        const char *end;
+        char kind, *body, *plus;
+        long off = 0;
+        Obj *o;
+        if (*p != '\x01') {
+            buf_putc(&b, *p);
+            continue;
+        }
+        end = strchr(p, '\x02');
+        if (!end)
+            fatal("internal error: unterminated relocation marker in '%s'", fn->name);
+        kind = p[1];
+        if (kind == 'U') {
+            if (fn->file_no)
+                buf_printf(&b, "_u%d", fn->file_no);
+            p = end;
+            continue;
+        }
+        body = xstrndup(p + 2, (int)(end - p - 2));
+        plus = strrchr(body, '+');
+        if (plus) {
+            off = strtol(plus + 1, NULL, 10);
+            *plus = 0;
+        }
+        o = link_lookup(fn->file_no, body);
+        if (!o || (o->is_function ? o->body == NULL : !o->is_definition)) {
+            /* undefined: reported while marking, or allowed by --allow-undefined */
+            const char *nm = body[0] == '~' ? body + 1 : body;
+            if (opt_allow_undefined) {
+                if (kind == 'F')
+                    buf_printf(&b, "__function_%s", sanitize(nm));
+                else
+                    buf_puts(&b, "0");
+            } else {
+                Obj dummy;
+                memset(&dummy, 0, sizeof dummy);
+                dummy.name = (char *)nm;
+                report_undefined(&dummy);
+            }
+            p = end;
+            continue;
+        }
+        if (kind == 'F' && !o->is_function)
+            error_tok(fn->tok, "'%s' is used as a function in '%s' but is defined as data", o->name, fn->name);
+        else if (kind == 'R' && !obj_in_rom(o))
+            error_tok(fn->tok,
+                      "'%s' is declared const in '%s' but defined as writable data (declare it the same way everywhere)",
+                      o->name, fn->name);
+        else if (kind == 'M' && (o->is_function || obj_in_rom(o)))
+            error_tok(fn->tok,
+                      "'%s' is read-only data but '%s' treats it as writable (declare it const there too)",
+                      o->name, fn->name);
+        if (!o->label)
+            fatal("internal error: '%s' has no label (it was not linked)", o->name);
+        if (kind == 'M' && off)
+            buf_printf(&b, "%ld", o->addr + off);
+        else
+            buf_puts(&b, o->label);
+        p = end;
+    }
+    return buf_take(&b);
 }

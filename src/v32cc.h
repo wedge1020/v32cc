@@ -208,6 +208,7 @@ Type *array_of(Type *base, int len);
 Type *enum_type(void);
 Type *struct_type(void);
 Type *qualify(Type *t, int is_const, int is_volatile);
+int is_const_object(Type *ty);          /* const-qualified (or array of const) */
 Type *get_common_type(Type *a, Type *b);
 char *type_name(Type *t);               /* for diagnostics */
 int type_words(Type *t);                /* size, 1 for void */
@@ -369,6 +370,11 @@ struct Obj {
     char *embed_path;
     char *embed_resolved;
     int embed_words;
+
+    /* separate compilation */
+    char *skey;                 /* unit-local key of a string literal (its label as first assigned) */
+    char *asm_text;             /* generated code of a function, with relocation markers (see gen.c) */
+    int uses_udivmod;           /* the code calls the __v32cc_udivmod helper */
 };
 
 /* An initializer image for a global: flat list of cells covering [0,size).
@@ -429,5 +435,23 @@ extern int opt_no_crt;
 typedef struct { int asm_line; File *file; int src_line; char *func; } LineMapEntry;
 extern Vec line_map;
 void gen_image(Image *img, FILE *out, const char *asm_path);
+void gen_function_text(Obj *fn);        /* generate fn->asm_text (markers unresolved) */
+char *sym_key(Obj *o);                  /* key naming o inside its unit; "~..." when unit-local */
+
+/* --------------------------------------------------------------- objfile.c */
+
+#define V32O_MAGIC "V32O 1"
+#define V32A_MAGIC "V32A 1"
+int objfile_is_object(const char *data);
+int objfile_is_archive(const char *data);
+void write_object(Program *prog, FILE *fp);
+Program *read_object(const char *data, const char *name);
+void write_archive(Vec *names, Vec *datas, FILE *fp);
+void read_archive(const char *data, Vec *names, Vec *datas);
+char *read_whole_file(const char *path);
+
+/* link.c: resolve a marker key as seen from unit `unit` (NULL when undefined) */
+Obj *link_lookup(int unit, const char *key);
+char *relocate_text(Obj *fn, const char *text);   /* resolve the markers of fn's code */
 
 #endif

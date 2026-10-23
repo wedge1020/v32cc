@@ -38,7 +38,7 @@ static int lbl_counter;
 
 static void emit(const char *fmt, ...)
 {
-    char tmp[512];
+    char tmp[2048];
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(tmp, sizeof tmp, fmt, ap);
@@ -46,6 +46,46 @@ static void emit(const char *fmt, ...)
     buf_puts(out, "  ");
     buf_puts(out, tmp);
     buf_putc(out, '\n');
+}
+
+/* ---------------------------------------------------------- relocation markers
+ *
+ * Code is generated before addresses and final labels are known (it may even
+ * be written to an object file first), so a reference to something that the
+ * linker decides is written as a marker:  \x01 KIND KEY [+OFF] \x02
+ *   F  label of a function            R  label of read-only data
+ *   M  RAM operand: the %define'd name of a variable, or its address + OFF
+ *   U  suffix that keeps this unit's local labels apart from other units'
+ * KEY names the object: its name, or "~name" for a static, a string literal
+ * or an anonymous object of the unit being compiled.  The link step replaces
+ * every marker (see relocate() in link.c). */
+char *sym_key(Obj *o)
+{
+    if (o->is_string)
+        return xformat("~%s", o->skey ? o->skey : o->label);
+    if (o->is_static || !o->name[0])
+        return xformat("~%s", o->name);
+    return o->name;
+}
+
+static char *mark(char kind, Obj *o, long off)
+{
+    if (off)
+        return xformat("\x01%c%s+%ld\x02", kind, sym_key(o), off);
+    return xformat("\x01%c%s\x02", kind, sym_key(o));
+}
+
+#define UNIT_MARK "\x01U\x02"
+
+/* Is the data of o read-only?  Known from the definition when the unit has it
+ * (or the link already found it); otherwise a const declaration is assumed to
+ * refer to ROM, and the link checks that the definition agrees. */
+static int sym_rom(Obj *o)
+{
+    Obj *c = obj_canon(o);
+    if (c->is_definition)
+        return obj_in_rom(c);
+    return is_const_object(c->ty);
 }
 
 static void emit_label(const char *name)
@@ -56,7 +96,7 @@ static void emit_label(const char *name)
 
 static char *new_label(const char *kind)
 {
-    return xformat("__%s_%d", kind, lbl_counter++);
+    return xformat("__%s_%d" UNIT_MARK, kind, lbl_counter++);
 }
 
 static void fmt_imm(long long v, char *buf)
@@ -130,10 +170,7 @@ static void mem_str(Mem *m, char *buf)
             sprintf(buf, "BP%+ld", m->off);
         break;
     case M_GLOBAL:
-        if (m->off == 0)
-            strcpy(buf, m->obj->label);
-        else
-            sprintf(buf, "%ld", m->obj->addr + m->off);
+        strcpy(buf, mark('M', m->obj, m->off));
         break;
     case M_REG:
         if (m->off == 0)
@@ -151,14 +188,14 @@ static void mem_add(Mem *m, long k)
 
 static void load(int r, Mem *m)
 {
-    char s[64];
+    char s[512];
     mem_str(m, s);
     emit("mov R%d, [%s]", r, s);
 }
 
 static void store(Mem *m, int r)
 {
-    char s[64];
+    char s[512];
     mem_str(m, s);
     emit("mov [%s], R%d", s, r);
 }
@@ -166,17 +203,14 @@ static void store(Mem *m, int r)
 /* address of the memory described by m, into register r */
 static void mem_addr(Mem *m, int r)
 {
-    char s[64];
+    char s[512];
     switch (m->kind) {
     case M_BP:
         mem_str(m, s);
         emit("lea R%d, [%s]", r, s);
         break;
     case M_GLOBAL:
-        if (m->off == 0)
-            emit("mov R%d, %s", r, m->obj->label);
-        else
-            emit("mov R%d, %ld", r, m->obj->addr + m->off);
+        emit("mov R%d, %s", r, mark('M', m->obj, m->off));
         break;
     case M_REG:
         if (m->off == 0) {
@@ -200,10 +234,7 @@ static void load_addr(Obj *o, int r)
             emit("mov R%d, BP", r);
         return;
     }
-    o = obj_canon(o);
-    if (!o->label)
-        fatal("internal error: object '%s' has no label (not linked)", o->name);
-    emit("mov R%d, %s", r, o->label);
+    emit("mov R%d, %s", r, mark(o->is_function || obj_canon(o)->is_function ? 'F' : sym_rom(o) ? 'R' : 'M', o, 0));
 }
 
 static void lvalue_mem(Node *n, int r, Mem *m);
@@ -257,8 +288,7 @@ static void lvalue_mem(Node *n, int r, Mem *m)
             m->off = o->offset;
             return;
         }
-        o = obj_canon(o);
-        if (o->is_function || obj_in_rom(o)) {
+        if (o->is_function || obj_canon(o)->is_function || sym_rom(o)) {
             load_addr(o, r);
             m->kind = M_REG;
             m->reg = r;
@@ -591,14 +621,14 @@ static void gen_funcall(Node *n, int r)
 
     if (n->lhs->kind == ND_VAR && !n->lhs->var->is_local && n->lhs->var->is_function) {
         direct = 1;
-        callee = obj_canon(n->lhs->var);
+        callee = n->lhs->var;
     } else if (n->lhs->kind == ND_ADDR && n->lhs->lhs->kind == ND_VAR && n->lhs->lhs->var->is_function) {
         direct = 1;
-        callee = obj_canon(n->lhs->lhs->var);
+        callee = n->lhs->lhs->var;
     } else if (n->lhs->kind == ND_DEREF && n->lhs->lhs->ty->kind == TY_PTR && n->lhs->lhs->kind == ND_VAR &&
                n->lhs->lhs->var->is_function) {
         direct = 1;
-        callee = obj_canon(n->lhs->lhs->var);
+        callee = n->lhs->lhs->var;
     }
 
     base = r;
@@ -678,9 +708,7 @@ static void gen_funcall(Node *n, int r)
     }
 
     if (direct) {
-        if (!callee->label)
-            fatal("internal error: function '%s' has no label", callee->name);
-        emit("call %s", callee->label);
+        emit("call %s", mark('F', callee, 0));
     } else {
         emit("call R%d", creg);
     }
@@ -989,7 +1017,7 @@ static void gen_branch(Node *n, int r, const char *label, int jump_if)
 static void loop_label(Node *target, const char *suffix, char *buf)
 {
     const char *kind = target->kind == ND_DO ? "do" : target->kind == ND_SWITCH ? "switch" : "for";
-    sprintf(buf, "__%s_%d_%s", kind, target->id, suffix);
+    sprintf(buf, "__%s_%d_%s" UNIT_MARK, kind, target->id, suffix);
 }
 
 static void gen_asm(Node *n)
@@ -1008,8 +1036,9 @@ static void gen_asm(Node *n)
             } else if (sg->var->is_local) {
                 buf_printf(&b, "[BP%+d]", sg->var->offset);
             } else {
-                Obj *v = obj_canon(sg->var);
-                buf_printf(&b, sg->want_addr ? "%s" : "[%s]", v->label);
+                Obj *v = sg->var;
+                char kind = v->is_function || obj_canon(v)->is_function ? 'F' : sym_rom(v) ? 'R' : 'M';
+                buf_printf(&b, sg->want_addr ? "%s" : "[%s]", mark(kind, v, 0));
             }
         }
         t = buf_take(&b);
@@ -1126,13 +1155,13 @@ static void gen_stmt(Node *n, int is_tail)
     }
 
     case ND_LABEL:
-        emit_label(n->unique_label);
+        emit_label(xformat("%s" UNIT_MARK, n->unique_label));
         gen_stmt(n->lhs, is_tail);
         return;
 
     case ND_GOTO:
         if (n->unique_label)
-            emit("jmp %s", n->unique_label);
+            emit("jmp %s" UNIT_MARK, n->unique_label);
         return;
 
     case ND_BREAK:
@@ -1165,7 +1194,7 @@ static void gen_stmt(Node *n, int is_tail)
             }
         }
         if (!is_tail)
-            emit("jmp %s_return", cur_fn->label);
+            emit("jmp %s_return", mark('F', cur_fn, 0));
         return;
     }
 
@@ -1182,40 +1211,43 @@ static void gen_stmt(Node *n, int is_tail)
 
 /* ---------------------------------------------------------------- functions */
 
-static void gen_function(Obj *fn, Buf *text)
+void gen_function_text(Obj *fn)
 {
-    Buf body;
+    Buf body, text;
     int frame;
     memset(&body, 0, sizeof body);
+    memset(&text, 0, sizeof text);
 
     cur_fn = fn;
     temp_cur = temp_max = max_out = 0;
     reg_base = 0;
+    need_udivmod = 0;
     out = &body;
     gen_stmt(fn->body, 1);
     frame = fn->stack_size + temp_max + max_out;
+    fn->uses_udivmod = need_udivmod;
 
-    out = text;
-    emit_label(fn->label);
+    out = &text;
+    emit_label(mark('F', fn, 0));
     if (opt_debug_info)
-        buf_printf(text, "@@F %d %s|%s\n", fn->line, fn->src_file ? fn->src_file : "?", fn->name);
+        buf_printf(&text, "@@F %d %s|%s\n", fn->line, fn->src_file ? fn->src_file : "?", fn->name);
     if (fn->is_naked) {
         /* no frame: the body is hand-written asm and supplies its own ret */
-        buf_puts(text, body.data ? body.data : "");
-        buf_putc(text, '\n');
-        cur_fn = NULL;
-        return;
+        buf_puts(&text, body.data ? body.data : "");
+        buf_putc(&text, '\n');
+    } else {
+        emit("push BP");
+        emit("mov BP, SP");
+        if (frame)
+            emit("isub SP, %d", frame);
+        buf_puts(&text, body.data ? body.data : "");
+        buf_printf(&text, "%s_return:\n", mark('F', fn, 0));
+        emit("mov SP, BP");
+        emit("pop BP");
+        emit("ret");
+        buf_putc(&text, '\n');
     }
-    emit("push BP");
-    emit("mov BP, SP");
-    if (frame)
-        emit("isub SP, %d", frame);
-    buf_puts(text, body.data ? body.data : "");
-    buf_printf(text, "%s_return:\n", fn->label);
-    emit("mov SP, BP");
-    emit("pop BP");
-    emit("ret");
-    buf_putc(text, '\n');
+    fn->asm_text = buf_take(&text);
     cur_fn = NULL;
 }
 
@@ -1554,8 +1586,15 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
         }
     }
 
-    for (i = 0; i < im->funcs.len; i++)
-        gen_function(im->funcs.data[i], &text);
+    need_udivmod = 0;
+    for (i = 0; i < im->funcs.len; i++) {
+        Obj *fn = im->funcs.data[i];
+        if (!fn->asm_text)
+            gen_function_text(fn);
+        if (fn->uses_udivmod)
+            need_udivmod = 1;
+        buf_puts(&text, relocate_text(fn, fn->asm_text));
+    }
 
     if (need_udivmod)
         buf_puts(&text, udivmod_routine);
