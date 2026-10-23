@@ -1,0 +1,65 @@
+// vrun: minimal headless runner for testing v32cc output on the real
+// Vircon32 CPU core (ComputerSoftware/DesktopEmulator/ConsoleLogic).
+//
+//   vrun prog.vbin [-f frames] [-d count] [-a addr]   prog.vbin: `assemble -b` output,
+//                                              loaded as the BIOS ROM
+// Runs until the CPU halts (or `frames` frames), then prints the first
+// `count` RAM words as signed integers, one per line, and "STATUS halted|timeout".
+// Word 0..3 of the BIOS image are the hardware-error vector (must be `hlt`s).
+#include "V32Console.hpp"
+#include <cstdio>
+#include <cstring>
+#include <cstdlib>
+#include <fstream>
+#include <vector>
+using namespace V32;
+int main(int argc, char** argv)
+{
+    Callbacks::ClearScreen = [](GPUColor){};
+    Callbacks::DrawQuad = [](GPUQuad&){};
+    Callbacks::SetMultiplyColor = [](GPUColor){};
+    Callbacks::SetBlendingMode = [](int){};
+    Callbacks::SelectTexture = [](int){};
+    Callbacks::LoadTexture = [](int, void*){};
+    Callbacks::UnloadCartridgeTextures = [](){};
+    Callbacks::UnloadBiosTexture = [](){};
+    Callbacks::LogLine = [](const std::string&){};
+    Callbacks::ThrowException = [](const std::string& s){ fprintf(stderr, "vrun: %s\n", s.c_str()); exit(2); };
+    const char *vbin = nullptr, *bios = nullptr, *cart = nullptr;
+    int frames = 600, dump = 16, start = 0;
+    for (int i = 1; i < argc; i++) {
+        if (!strcmp(argv[i], "-f") && i + 1 < argc) frames = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-d") && i + 1 < argc) dump = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "-a") && i + 1 < argc) start = (int)strtol(argv[++i], nullptr, 0);
+        else if (!strcmp(argv[i], "--bios") && i + 1 < argc) bios = argv[++i];
+        else if (!strcmp(argv[i], "--cart") && i + 1 < argc) cart = argv[++i];
+        else if (argv[i][0] != '-' && !vbin) vbin = argv[i];
+        else { fprintf(stderr, "vrun: bad argument %s\n", argv[i]); return 2; }
+    }
+    if (!vbin && !(bios && cart)) {
+        fprintf(stderr, "usage: vrun prog.vbin [-f frames] [-d count] [-a addr]\n"
+                        "       vrun --bios BIOS.v32 --cart CART.v32 [-f frames] [-d count] [-a addr]\n");
+        return 2;
+    }
+    static V32Console con;
+    std::vector<V32Word> w;
+    if (vbin) {
+        std::ifstream in(vbin, std::ios::binary);
+        if (!in) { fprintf(stderr, "vrun: cannot open %s\n", vbin); return 2; }
+        char sig[8]; uint32_t n;
+        in.read(sig, 8); in.read((char*)&n, 4);
+        if (memcmp(sig, "V32-VBIN", 8)) { fprintf(stderr, "vrun: not a VBIN\n"); return 2; }
+        w.resize(n);
+        in.read((char*)w.data(), n * 4);
+        con.BiosProgramROM.Connect(w.data(), n);
+    } else {
+        con.LoadBios(bios);
+        con.LoadCartridge(cart);
+    }
+    con.SetPower(true);
+    int f = 0;
+    for (; f < frames && !con.IsCPUHalted(); f++) con.RunNextFrame();
+    for (int i = 0; i < dump; i++) printf("%d\n", con.RAM.Memory[start + i].AsInteger);
+    printf("STATUS %s\n", con.IsCPUHalted() ? "halted" : "timeout");
+    return 0;
+}

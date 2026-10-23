@@ -1,0 +1,1464 @@
+/* parse_decl.c -- scopes, declaration specifiers and declarators, struct /
+ * union / enum, global declarations and function definitions.
+ *
+ * Dialect: besides standard C declarators this accepts the Vircon32 SDK
+ * spellings, where the array and function parts come BEFORE the name:
+ *     int[4] a;      int[2][3] m;      int(int, int)* fp;     int(int)*[2] t;
+ * Both are handled by type_prefix(), which simply applies an abstract
+ * declarator to the base type before the real declarator is read.
+ */
+#include "parse.h"
+#include <ctype.h>
+
+Scope *scope;
+Obj *current_fn;
+Obj *current_init_obj;
+int next_label_id = 1;
+int opt_strict_dialect;
+int opt_tag_as_type = 1;
+
+static Scope *file_scope;
+static Obj *tu_head, *tu_tail;
+static int cur_off, max_off;
+static int anon_counter;
+static Map string_map;
+static Map warned;
+static int string_counter;
+static Node *pending_gotos, *pending_labels;
+
+void warn_once(Token *tok, const char *key, const char *msg)
+{
+    if (map_get(&warned, key))
+        return;
+    map_put(&warned, key, (void *)1);
+    warn_tok(tok, "%s", msg);
+}
+
+/* ---------------------------------------------------------------- scopes */
+
+void enter_scope(void)
+{
+    Scope *sc = xalloc(sizeof(Scope));
+    sc->next = scope;
+    scope = sc;
+}
+
+void leave_scope(void)
+{
+    scope = scope->next;
+}
+
+VarScope *find_var_name(const char *name)
+{
+    Scope *sc;
+    for (sc = scope; sc; sc = sc->next) {
+        VarScope *v = map_get(&sc->vars, name);
+        if (v)
+            return v;
+    }
+    return NULL;
+}
+
+VarScope *find_var(Token *tok)
+{
+    Scope *sc;
+    if (tok->kind != TK_IDENT)
+        return NULL;
+    for (sc = scope; sc; sc = sc->next) {
+        VarScope *v = map_get_n(&sc->vars, tok->loc, tok->len);
+        if (v)
+            return v;
+    }
+    return NULL;
+}
+
+Type *find_tag(Token *tok)
+{
+    Scope *sc;
+    for (sc = scope; sc; sc = sc->next) {
+        Type *t = map_get_n(&sc->tags, tok->loc, tok->len);
+        if (t)
+            return t;
+    }
+    return NULL;
+}
+
+Type *find_tag_here(Token *tok)
+{
+    return map_get_n(&scope->tags, tok->loc, tok->len);
+}
+
+Type *find_typedef(Token *tok)
+{
+    VarScope *sc;
+    if (tok->kind != TK_IDENT)
+        return NULL;
+    sc = find_var(tok);
+    if (sc)
+        return sc->type_def;
+    if (opt_tag_as_type)
+        return find_tag(tok);
+    return NULL;
+}
+
+VarScope *push_scope(const char *name)
+{
+    VarScope *sc = xalloc(sizeof(VarScope));
+    map_put(&scope->vars, name, sc);
+    return sc;
+}
+
+void push_tag_scope(Token *tok, Type *ty)
+{
+    map_put_n(&scope->tags, tok->loc, tok->len, ty);
+}
+
+char *new_unique_name(void)
+{
+    return xformat("__v32cc_anon_%d", anon_counter++);
+}
+
+/* ------------------------------------------------------------ objects */
+
+static Obj *new_obj_(const char *name, Type *ty)
+{
+    Obj *o = xalloc(sizeof(Obj));
+    o->name = xstrdup(name);
+    o->ty = ty;
+    return o;
+}
+
+void note_ref(Obj *o)
+{
+    Vec *refs = NULL;
+    if (current_fn)
+        refs = &current_fn->refs;
+    else if (current_init_obj)
+        refs = &current_init_obj->refs;
+    if (!refs || !o)
+        return;
+    if (refs->len && refs->data[refs->len - 1] == o)
+        return;
+    vec_push(refs, o);
+}
+
+Obj *new_lvar(const char *name, Type *ty)
+{
+    Obj *v = new_obj_(name, ty);
+    int sz = type_words(ty);
+    if (ty->kind == TY_ARRAY || ty->kind == TY_STRUCT || ty->kind == TY_UNION)
+        sz = ty->size;
+    v->is_local = 1;
+    cur_off += sz;
+    v->offset = -cur_off;
+    if (cur_off > max_off)
+        max_off = cur_off;
+    if (name && name[0])
+        push_scope(name)->var = v;
+    if (current_fn) {
+        v->next = current_fn->locals;
+        current_fn->locals = v;
+    }
+    return v;
+}
+
+/* An array of unknown length gets its size from its initializer: give the
+ * local its real storage (the zero-sized slot it got at first stays unused). */
+void resize_last_lvar(Obj *v, Type *newty)
+{
+    v->ty = newty;
+    cur_off += newty->size;
+    v->offset = -cur_off;
+    if (cur_off > max_off)
+        max_off = cur_off;
+}
+
+Obj *new_gvar(const char *name, Type *ty, int is_static)
+{
+    Obj *v = new_obj_(name, ty);
+    v->is_static = is_static;
+    v->file_no = 0;
+    if (tu_tail)
+        tu_tail = tu_tail->next = v;
+    else
+        tu_head = tu_tail = v;
+    if (name && name[0])
+        push_scope(name)->var = v;
+    return v;
+}
+
+static Obj *new_global_nameless(const char *name, Type *ty)
+{
+    /* appended to the TU list but not entered in any scope */
+    Obj *v = new_obj_(name, ty);
+    v->is_static = 1;
+    if (tu_tail)
+        tu_tail = tu_tail->next = v;
+    else
+        tu_head = tu_tail = v;
+    return v;
+}
+
+Obj *new_anon_gvar(Type *ty)
+{
+    Obj *v = new_global_nameless(new_unique_name(), ty);
+    v->is_definition = 1;
+    return v;
+}
+
+Obj *new_string_literal(int *data, int len)
+{
+    Buf key;
+    Obj *o;
+    int i;
+    char *k;
+    memset(&key, 0, sizeof key);
+    for (i = 0; i < len; i++)
+        buf_printf(&key, "%d,", data[i]);
+    k = buf_take(&key);
+    o = map_get(&string_map, k);
+    if (o)
+        return o;
+    o = new_obj_("", array_of(ty_int, len + 1));
+    o->is_static = 1;
+    o->is_string = 1;
+    o->is_definition = 1;
+    o->is_const_data = 1;
+    o->sdata = data;
+    o->slen = len;
+    o->label = xformat("__literal_string_%d", string_counter++);
+    map_put(&string_map, k, o);
+    if (tu_tail)
+        tu_tail = tu_tail->next = o;
+    else
+        tu_head = tu_tail = o;
+    return o;
+}
+
+/* ------------------------------------------------------------- keywords */
+
+static const char *keywords[] = {
+    "void", "char", "short", "int", "long", "float", "double", "signed", "unsigned",
+    "_Bool", "bool", "struct", "union", "enum", "typedef", "static", "extern", "const",
+    "volatile", "register", "auto", "inline", "restrict", "__restrict", "__restrict__",
+    "_Noreturn", "if", "else", "for", "while", "do", "switch", "case", "default", "break",
+    "continue", "goto", "return", "sizeof", "_Alignof", "asm", "__asm__", "__asm", "embedded",
+    "_Static_assert", "__attribute__", "__attribute", "__extension__", "__inline", "__inline__",
+    "__volatile__", "__const", "__const__", "__signed__", "_Thread_local", "__thread", "_Atomic",
+    "__alignof__", "__alignof", NULL
+};
+
+static Map keyword_map;
+
+static void convert_keywords(Token *tok)
+{
+    int i;
+    if (!keyword_map.cap)
+        for (i = 0; keywords[i]; i++)
+            map_put(&keyword_map, keywords[i], (void *)1);
+    for (; tok->kind != TK_EOF; tok = tok->next)
+        if (tok->kind == TK_IDENT && map_get_n(&keyword_map, tok->loc, tok->len))
+            tok->kind = TK_KEYWORD;
+}
+
+void skip_attributes(Token **rest, Token *tok)
+{
+    while (tok_equal(tok, "__attribute__") || tok_equal(tok, "__attribute") || tok_equal(tok, "__extension__")) {
+        int depth = 0;
+        if (tok_equal(tok, "__extension__")) {
+            tok = tok->next;
+            continue;
+        }
+        tok = tok->next;
+        if (!tok_equal(tok, "(")) {
+            error_tok(tok, "expected '(' after __attribute__");
+            break;
+        }
+        do {
+            if (tok_equal(tok, "("))
+                depth++;
+            else if (tok_equal(tok, ")"))
+                depth--;
+            tok = tok->next;
+        } while (depth > 0 && tok->kind != TK_EOF);
+    }
+    *rest = tok;
+}
+
+/* ----------------------------------------------------------- type names */
+
+int is_typename(Token *tok)
+{
+    static const char *names[] = {
+        "void", "_Bool", "bool", "char", "short", "int", "long", "float", "double", "struct",
+        "union", "enum", "typedef", "static", "extern", "_Alignas", "signed", "unsigned",
+        "const", "volatile", "auto", "register", "restrict", "__restrict", "__restrict__",
+        "_Noreturn", "inline", "__inline", "__inline__", "_Thread_local", "__thread", "_Atomic",
+        "embedded", "__attribute__", "__attribute", "__extension__", "__const", "__const__",
+        "__volatile__", "__signed__", NULL
+    };
+    int i;
+    if (tok->kind == TK_KEYWORD || tok->kind == TK_IDENT) {
+        for (i = 0; names[i]; i++)
+            if (tok_equal(tok, names[i]))
+                return 1;
+    }
+    return find_typedef(tok) != NULL;
+}
+
+static Type *struct_union_decl(Token **rest, Token *tok, int is_union);
+static Type *enum_specifier(Token **rest, Token *tok);
+static Type *type_suffix(Token **rest, Token *tok, Type *ty);
+
+Type *declspec(Token **rest, Token *tok, VarAttr *attr)
+{
+    enum {
+        VOID = 1 << 0, BOOL = 1 << 2, CHAR = 1 << 4, SHORT = 1 << 6, INT = 1 << 8,
+        LONG = 1 << 10, FLOAT = 1 << 12, DOUBLE = 1 << 14, OTHER = 1 << 16,
+        SIGNED = 1 << 17, UNSIGNED = 1 << 18
+    };
+    Type *ty = ty_int;
+    int counter = 0;
+    int is_const = 0, is_volatile = 0;
+    Token *start = tok;
+    int saw_any = 0;
+
+    while (is_typename(tok)) {
+        Type *ty2;
+        saw_any = 1;
+
+        if (tok_equal(tok, "typedef") || tok_equal(tok, "static") || tok_equal(tok, "extern") ||
+            tok_equal(tok, "inline") || tok_equal(tok, "__inline") || tok_equal(tok, "__inline__") ||
+            tok_equal(tok, "_Thread_local") || tok_equal(tok, "__thread") ||
+            tok_equal(tok, "embedded") || tok_equal(tok, "_Noreturn")) {
+            if (!attr) {
+                error_tok(tok, "storage class specifier is not allowed in this context");
+            } else {
+                if (tok_equal(tok, "typedef")) attr->is_typedef = 1;
+                else if (tok_equal(tok, "static")) attr->is_static = 1;
+                else if (tok_equal(tok, "extern")) attr->is_extern = 1;
+                else if (tok_equal(tok, "embedded")) attr->is_embedded = 1;
+                else if (tok_equal(tok, "_Noreturn")) attr->is_noreturn = 1;
+                else if (tok_equal(tok, "inline") || tok_equal(tok, "__inline") || tok_equal(tok, "__inline__"))
+                    attr->is_inline = 1;
+            }
+            tok = tok->next;
+            continue;
+        }
+
+        if (tok_equal(tok, "const") || tok_equal(tok, "__const") || tok_equal(tok, "__const__")) {
+            is_const = 1;
+            tok = tok->next;
+            continue;
+        }
+        if (tok_equal(tok, "volatile") || tok_equal(tok, "__volatile__")) {
+            is_volatile = 1;
+            tok = tok->next;
+            continue;
+        }
+        if (tok_equal(tok, "auto") || tok_equal(tok, "register") || tok_equal(tok, "restrict") ||
+            tok_equal(tok, "__restrict") || tok_equal(tok, "__restrict__") || tok_equal(tok, "_Atomic") ||
+            tok_equal(tok, "__signed__")) {
+            if (tok_equal(tok, "__signed__"))
+                counter += SIGNED;
+            tok = tok->next;
+            continue;
+        }
+        if (tok_equal(tok, "__attribute__") || tok_equal(tok, "__attribute") || tok_equal(tok, "__extension__")) {
+            skip_attributes(&tok, tok);
+            continue;
+        }
+        if (tok_equal(tok, "_Alignas")) {
+            error_tok(tok, "_Alignas is not supported");
+            tok = tok->next;
+            continue;
+        }
+
+        /* user-defined and tagged types */
+        ty2 = find_typedef(tok);
+        if (tok_equal(tok, "struct") || tok_equal(tok, "union") || tok_equal(tok, "enum") || ty2) {
+            if (counter)
+                break;
+            if (tok_equal(tok, "struct"))
+                ty = struct_union_decl(&tok, tok->next, 0);
+            else if (tok_equal(tok, "union"))
+                ty = struct_union_decl(&tok, tok->next, 1);
+            else if (tok_equal(tok, "enum"))
+                ty = enum_specifier(&tok, tok->next);
+            else {
+                ty = ty2;
+                tok = tok->next;
+            }
+            counter += OTHER;
+            continue;
+        }
+
+        if (tok_equal(tok, "void")) counter += VOID;
+        else if (tok_equal(tok, "_Bool") || tok_equal(tok, "bool")) counter += BOOL;
+        else if (tok_equal(tok, "char")) counter += CHAR;
+        else if (tok_equal(tok, "short")) counter += SHORT;
+        else if (tok_equal(tok, "int")) counter += INT;
+        else if (tok_equal(tok, "long")) counter += LONG;
+        else if (tok_equal(tok, "float")) counter += FLOAT;
+        else if (tok_equal(tok, "double")) counter += DOUBLE;
+        else if (tok_equal(tok, "signed")) counter |= SIGNED;
+        else if (tok_equal(tok, "unsigned")) counter |= UNSIGNED;
+        else {
+            error_tok(tok, "unexpected token in declaration specifiers");
+            tok = tok->next;
+            continue;
+        }
+
+        switch (counter) {
+        case VOID:
+            ty = ty_void;
+            break;
+        case BOOL:
+            ty = ty_bool;
+            break;
+        case CHAR: case SIGNED + CHAR: case SHORT: case SHORT + INT: case SIGNED + SHORT:
+        case SIGNED + SHORT + INT: case INT: case SIGNED: case SIGNED + INT: case LONG:
+        case LONG + INT: case SIGNED + LONG: case SIGNED + LONG + INT: case LONG + LONG:
+        case LONG + LONG + INT: case SIGNED + LONG + LONG: case SIGNED + LONG + LONG + INT:
+            ty = ty_int;
+            break;
+        case UNSIGNED + CHAR: case UNSIGNED + SHORT: case UNSIGNED + SHORT + INT: case UNSIGNED:
+        case UNSIGNED + INT: case UNSIGNED + LONG: case UNSIGNED + LONG + INT:
+        case UNSIGNED + LONG + LONG: case UNSIGNED + LONG + LONG + INT:
+            ty = ty_uint;
+            break;
+        case FLOAT: case DOUBLE: case LONG + DOUBLE:
+            ty = ty_float;
+            break;
+        default:
+            if (counter & OTHER)
+                break;
+            error_tok(tok, "invalid type specifier combination");
+            ty = ty_int;
+            break;
+        }
+        if ((counter & ~(SIGNED | UNSIGNED)) == (LONG + LONG) || (counter & ~(SIGNED | UNSIGNED)) == (LONG + LONG + INT))
+            warn_once(tok, "longlong", "'long long' is a 32-bit word on Vircon32");
+        tok = tok->next;
+    }
+
+    if (!saw_any)
+        error_tok(start, "expected a type");
+    if (is_const || is_volatile) {
+        ty = qualify(ty, is_const, is_volatile);
+        if (attr) {
+            attr->is_const = is_const;
+            attr->is_volatile = is_volatile;
+        }
+    }
+    *rest = tok;
+    return ty;
+}
+
+/* ----------------------------------------------------------- declarators */
+
+static Type *func_params(Token **rest, Token *tok, Type *ret)
+{
+    Type head, *cur = &head;
+    Type *fn;
+    int variadic = 0;
+    int oldstyle = 0;
+
+    memset(&head, 0, sizeof head);
+    if (tok_equal(tok, "void") && tok_equal(tok->next, ")")) {
+        *rest = tok->next->next;
+        fn = func_type(ret);
+        return fn;
+    }
+    if (tok_equal(tok, ")")) {
+        *rest = tok->next;
+        fn = func_type(ret);
+        fn->is_oldstyle = 1;
+        return fn;
+    }
+    while (!tok_equal(tok, ")")) {
+        Type *ty2, *p;
+        Token *name;
+        VarAttr a;
+        if (cur != &head)
+            tok = tok_skip(tok, ",");
+        if (tok_equal(tok, "...")) {
+            variadic = 1;
+            tok = tok->next;
+            break;
+        }
+        memset(&a, 0, sizeof a);
+        ty2 = declspec(&tok, tok, &a);
+        ty2 = type_prefix(&tok, tok, ty2);
+        ty2 = declarator(&tok, tok, ty2, &name);
+        skip_attributes(&tok, tok);
+        if (ty2->kind == TY_ARRAY)
+            ty2 = pointer_to(ty2->base);
+        else if (ty2->kind == TY_FUNC)
+            ty2 = pointer_to(ty2);
+        else if (ty2->kind == TY_VOID) {
+            error_tok(name ? name : tok, "parameter has incomplete type 'void'");
+            ty2 = ty_int;
+        }
+        p = copy_type(ty2);
+        p->name = name;
+        p->next = NULL;
+        cur = cur->next = p;
+    }
+    *rest = tok_skip(tok, ")");
+    (void)oldstyle;
+    fn = func_type(ret);
+    fn->params = head.next;
+    fn->is_variadic = variadic;
+    return fn;
+}
+
+static int array_len_expr(Token **rest, Token *tok, int *len)
+{
+    /* tok is after '[' ; returns 0 for [] */
+    while (tok_equal(tok, "static") || tok_equal(tok, "const") || tok_equal(tok, "restrict") ||
+           tok_equal(tok, "__restrict") || tok_equal(tok, "volatile"))
+        tok = tok->next;
+    if (tok_equal(tok, "]")) {
+        *rest = tok->next;
+        *len = -1;
+        return 0;
+    }
+    {
+        long long v = const_expr(&tok, tok);
+        if (v < 0) {
+            error_tok(tok, "array size is negative");
+            v = 0;
+        }
+        *len = (int)v;
+    }
+    *rest = tok_skip(tok, "]");
+    return 1;
+}
+
+static Type *type_suffix(Token **rest, Token *tok, Type *ty)
+{
+    if (tok_equal(tok, "("))
+        return func_params(rest, tok->next, ty);
+    if (tok_equal(tok, "[")) {
+        int len;
+        Token *start = tok;
+        Type *inner;
+        array_len_expr(&tok, tok->next, &len);
+        inner = type_suffix(rest, tok, ty);
+        if (inner->kind == TY_FUNC)
+            error_tok(start, "array of functions is not allowed");
+        if (inner->kind == TY_VOID)
+            error_tok(start, "array of void is not allowed");
+        if (inner->kind == TY_ARRAY && inner->array_len < 0)
+            error_tok(start, "array has incomplete element type");
+        return array_of(inner, len);
+    }
+    *rest = tok;
+    return ty;
+}
+
+static int starts_prefix_func(Token *tok)
+{
+    /* tok is '(' : a Vircon-style function type has a type (or nothing) inside */
+    Token *t = tok->next;
+    if (tok_equal(t, ")"))
+        return 1;
+    if (tok_equal(t, "..."))
+        return 1;
+    return is_typename(t);
+}
+
+/* Apply the "type first" abstract declarator spellings:  int[4]  int(int)*  ... */
+Type *type_prefix(Token **rest, Token *tok, Type *ty)
+{
+    for (;;) {
+        if (tok_equal(tok, "*")) {
+            tok = tok->next;
+            ty = pointer_to(ty);
+            for (;;) {
+                if (tok_equal(tok, "const") || tok_equal(tok, "__const")) {
+                    ty = qualify(ty, 1, 0);
+                    tok = tok->next;
+                } else if (tok_equal(tok, "volatile") || tok_equal(tok, "restrict") ||
+                           tok_equal(tok, "__restrict") || tok_equal(tok, "__restrict__") ||
+                           tok_equal(tok, "_Atomic")) {
+                    tok = tok->next;
+                } else
+                    break;
+            }
+            continue;
+        }
+        if (tok_equal(tok, "[")) {
+            /* the declaration's name follows, so this is the prefix spelling */
+            int len;
+            Token *start = tok;
+            Type *inner;
+            array_len_expr(&tok, tok->next, &len);
+            if (tok_equal(tok, "[")) {
+                Token *t2 = tok;
+                inner = type_prefix(&t2, tok, ty);       /* int[2][3] : dims group right to left */
+                /* type_prefix would also swallow trailing '*' or '(' parts; undo that by
+                 * only taking consecutive '[' groups here */
+                (void)inner;
+            }
+            {
+                int dims[16], nd = 0, i;
+                Type *t = ty;
+                dims[nd++] = len;
+                while (tok_equal(tok, "[") && nd < 16) {
+                    int l2;
+                    array_len_expr(&tok, tok->next, &l2);
+                    dims[nd++] = l2;
+                }
+                for (i = nd - 1; i >= 0; i--) {
+                    if (t->kind == TY_ARRAY && t->array_len < 0)
+                        error_tok(start, "array has incomplete element type");
+                    t = array_of(t, dims[i]);
+                }
+                ty = t;
+            }
+            continue;
+        }
+        if (tok_equal(tok, "(") && starts_prefix_func(tok)) {
+            ty = func_params(&tok, tok->next, ty);
+            continue;
+        }
+        break;
+    }
+    *rest = tok;
+    return ty;
+}
+
+Type *declarator(Token **rest, Token *tok, Type *ty, Token **name_out)
+{
+    Token *name = NULL;
+    *name_out = NULL;
+
+    for (;;) {
+        if (tok_equal(tok, "*")) {
+            ty = pointer_to(ty);
+            tok = tok->next;
+            for (;;) {
+                if (tok_equal(tok, "const") || tok_equal(tok, "__const")) {
+                    ty = qualify(ty, 1, 0);
+                    tok = tok->next;
+                } else if (tok_equal(tok, "volatile") || tok_equal(tok, "restrict") ||
+                           tok_equal(tok, "__restrict") || tok_equal(tok, "__restrict__") ||
+                           tok_equal(tok, "_Atomic")) {
+                    tok = tok->next;
+                } else if (tok_equal(tok, "__attribute__")) {
+                    skip_attributes(&tok, tok);
+                } else
+                    break;
+            }
+            continue;
+        }
+        break;
+    }
+
+    if (tok_equal(tok, "(")) {
+        /* nested declarator: parse it once to find where it ends, then again
+         * with the type that the suffix builds */
+        Token *start = tok;
+        Token *dummy_name;
+        Type *r;
+        declarator(&tok, start->next, ty_int, &dummy_name);
+        tok = tok_skip(tok, ")");
+        ty = type_suffix(rest, tok, ty);
+        r = declarator(&tok, start->next, ty, name_out);
+        return r;
+    }
+
+    if (tok->kind == TK_IDENT) {
+        name = tok;
+        tok = tok->next;
+    }
+    skip_attributes(&tok, tok);
+    *name_out = name;
+    return type_suffix(rest, tok, ty);
+}
+
+Type *typename_(Token **rest, Token *tok)
+{
+    Type *ty;
+    Token *name;
+    ty = declspec(&tok, tok, NULL);
+    ty = type_prefix(&tok, tok, ty);
+    ty = declarator(&tok, tok, ty, &name);
+    if (name)
+        error_tok(name, "unexpected name in type");
+    *rest = tok;
+    return ty;
+}
+
+/* ------------------------------------------------------- struct / union */
+
+static void struct_members(Token **rest, Token *tok, Type *ty)
+{
+    Member head, *cur = &head;
+    memset(&head, 0, sizeof head);
+
+    while (!tok_equal(tok, "}")) {
+        VarAttr attr;
+        Type *basety;
+        int first = 1;
+        if (tok->kind == TK_EOF)
+            fatal_tok(tok, "unterminated struct or union");
+        if (tok_equal(tok, "_Static_assert")) {
+            long long v;
+            tok = tok_skip(tok->next, "(");
+            v = const_expr(&tok, tok);
+            if (!v)
+                error_tok(tok, "static assertion failed");
+            while (!tok_equal(tok, ")") && tok->kind != TK_EOF)
+                tok = tok->next;
+            tok = tok_skip(tok, ")");
+            tok = tok_skip(tok, ";");
+            continue;
+        }
+        memset(&attr, 0, sizeof attr);
+        basety = declspec(&tok, tok, &attr);
+
+        /* anonymous struct / union member */
+        if (is_aggregate(basety) && tok_equal(tok, ";")) {
+            Member *mem = xalloc(sizeof(Member));
+            mem->ty = basety;
+            mem->tok = tok;
+            cur = cur->next = mem;
+            tok = tok->next;
+            continue;
+        }
+
+        while (!tok_equal(tok, ";")) {
+            Member *mem;
+            Token *name;
+            Type *mty;
+            if (!first)
+                tok = tok_skip(tok, ",");
+            first = 0;
+            mty = type_prefix(&tok, tok, basety);
+            mty = declarator(&tok, tok, mty, &name);
+            skip_attributes(&tok, tok);
+            if (tok_equal(tok, ":")) {
+                /* bit-field: stored as a whole word */
+                (void)const_expr(&tok, tok->next);
+                warn_once(tok, "bitfield", "bit-fields are stored as whole words; widths are not enforced");
+            }
+            mem = xalloc(sizeof(Member));
+            mem->ty = mty;
+            mem->tok = name;
+            mem->name = name ? tok_str(name) : NULL;
+            if (!name && !is_aggregate(mty)) {
+                if (!mty->is_incomplete)
+                    error_tok(tok, "declaration does not declare anything");
+                continue;
+            }
+            cur = cur->next = mem;
+        }
+        tok = tok_skip(tok, ";");
+    }
+
+    /* flexible array member: last, incomplete array */
+    if (cur != &head && cur->ty->kind == TY_ARRAY && cur->ty->array_len < 0) {
+        cur->ty = array_of(cur->ty->base, 0);
+        ty->is_flexible = 1;
+    }
+    *rest = tok->next;
+    ty->members = head.next;
+}
+
+static void layout_struct(Type *ty, int is_union)
+{
+    int off = 0;
+    int maxsz = 0;
+    Member *m;
+    for (m = ty->members; m; m = m->next) {
+        if (m->ty->is_incomplete && !(m->ty->kind == TY_ARRAY))
+            error_tok(m->tok, "member has incomplete type");
+        if (m->ty->kind == TY_VOID)
+            error_tok(m->tok, "member declared void");
+        if (is_union) {
+            m->offset = 0;
+            if (m->ty->size > maxsz)
+                maxsz = m->ty->size;
+        } else {
+            m->offset = off;
+            off += m->ty->size;
+        }
+    }
+    ty->size = is_union ? maxsz : off;
+    ty->is_incomplete = 0;
+}
+
+static Type *struct_union_decl(Token **rest, Token *tok, int is_union)
+{
+    Token *tag = NULL;
+    Type *ty;
+
+    skip_attributes(&tok, tok);
+    if (tok->kind == TK_IDENT) {
+        tag = tok;
+        tok = tok->next;
+    }
+    skip_attributes(&tok, tok);
+
+    if (tag && !tok_equal(tok, "{")) {
+        /* reference or forward declaration */
+        Type *ty2;
+        if (tok_equal(tok, ";"))
+            ty2 = find_tag_here(tag);       /* struct S;  declares in this scope */
+        else
+            ty2 = find_tag(tag);
+        if (ty2) {
+            if ((ty2->kind == TY_UNION) != is_union && ty2->kind != TY_ENUM)
+                error_tok(tag, "'%.*s' defined as wrong kind of tag", tag->len, tag->loc);
+            *rest = tok;
+            return ty2;
+        }
+        ty = struct_type();
+        ty->kind = is_union ? TY_UNION : TY_STRUCT;
+        ty->tag = tok_str(tag);
+        push_tag_scope(tag, ty);
+        *rest = tok;
+        return ty;
+    }
+
+    tok = tok_skip(tok, "{");
+    ty = struct_type();
+    ty->kind = is_union ? TY_UNION : TY_STRUCT;
+    if (tag)
+        ty->tag = tok_str(tag);
+    else
+        ty->tag = NULL;
+
+    /* a tag is visible inside its own body (self-referential members) */
+    if (tag) {
+        Type *prev = find_tag_here(tag);
+        if (prev && prev->is_incomplete) {
+            /* complete the forward-declared type in place */
+            Type tmp;
+            struct_members(rest, tok, ty);
+            layout_struct(ty, is_union);
+            tmp = *ty;
+            *prev = tmp;
+            prev->kind = is_union ? TY_UNION : TY_STRUCT;
+            return prev;
+        }
+        if (prev)
+            error_tok(tag, "redefinition of '%.*s'", tag->len, tag->loc);
+        push_tag_scope(tag, ty);
+    }
+    struct_members(rest, tok, ty);
+    layout_struct(ty, is_union);
+    return ty;
+}
+
+static Type *enum_specifier(Token **rest, Token *tok)
+{
+    Type *ty;
+    Token *tag = NULL;
+    long long val = 0;
+    int first = 1;
+
+    skip_attributes(&tok, tok);
+    if (tok->kind == TK_IDENT) {
+        tag = tok;
+        tok = tok->next;
+    }
+    if (tag && !tok_equal(tok, "{")) {
+        Type *ty2 = find_tag(tag);
+        if (!ty2) {
+            /* forward reference to an enum: treat as an int-like enum */
+            ty2 = enum_type();
+            push_tag_scope(tag, ty2);
+        } else if (ty2->kind != TY_ENUM) {
+            error_tok(tag, "'%.*s' defined as wrong kind of tag", tag->len, tag->loc);
+        }
+        *rest = tok;
+        return ty2;
+    }
+
+    tok = tok_skip(tok, "{");
+    ty = tag ? find_tag_here(tag) : NULL;
+    if (!ty || ty->kind != TY_ENUM) {
+        ty = enum_type();
+        if (tag)
+            push_tag_scope(tag, ty);
+    }
+    while (!tok_equal(tok, "}")) {
+        VarScope *sc;
+        char *name;
+        if (!first) {
+            tok = tok_skip(tok, ",");
+            if (tok_equal(tok, "}"))
+                break;
+        }
+        first = 0;
+        if (tok->kind != TK_IDENT) {
+            error_tok(tok, "expected an enumerator name");
+            tok = tok->next;
+            continue;
+        }
+        name = tok_str(tok);
+        tok = tok->next;
+        if (tok_equal(tok, "="))
+            val = const_expr(&tok, tok->next);
+        sc = push_scope(name);
+        sc->enum_ty = ty;
+        sc->enum_val = val;
+        val++;
+    }
+    *rest = tok->next;
+    return ty;
+}
+
+/* ------------------------------------------------------- declarations */
+
+static int is_const_object(Type *ty)
+{
+    while (ty->kind == TY_ARRAY)
+        ty = ty->base;
+    return ty->is_const && !ty->is_volatile;
+}
+
+static void merge_decl(Obj *old, Type *ty, VarAttr *attr, Token *tok)
+{
+    /* complete an incomplete array, or take a prototype's parameters */
+    if (old->ty->kind == TY_ARRAY && old->ty->array_len < 0 && ty->kind == TY_ARRAY && ty->array_len >= 0)
+        old->ty = ty;
+    else if (old->ty->kind == TY_FUNC && ty->kind == TY_FUNC) {
+        if (old->ty->is_oldstyle && !ty->is_oldstyle)
+            old->ty = ty;
+        else if (!is_compatible(old->ty, ty))
+            warn_tok(tok, "conflicting types for '%s'", old->name);
+        else if (old->ty->params == NULL && ty->params)
+            old->ty = ty;
+    } else if (!is_compatible(old->ty, ty)) {
+        if (!(old->ty->kind == TY_ARRAY && ty->kind == TY_ARRAY && is_compatible(old->ty->base, ty->base)))
+            warn_tok(tok, "conflicting types for '%s'", old->name);
+    }
+    if (attr->is_static)
+        old->is_static = 1;
+    if (attr->is_inline)
+        old->is_inline = 1;
+}
+
+/* Declares (or re-declares) a file-scope function or variable. */
+static Obj *declare_global(Token *nametok, Type *ty, VarAttr *attr)
+{
+    char *name = tok_str(nametok);
+    VarScope *vs = map_get(&file_scope->vars, name);
+    Obj *o;
+
+    if (vs && vs->var && !vs->var->is_local) {
+        o = vs->var;
+        merge_decl(o, ty, attr, nametok);
+        if (!o->is_static && attr->is_static && o->is_definition)
+            o->is_static = 1;
+        return o;
+    }
+    {
+        Scope *saved = scope;
+        scope = file_scope;
+        o = new_gvar(name, ty, attr->is_static);
+        scope = saved;
+    }
+    o->tok = nametok;
+    o->is_function = ty->kind == TY_FUNC;
+    o->is_inline = attr->is_inline;
+    o->is_header = nametok->file && nametok->file->is_header;
+    o->src_file = nametok->file ? nametok->file->name : NULL;
+    o->line = nametok->line;
+    return o;
+}
+
+static void embedded_data(Token **rest, Token *tok, Obj *var)
+{
+    char *fname;
+    char *path;
+    char *data;
+    Buf nb;
+    FILE *fp;
+    long sz;
+    memset(&nb, 0, sizeof nb);
+    if (tok->kind != TK_STR) {
+        error_tok(tok, "expected a file name string after '=' in an embedded declaration");
+        *rest = tok->next;
+        return;
+    }
+    {
+        int i;
+        for (i = 0; i < tok->slen; i++)
+            buf_putc(&nb, tok->sdata[i]);
+    }
+    fname = buf_take(&nb);
+    path = fname;
+    if (fname[0] != '/' && tok->file) {
+        char *dir = path_dir(tok->file->name);
+        path = path_join(dir, fname);
+    }
+    fp = fopen(path, "rb");
+    if (!fp) {
+        error_tok(tok, "cannot open embedded file \"%s\"", fname);
+        *rest = tok->next;
+        return;
+    }
+    fseek(fp, 0, SEEK_END);
+    sz = ftell(fp);
+    fclose(fp);
+    (void)data;
+    if (var->ty->kind == TY_ARRAY && var->ty->array_len < 0) {
+        int words = (int)((sz + 3) / 4);
+        int inner = var->ty->base->size ? var->ty->base->size : 1;
+        var->ty = array_of(var->ty->base, (words + inner - 1) / inner);
+    }
+    var->is_embedded = 1;
+    var->is_const_data = 1;
+    var->is_definition = 1;
+    var->embed_path = fname;
+    var->embed_resolved = path;
+    var->embed_words = (int)((sz + 3) / 4);
+    *rest = tok->next;
+}
+
+static void global_variable(Token **rest, Token *tok, Type *basety, VarAttr *attr)
+{
+    int first = 1;
+    while (!tok_equal(tok, ";")) {
+        Type *ty;
+        Token *name;
+        Obj *var;
+        if (!first)
+            tok = tok_skip(tok, ",");
+        first = 0;
+        ty = type_prefix(&tok, tok, basety);
+        ty = declarator(&tok, tok, ty, &name);
+        skip_attributes(&tok, tok);
+        if (!name) {
+            error_tok(tok, "variable name omitted");
+            break;
+        }
+        if (ty->kind == TY_VOID) {
+            error_tok(name, "variable '%.*s' declared void", name->len, name->loc);
+            ty = ty_int;
+        }
+
+        var = declare_global(name, ty, attr);
+        var->is_extern = attr->is_extern && !tok_equal(tok, "=");
+        if (attr->is_embedded) {
+            if (!tok_equal(tok, "=")) {
+                error_tok(tok, "an embedded declaration needs '= \"file\"'");
+            } else {
+                embedded_data(&tok, tok->next, var);
+                continue;
+            }
+        }
+        if (tok_equal(tok, "=")) {
+            if (var->is_definition && !var->is_tentative)
+                error_tok(name, "redefinition of '%s'", var->name);
+            var->is_definition = 1;
+            var->is_tentative = 0;
+            current_init_obj = var;
+            gvar_initializer(&tok, tok->next, var);
+            current_init_obj = NULL;
+            if (is_const_object(var->ty))
+                var->is_const_data = 1;
+            continue;
+        }
+        if (!attr->is_extern) {
+            if (var->ty->is_incomplete && !is_pointer(var->ty))
+                error_tok(name, "variable '%s' has incomplete type", var->name);
+            if (!var->is_definition) {
+                var->is_definition = 1;
+                var->is_tentative = 1;
+            }
+            if (var->ty->kind == TY_ARRAY && var->ty->array_len < 0) {
+                /* tentative array of unknown size defaults to one element */
+                var->ty = array_of(var->ty->base, 1);
+            }
+        }
+    }
+    *rest = tok_skip(tok, ";");
+}
+
+static void resolve_gotos(void)
+{
+    Node *g;
+    for (g = pending_gotos; g; g = g->goto_next) {
+        Node *l;
+        for (l = pending_labels; l; l = l->goto_next) {
+            if (!strcmp(g->label, l->label)) {
+                g->unique_label = l->unique_label;
+                break;
+            }
+        }
+        if (!g->unique_label)
+            error_tok(g->tok->next, "use of undeclared label '%s'", g->label);
+    }
+    pending_gotos = pending_labels = NULL;
+}
+
+void register_goto(Node *g)
+{
+    g->goto_next = pending_gotos;
+    pending_gotos = g;
+}
+
+void register_label(Node *l)
+{
+    l->goto_next = pending_labels;
+    pending_labels = l;
+}
+
+static void function_definition(Token **rest, Token *tok, Type *ty, Token *name, VarAttr *attr)
+{
+    Obj *fn = declare_global(name, ty, attr);
+    Type *p;
+    int off = 2;
+    Obj head, *cur = &head;
+    Node *body;
+
+    memset(&head, 0, sizeof head);
+    fn->is_function = 1;
+    if (fn->is_definition && !fn->is_tentative)
+        error_tok(name, "redefinition of '%s'", fn->name);
+    fn->is_definition = 1;
+    fn->is_extern = 0;
+    fn->ty = ty;
+    fn->is_variadic = ty->is_variadic;
+    fn->is_static = fn->is_static || attr->is_static;
+    fn->line = name->line;
+    fn->tok = name;
+    fn->is_header = name->file && name->file->is_header;
+    fn->src_file = name->file ? name->file->name : NULL;
+    fn->is_inline = attr->is_inline;
+
+    current_fn = fn;
+    current_fn->locals = NULL;
+    cur_off = max_off = 0;
+    pending_gotos = pending_labels = NULL;
+    fn->refs.len = 0;
+
+    enter_scope();
+
+    if (is_aggregate(ty->return_ty)) {
+        Obj *rb = new_obj_("__retbuf", pointer_to(ty->return_ty));
+        rb->is_local = 1;
+        rb->is_param = 1;
+        rb->offset = off;
+        off += 1;
+        fn->ret_in_mem = 1;
+        cur = cur->next = rb;
+        fn->retbuf = rb;
+    }
+    for (p = ty->params; p; p = p->next) {
+        Obj *po;
+        if (!p->name) {
+            po = new_obj_("", p);
+        } else {
+            po = new_obj_(tok_str(p->name), p);
+            push_scope(po->name)->var = po;
+        }
+        po->is_local = 1;
+        po->is_param = 1;
+        po->offset = off;
+        off += type_words(p);
+        cur = cur->next = po;
+    }
+    fn->params = head.next;
+    fn->param_words = off - 2;
+
+    if (!tok_equal(tok, "{")) {
+        error_tok(tok, "expected a function body (old-style parameter declarations are not supported)");
+        leave_scope();
+        current_fn = NULL;
+        *rest = tok;
+        return;
+    }
+    body = compound_stmt(rest, tok->next);
+    fn->body = body;
+    fn->stack_size = max_off;
+    resolve_gotos();
+    leave_scope();
+    current_fn = NULL;
+}
+
+Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr)
+{
+    Node head, *cur = &head;
+    int first = 1;
+    memset(&head, 0, sizeof head);
+
+    while (!tok_equal(tok, ";")) {
+        Type *ty;
+        Token *name;
+        Obj *var;
+        if (!first)
+            tok = tok_skip(tok, ",");
+        first = 0;
+        ty = type_prefix(&tok, tok, basety);
+        ty = declarator(&tok, tok, ty, &name);
+        skip_attributes(&tok, tok);
+        if (!name) {
+            error_tok(tok, "variable name omitted");
+            break;
+        }
+
+        if (attr->is_typedef) {
+            push_scope(tok_str(name))->type_def = ty;
+            continue;
+        }
+
+        if (ty->kind == TY_FUNC) {
+            /* a prototype inside a function */
+            Obj *fn;
+            VarAttr a2 = *attr;
+            Scope *saved = scope;
+            a2.is_extern = 1;
+            fn = declare_global(name, ty, &a2);
+            fn->is_function = 1;
+            fn->is_extern = !fn->is_definition;
+            scope = saved;
+            push_scope(fn->name)->var = fn;
+            continue;
+        }
+
+        if (ty->kind == TY_VOID) {
+            error_tok(name, "variable '%.*s' declared void", name->len, name->loc);
+            ty = ty_int;
+        }
+
+        if (attr->is_extern) {
+            VarAttr a2 = *attr;
+            Obj *g = declare_global(name, ty, &a2);
+            g->is_extern = !g->is_definition;
+            push_scope(g->name)->var = g;
+            continue;
+        }
+
+        if (attr->is_static || attr->is_embedded) {
+            /* a static local lives in the global data area under a unique name */
+            Obj *g;
+            Scope *saved = scope;
+            char *uname = xformat("%s.%d", tok_str(name), anon_counter++);
+            Obj *saved_init = current_init_obj;
+            scope = file_scope;
+            g = new_gvar(uname, ty, 1);
+            scope = saved;
+            g->is_definition = 1;
+            g->tok = name;
+            g->src_file = name->file ? name->file->name : NULL;
+            push_scope(tok_str(name))->var = g;
+            if (attr->is_embedded && tok_equal(tok, "=")) {
+                embedded_data(&tok, tok->next, g);
+                continue;
+            }
+            if (tok_equal(tok, "=")) {
+                Obj *saved_fn = current_fn;
+                current_init_obj = g;
+                current_fn = NULL;
+                gvar_initializer(&tok, tok->next, g);
+                current_fn = saved_fn;
+                if (is_const_object(g->ty))
+                    g->is_const_data = 1;
+            }
+            current_init_obj = saved_init;
+            if (g->ty->kind == TY_ARRAY && g->ty->array_len < 0)
+                g->ty = array_of(g->ty->base, 1);
+            continue;
+        }
+
+        if (ty->is_incomplete && !(ty->kind == TY_ARRAY)) {
+            error_tok(name, "variable '%.*s' has incomplete type", name->len, name->loc);
+            ty = ty_int;
+        }
+        var = new_lvar(tok_str(name), ty);
+        if (tok_equal(tok, "=")) {
+            Node *init = lvar_initializer(&tok, tok->next, var);
+            cur = cur->next = new_unary(ND_EXPR_STMT, init, tok);
+        } else if (var->ty->kind == TY_ARRAY && var->ty->array_len < 0) {
+            error_tok(name, "array '%s' has incomplete type", var->name);
+            var->ty = array_of(var->ty->base, 1);
+        }
+    }
+    {
+        Node *blk = new_node(ND_BLOCK, tok);
+        blk->body = head.next;
+        *rest = tok_skip(tok, ";");
+        return blk;
+    }
+}
+
+int get_struct_offset_dummy(void)
+{
+    return 0;
+}
+
+/* ----------------------------------------------------- scope for blocks */
+
+int frame_cursor_get(void)
+{
+    return cur_off;
+}
+
+void frame_cursor_set(int v)
+{
+    cur_off = v;
+}
+
+/* ----------------------------------------------------------- top level */
+
+static void static_assert_decl(Token **rest, Token *tok)
+{
+    long long v;
+    Token *start = tok;
+    char *msg = NULL;
+    tok = tok_skip(tok->next, "(");
+    v = const_expr(&tok, tok);
+    if (tok_equal(tok, ",")) {
+        tok = tok->next;
+        if (tok->kind == TK_STR) {
+            Buf b;
+            int i;
+            memset(&b, 0, sizeof b);
+            for (i = 0; i < tok->slen; i++)
+                buf_putc(&b, tok->sdata[i]);
+            msg = buf_take(&b);
+            tok = tok->next;
+        }
+    }
+    tok = tok_skip(tok, ")");
+    *rest = tok_skip(tok, ";");
+    if (!v)
+        error_tok(start, "static assertion failed%s%s", msg ? ": " : "", msg ? msg : "");
+}
+
+Program *parse_program(Token *tok, int file_no)
+{
+    Program *prog = xalloc(sizeof(Program));
+
+    convert_keywords(tok);
+    scope = NULL;
+    enter_scope();
+    file_scope = scope;
+    tu_head = tu_tail = NULL;
+    current_fn = NULL;
+    current_init_obj = NULL;
+    memset(&string_map, 0, sizeof string_map);
+    (void)file_no;
+
+    while (tok->kind != TK_EOF) {
+        VarAttr attr;
+        Type *basety;
+        Token *start = tok;
+
+        if (tok_equal(tok, ";")) {
+            tok = tok->next;
+            continue;
+        }
+        if (tok_equal(tok, "_Static_assert")) {
+            static_assert_decl(&tok, tok);
+            continue;
+        }
+        if (tok_equal(tok, "asm") || tok_equal(tok, "__asm__") || tok_equal(tok, "__asm")) {
+            error_tok(tok, "file-scope asm is not supported");
+            while (!tok_equal(tok, ";") && tok->kind != TK_EOF)
+                tok = tok->next;
+            continue;
+        }
+
+        memset(&attr, 0, sizeof attr);
+        basety = declspec(&tok, tok, &attr);
+
+        /* a lone struct / enum declaration */
+        if (tok_equal(tok, ";")) {
+            tok = tok->next;
+            continue;
+        }
+
+        if (attr.is_typedef) {
+            int first = 1;
+            while (!tok_equal(tok, ";")) {
+                Type *ty;
+                Token *name;
+                if (!first)
+                    tok = tok_skip(tok, ",");
+                first = 0;
+                ty = type_prefix(&tok, tok, basety);
+                ty = declarator(&tok, tok, ty, &name);
+                skip_attributes(&tok, tok);
+                if (!name) {
+                    error_tok(tok, "typedef name omitted");
+                    break;
+                }
+                push_scope(tok_str(name))->type_def = ty;
+            }
+            tok = tok_skip(tok, ";");
+            continue;
+        }
+
+        /* function or variable? look at the first declarator */
+        {
+            Token *probe = tok;
+            Type *ty;
+            Token *name;
+            ty = type_prefix(&probe, probe, basety);
+            ty = declarator(&probe, probe, ty, &name);
+            skip_attributes(&probe, probe);
+            if (ty->kind == TY_FUNC && name) {
+                if (tok_equal(probe, "{")) {
+                    function_definition(&tok, probe, ty, name, &attr);
+                    continue;
+                }
+                /* prototypes, possibly several declarators in one line */
+                {
+                    int first = 1;
+                    while (!tok_equal(tok, ";")) {
+                        Type *t2;
+                        Token *n2;
+                        Obj *fn;
+                        if (!first)
+                            tok = tok_skip(tok, ",");
+                        first = 0;
+                        t2 = type_prefix(&tok, tok, basety);
+                        t2 = declarator(&tok, tok, t2, &n2);
+                        skip_attributes(&tok, tok);
+                        if (!n2) {
+                            error_tok(tok, "function name omitted");
+                            break;
+                        }
+                        if (t2->kind != TY_FUNC) {
+                            /* e.g.  int f(void), x;  second declarator is a variable */
+                            Obj *v = declare_global(n2, t2, &attr);
+                            v->is_extern = attr.is_extern;
+                            if (!attr.is_extern) {
+                                v->is_definition = 1;
+                                v->is_tentative = 1;
+                            }
+                            continue;
+                        }
+                        fn = declare_global(n2, t2, &attr);
+                        fn->is_function = 1;
+                        fn->is_extern = !fn->is_definition;
+                    }
+                    tok = tok_skip(tok, ";");
+                }
+                continue;
+            }
+        }
+
+        global_variable(&tok, tok, basety, &attr);
+        if (tok == start)
+            tok = tok->next;        /* safety: always make progress */
+    }
+
+    prog->globals = tu_head;
+    prog->main_file = NULL;
+    return prog;
+}
+
+void parse_init(void)
+{
+    memset(&warned, 0, sizeof warned);
+}

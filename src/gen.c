@@ -1,0 +1,1584 @@
+/* gen.c -- Vircon32 code generation.
+ *
+ * A tree walker with a register stack: gen_expr(n, r) leaves the value of n
+ * in Rr and may use R(r+1)..R10 as scratch.  Calls save the live registers
+ * R0..R(r-1) in frame temporaries, so no register survives a call and no
+ * callee needs to save anything (this also makes hand-written asm blocks
+ * safe to call from anywhere).
+ *
+ * Values of struct, union, array and function type are represented by their
+ * address.
+ *
+ * Frame layout (words, relative to BP; the stack grows downwards):
+ *     BP+2+i           argument i (stored there by the caller at [SP+i])
+ *     BP+1             return address
+ *     BP               saved BP
+ *     BP-1 ..          locals
+ *     below locals     temporaries (saved registers, early-evaluated arguments)
+ *     SP .. SP+max_out outgoing argument area
+ */
+#include "v32cc.h"
+
+int opt_debug_info;
+long opt_data_base;
+int opt_no_crt;
+Vec line_map;
+
+#define LAST_REG 10
+
+/* ----------------------------------------------------------------- output */
+
+static Buf *out;
+static Buf rodata;
+static Obj *cur_fn;
+static Image *img;
+static int reg_base;
+static int temp_cur, temp_max, max_out;
+static int lbl_counter;
+
+static void emit(const char *fmt, ...)
+{
+    char tmp[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(tmp, sizeof tmp, fmt, ap);
+    va_end(ap);
+    buf_puts(out, "  ");
+    buf_puts(out, tmp);
+    buf_putc(out, '\n');
+}
+
+static void emit_label(const char *name)
+{
+    buf_puts(out, name);
+    buf_puts(out, ":\n");
+}
+
+static char *new_label(const char *kind)
+{
+    return xformat("__%s_%d", kind, lbl_counter++);
+}
+
+static void fmt_imm(long long v, char *buf)
+{
+    unsigned u = (unsigned)v;
+    int s = (int)u;
+    if (s == (-2147483647 - 1))
+        strcpy(buf, "0x80000000");
+    else
+        sprintf(buf, "%d", s);
+}
+
+static void fmt_bits(unsigned u, char *buf)
+{
+    sprintf(buf, "0x%08X", u);
+}
+
+static unsigned float_bits(double d)
+{
+    float f = (float)d;
+    unsigned u;
+    memcpy(&u, &f, sizeof u);
+    return u;
+}
+
+int obj_in_rom(Obj *o)
+{
+    return o->is_string || o->is_embedded || (o->is_const_data && o->init != NULL);
+}
+
+static int is_unsigned_int(Type *t)
+{
+    return t->kind == TY_INT && t->is_unsigned;
+}
+
+static int is_agg_like(Type *t)
+{
+    return t->kind == TY_ARRAY || t->kind == TY_STRUCT || t->kind == TY_UNION || t->kind == TY_FUNC;
+}
+
+static int need_udivmod;
+static void gen_expr(Node *n, int r);
+static void gen_stmt(Node *n, int is_tail);
+static void gen_branch(Node *n, int r, const char *label, int jump_if);
+
+static void check_reg(int r, Node *n)
+{
+    if (r > LAST_REG) {
+        error_tok(n ? n->tok : NULL, "expression too complex (out of registers)");
+        exit(1);
+    }
+}
+
+/* ----------------------------------------------------------------- memory */
+
+typedef enum { M_BP, M_GLOBAL, M_REG } MemKind;
+typedef struct {
+    MemKind kind;
+    int reg;
+    long off;
+    Obj *obj;
+} Mem;
+
+static void mem_str(Mem *m, char *buf)
+{
+    switch (m->kind) {
+    case M_BP:
+        if (m->off == 0)
+            strcpy(buf, "BP");
+        else
+            sprintf(buf, "BP%+ld", m->off);
+        break;
+    case M_GLOBAL:
+        if (m->off == 0)
+            strcpy(buf, m->obj->label);
+        else
+            sprintf(buf, "%ld", m->obj->addr + m->off);
+        break;
+    case M_REG:
+        if (m->off == 0)
+            sprintf(buf, "R%d", m->reg);
+        else
+            sprintf(buf, "R%d%+ld", m->reg, m->off);
+        break;
+    }
+}
+
+static void mem_add(Mem *m, long k)
+{
+    m->off += k;
+}
+
+static void load(int r, Mem *m)
+{
+    char s[64];
+    mem_str(m, s);
+    emit("mov R%d, [%s]", r, s);
+}
+
+static void store(Mem *m, int r)
+{
+    char s[64];
+    mem_str(m, s);
+    emit("mov [%s], R%d", s, r);
+}
+
+/* address of the memory described by m, into register r */
+static void mem_addr(Mem *m, int r)
+{
+    char s[64];
+    switch (m->kind) {
+    case M_BP:
+        mem_str(m, s);
+        emit("lea R%d, [%s]", r, s);
+        break;
+    case M_GLOBAL:
+        if (m->off == 0)
+            emit("mov R%d, %s", r, m->obj->label);
+        else
+            emit("mov R%d, %ld", r, m->obj->addr + m->off);
+        break;
+    case M_REG:
+        if (m->off == 0) {
+            if (m->reg != r)
+                emit("mov R%d, R%d", r, m->reg);
+        } else {
+            mem_str(m, s);
+            emit("lea R%d, [%s]", r, s);
+        }
+        break;
+    }
+}
+
+/* address of an object (variable or function) into register r */
+static void load_addr(Obj *o, int r)
+{
+    if (o->is_local) {
+        if (o->offset)
+            emit("lea R%d, [BP%+d]", r, o->offset);
+        else
+            emit("mov R%d, BP", r);
+        return;
+    }
+    o = obj_canon(o);
+    if (!o->label)
+        fatal("internal error: object '%s' has no label (not linked)", o->name);
+    emit("mov R%d, %s", r, o->label);
+}
+
+static void lvalue_mem(Node *n, int r, Mem *m);
+
+static int is_lvalue_kind(Node *n)
+{
+    return n->kind == ND_VAR || n->kind == ND_MEMBER || n->kind == ND_DEREF || n->kind == ND_COMMA;
+}
+
+/* memory designated by a pointer-valued expression */
+static void addr_mem(Node *p, int r, Mem *m)
+{
+    if (p->kind == ND_ADDR) {
+        lvalue_mem(p->lhs, r, m);
+        return;
+    }
+    if ((p->ty->kind == TY_ARRAY || p->ty->kind == TY_FUNC) && is_lvalue_kind(p)) {
+        lvalue_mem(p, r, m);
+        return;
+    }
+    if (p->kind == ND_ADD && p->rhs->kind == ND_NUM && is_integer(p->rhs->ty)) {
+        addr_mem(p->lhs, r, m);
+        mem_add(m, (int)p->rhs->val);
+        return;
+    }
+    if (p->kind == ND_SUB && p->rhs->kind == ND_NUM && is_integer(p->rhs->ty) && p->lhs->ty->base) {
+        addr_mem(p->lhs, r, m);
+        mem_add(m, -(int)p->rhs->val);
+        return;
+    }
+    if (p->kind == ND_CAST && (is_pointer(p->lhs->ty) || p->lhs->ty->kind == TY_FUNC) && is_pointer(p->ty)) {
+        addr_mem(p->lhs, r, m);
+        return;
+    }
+    gen_expr(p, r);
+    m->kind = M_REG;
+    m->reg = r;
+    m->off = 0;
+}
+
+/* describe the memory of an lvalue; may use register r (and above) */
+static void lvalue_mem(Node *n, int r, Mem *m)
+{
+    memset(m, 0, sizeof *m);
+    check_reg(r, n);
+    switch (n->kind) {
+    case ND_VAR: {
+        Obj *o = n->var;
+        if (o->is_local) {
+            m->kind = M_BP;
+            m->off = o->offset;
+            return;
+        }
+        o = obj_canon(o);
+        if (o->is_function || obj_in_rom(o)) {
+            load_addr(o, r);
+            m->kind = M_REG;
+            m->reg = r;
+            return;
+        }
+        m->kind = M_GLOBAL;
+        m->obj = o;
+        return;
+    }
+    case ND_DEREF:
+        addr_mem(n->lhs, r, m);
+        return;
+    case ND_MEMBER:
+        lvalue_mem(n->lhs, r, m);
+        mem_add(m, n->member->offset);
+        return;
+    case ND_COMMA:
+        gen_expr(n->lhs, r);
+        lvalue_mem(n->rhs, r, m);
+        return;
+    default:
+        /* struct-valued expressions (calls, ?:, assignments) are addresses */
+        gen_expr(n, r);
+        m->kind = M_REG;
+        m->reg = r;
+        return;
+    }
+}
+
+/* ------------------------------------------------------------- temporaries */
+
+static int alloc_temp(int words)
+{
+    temp_cur += words;
+    if (temp_cur > temp_max)
+        temp_max = temp_cur;
+    return -(cur_fn->stack_size + temp_cur);
+}
+
+/* ----------------------------------------------------------- struct copies */
+
+/* copy `words` words from [Rsrc] to [Rdst]; tmp is a scratch register */
+static void copy_words(int dst, int src, int words, int tmp)
+{
+    int k;
+    if (words <= 4) {
+        for (k = 0; k < words; k++) {
+            if (k)
+                emit("mov R%d, [R%d+%d]", tmp, src, k);
+            else
+                emit("mov R%d, [R%d]", tmp, src);
+            if (k)
+                emit("mov [R%d+%d], R%d", dst, k, tmp);
+            else
+                emit("mov [R%d], R%d", dst, tmp);
+        }
+        return;
+    }
+    emit("mov DR, R%d", dst);
+    emit("mov SR, R%d", src);
+    emit("mov CR, %d", words);
+    emit("movs");
+}
+
+/* ------------------------------------------------------------ conversions */
+
+static void convert(int r, Type *from, Type *to)
+{
+    if (to->kind == TY_VOID)
+        return;
+    if (to->kind == TY_BOOL) {
+        if (from->kind == TY_BOOL)
+            return;
+        if (is_float(from))
+            emit("cfb R%d", r);
+        else
+            emit("cib R%d", r);
+        return;
+    }
+    if (is_float(to)) {
+        if (!is_float(from))
+            emit("cif R%d", r);
+        return;
+    }
+    if (is_float(from) && (is_integer(to) || to->kind == TY_PTR))
+        emit("cfi R%d", r);
+}
+
+/* --------------------------------------------------------------- operators */
+
+static int is_boolish_node(Node *n)
+{
+    switch (n->kind) {
+    case ND_EQ: case ND_NE: case ND_LT: case ND_LE: case ND_GT: case ND_GE:
+    case ND_NOT: case ND_LOGAND: case ND_LOGOR:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int power_of_two(long long v)
+{
+    unsigned u = (unsigned)v;
+    int k = 0;
+    if (u == 0 || (u & (u - 1)))
+        return -1;
+    while (!(u & 1)) {
+        u >>= 1;
+        k++;
+    }
+    return k;
+}
+
+static const char *cmp_mnemonic(NodeKind k, int fl)
+{
+    switch (k) {
+    case ND_EQ: return fl ? "feq" : "ieq";
+    case ND_NE: return fl ? "fne" : "ine";
+    case ND_LT: return fl ? "flt" : "ilt";
+    case ND_LE: return fl ? "fle" : "ile";
+    case ND_GT: return fl ? "fgt" : "igt";
+    case ND_GE: return fl ? "fge" : "ige";
+    default: return "?";
+    }
+}
+
+/* unsigned division and modulo go through a runtime routine:
+ * in R0 / R1 = dividend / divisor, out R0 = quotient, R1 = remainder (clobbers R2-R5) */
+static void gen_udivmod(NodeKind op, int r, Node *rhs)
+{
+    int t0 = temp_cur, i;
+    int saved[LAST_REG + 1];
+    gen_expr(rhs, r + 1);
+    for (i = 0; i < r; i++) {
+        saved[i] = alloc_temp(1);
+        emit("mov [BP%+d], R%d", saved[i], i);
+    }
+    if (r != 0) {
+        emit("mov R0, R%d", r);
+        emit("mov R1, R%d", r + 1);
+    }
+    emit("call __v32cc_udivmod");
+    need_udivmod = 1;
+    if (op == ND_DIV) {
+        if (r != 0)
+            emit("mov R%d, R0", r);
+    } else {
+        emit("mov R%d, R1", r);
+    }
+    for (i = 0; i < r; i++)
+        emit("mov R%d, [BP%+d]", i, saved[i]);
+    temp_cur = t0;
+}
+
+/* Rr = Rr (op) rhs, where rhs is evaluated here (immediates when possible).
+ * t is the type the operation is done in. */
+static void gen_binop(NodeKind op, Type *t, int r, Node *rhs)
+{
+    int fl = is_float(t);
+    int uns = is_unsigned_int(t);
+    int imm = 0;
+    char ib[32];
+    const char *mn = NULL;
+    long long iv = 0;
+
+    if (rhs->kind == ND_NUM && !fl) {
+        imm = 1;
+        iv = rhs->val;
+        fmt_imm(iv, ib);
+    }
+    /* float instructions take integer literals as values to convert, so
+     * float constants always go through a register (mov takes raw bits) */
+
+    switch (op) {
+    case ND_ADD: mn = fl ? "fadd" : "iadd"; break;
+    case ND_SUB: mn = fl ? "fsub" : "isub"; break;
+    case ND_MUL: mn = fl ? "fmul" : "imul"; break;
+    case ND_DIV:
+        if (fl) {
+            mn = "fdiv";
+        } else if (uns) {
+            int k = imm ? power_of_two(iv) : -1;
+            if (k >= 0) {
+                if (k)
+                    emit("shl R%d, %d", r, -k);
+                return;
+            }
+            gen_udivmod(ND_DIV, r, rhs);
+            return;
+        } else {
+            mn = "idiv";
+        }
+        break;
+    case ND_MOD:
+        if (uns) {
+            int k = imm ? power_of_two(iv) : -1;
+            if (k >= 0) {
+                emit("and R%d, %lld", r, (long long)((1u << k) - 1u));
+                return;
+            }
+            gen_udivmod(ND_MOD, r, rhs);
+            return;
+        }
+        mn = "imod";
+        break;
+    case ND_BITAND: mn = "and"; break;
+    case ND_BITOR: mn = "or"; break;
+    case ND_BITXOR: mn = "xor"; break;
+    case ND_SHL: mn = "shl"; break;
+    case ND_SHR: {
+        /* logical right shift is a negative left shift */
+        int sgn = !uns;
+        if (imm) {
+            long long k = iv & 31;
+            if (k == 0)
+                return;
+            if (sgn) {
+                /* arithmetic: flip negatives, shift logically, flip back */
+                emit("mov R%d, R%d", r + 1, r);
+                emit("ilt R%d, 0", r + 1);
+                emit("imul R%d, -1", r + 1);
+                emit("xor R%d, R%d", r, r + 1);
+                emit("shl R%d, %lld", r, -k);
+                emit("xor R%d, R%d", r, r + 1);
+            } else {
+                emit("shl R%d, %lld", r, -k);
+            }
+            return;
+        }
+        gen_expr(rhs, r + 1);
+        check_reg(r + 2, rhs);
+        if (sgn) {
+            emit("mov R%d, R%d", r + 2, r);
+            emit("ilt R%d, 0", r + 2);
+            emit("imul R%d, -1", r + 2);
+            emit("xor R%d, R%d", r, r + 2);
+        }
+        emit("imul R%d, -1", r + 1);
+        emit("shl R%d, R%d", r, r + 1);
+        if (sgn)
+            emit("xor R%d, R%d", r, r + 2);
+        return;
+    }
+    case ND_EQ: case ND_NE: case ND_LT: case ND_LE: case ND_GT: case ND_GE: {
+        const char *cm = cmp_mnemonic(op, fl);
+        if (uns) {
+            emit("xor R%d, 0x80000000", r);
+            if (imm) {
+                sprintf(ib, "%d", (int)((unsigned)iv ^ 0x80000000u));
+                if ((unsigned)iv == 0u)
+                    strcpy(ib, "0x80000000");
+                emit("%s R%d, %s", cm, r, ib);
+            } else {
+                gen_expr(rhs, r + 1);
+                emit("xor R%d, 0x80000000", r + 1);
+                emit("%s R%d, R%d", cm, r, r + 1);
+            }
+            return;
+        }
+        if (imm) {
+            emit("%s R%d, %s", cm, r, ib);
+        } else {
+            gen_expr(rhs, r + 1);
+            emit("%s R%d, R%d", cm, r, r + 1);
+        }
+        return;
+    }
+    default:
+        error_tok(rhs->tok, "internal error: bad binary operator %d", op);
+        return;
+    }
+
+    if (imm) {
+        emit("%s R%d, %s", mn, r, ib);
+    } else {
+        gen_expr(rhs, r + 1);
+        emit("%s R%d, R%d", mn, r, r + 1);
+    }
+}
+
+/* ------------------------------------------------------------------ calls */
+
+static int has_call(Node *n)
+{
+    Node *a;
+    if (!n)
+        return 0;
+    if (n->kind == ND_FUNCALL || n->kind == ND_STMT_EXPR)
+        return 1;
+    if (has_call(n->lhs) || has_call(n->rhs) || has_call(n->cond) || has_call(n->then) || has_call(n->els) ||
+        has_call(n->init) || has_call(n->inc))
+        return 1;
+    for (a = n->body; a; a = a->next)
+        if (has_call(a))
+            return 1;
+    for (a = n->args; a; a = a->next)
+        if (has_call(a))
+            return 1;
+    return 0;
+}
+
+static void gen_funcall(Node *n, int r)
+{
+    Type *rt = n->func_ty->return_ty;
+    int hidden = is_aggregate(rt);
+    int total = hidden ? 1 : 0;
+    int t0 = temp_cur;
+    int saved_off[LAST_REG + 2];
+    int i, base, creg = -1;
+    int direct = 0;
+    Obj *callee = NULL;
+    Node *a;
+    int off;
+    int *arg_tmp;
+    int nargs = 0;
+
+    for (a = n->args; a; a = a->next) {
+        total += type_words(a->ty);
+        nargs++;
+    }
+    if (total > max_out)
+        max_out = total;
+
+    /* protect the live registers */
+    for (i = 0; i < r; i++) {
+        saved_off[i] = alloc_temp(1);
+        emit("mov [BP%+d], R%d", saved_off[i], i);
+    }
+
+    if (n->lhs->kind == ND_VAR && !n->lhs->var->is_local && n->lhs->var->is_function) {
+        direct = 1;
+        callee = obj_canon(n->lhs->var);
+    } else if (n->lhs->kind == ND_ADDR && n->lhs->lhs->kind == ND_VAR && n->lhs->lhs->var->is_function) {
+        direct = 1;
+        callee = obj_canon(n->lhs->lhs->var);
+    } else if (n->lhs->kind == ND_DEREF && n->lhs->lhs->ty->kind == TY_PTR && n->lhs->lhs->kind == ND_VAR &&
+               n->lhs->lhs->var->is_function) {
+        direct = 1;
+        callee = obj_canon(n->lhs->lhs->var);
+    }
+
+    base = r;
+    if (!direct) {
+        gen_expr(n->lhs, r);
+        creg = r;
+        base = r + 1;
+    }
+    check_reg(base + 2, n);
+
+    /* arguments that contain calls are evaluated first, into temporaries,
+     * because a nested call would overwrite the outgoing area */
+    arg_tmp = xalloc(sizeof(int) * (size_t)(nargs ? nargs : 1));
+    for (a = n->args, i = 0; a; a = a->next, i++) {
+        if (!has_call(a))
+            continue;
+        if (is_aggregate(a->ty)) {
+            int w = a->ty->size;
+            gen_expr(a, base);
+            arg_tmp[i] = alloc_temp(w);
+            emit("lea R%d, [BP%+d]", base + 1, arg_tmp[i]);
+            copy_words(base + 1, base, w, base + 2);
+        } else {
+            gen_expr(a, base);
+            arg_tmp[i] = alloc_temp(1);
+            emit("mov [BP%+d], R%d", arg_tmp[i], base);
+        }
+    }
+
+    off = 0;
+    if (hidden) {
+        emit("lea R%d, [BP%+d]", base, n->var->offset);
+        emit("mov [SP], R%d", base);
+        off = 1;
+    }
+    for (a = n->args, i = 0; a; a = a->next, i++) {
+        int w = type_words(a->ty);
+        if (!has_call(a)) {
+            if (is_aggregate(a->ty)) {
+                int k;
+                gen_expr(a, base);
+                if (w <= 4) {
+                    for (k = 0; k < w; k++) {
+                        emit("mov R%d, [R%d%+d]", base + 1, base, k);
+                        emit("mov [SP%+d], R%d", off + k, base + 1);
+                    }
+                } else {
+                    emit("lea DR, [SP%+d]", off);
+                    emit("mov SR, R%d", base);
+                    emit("mov CR, %d", w);
+                    emit("movs");
+                }
+            } else {
+                gen_expr(a, base);
+                if (off)
+                    emit("mov [SP+%d], R%d", off, base);
+                else
+                    emit("mov [SP], R%d", base);
+            }
+        }
+        off += w;
+    }
+    off = hidden ? 1 : 0;
+    for (a = n->args, i = 0; a; a = a->next, i++) {
+        int w = type_words(a->ty);
+        if (has_call(a)) {
+            int k;
+            for (k = 0; k < w; k++) {
+                emit("mov R%d, [BP%+d]", base, arg_tmp[i] + k);
+                if (off + k)
+                    emit("mov [SP+%d], R%d", off + k, base);
+                else
+                    emit("mov [SP], R%d", base);
+            }
+        }
+        off += w;
+    }
+
+    if (direct) {
+        if (!callee->label)
+            fatal("internal error: function '%s' has no label", callee->name);
+        emit("call %s", callee->label);
+    } else {
+        emit("call R%d", creg);
+    }
+
+    if (hidden)
+        emit("lea R%d, [BP%+d]", r, n->var->offset);
+    else if (r != 0)
+        emit("mov R%d, R0", r);
+    for (i = 0; i < r; i++)
+        emit("mov R%d, [BP%+d]", i, saved_off[i]);
+    temp_cur = t0;
+}
+
+/* ------------------------------------------------------------- expressions */
+
+static void gen_truth(Node *n, int r)
+{
+    gen_expr(n, r);
+    if (is_float(n->ty))
+        emit("cfb R%d", r);
+}
+
+static void gen_zero_obj(Obj *o)
+{
+    int w = o->ty->size;
+    int k;
+    if (w <= 0)
+        return;
+    if (w <= 4) {
+        emit("mov R%d, 0", reg_base);
+        for (k = 0; k < w; k++)
+            emit("mov [BP%+d], R%d", o->offset + k, reg_base);
+        return;
+    }
+    emit("mov SR, 0");
+    emit("lea DR, [BP%+d]", o->offset);
+    emit("mov CR, %d", w);
+    emit("sets");
+}
+
+static void gen_expr(Node *n, int r)
+{
+    char ib[32];
+    Mem m;
+    check_reg(r, n);
+
+    switch (n->kind) {
+    case ND_NULL_EXPR:
+        return;
+
+    case ND_NUM:
+        fmt_imm(n->val, ib);
+        emit("mov R%d, %s", r, ib);
+        return;
+
+    case ND_FNUM:
+        fmt_bits(float_bits(n->fval), ib);
+        emit("mov R%d, %s", r, ib);
+        return;
+
+    case ND_VAR:
+        if (is_agg_like(n->ty)) {
+            load_addr(n->var, r);
+            return;
+        }
+        lvalue_mem(n, r, &m);
+        load(r, &m);
+        return;
+
+    case ND_DEREF:
+    case ND_MEMBER:
+        lvalue_mem(n, r, &m);
+        if (is_agg_like(n->ty))
+            mem_addr(&m, r);
+        else
+            load(r, &m);
+        return;
+
+    case ND_ADDR:
+        if (n->lhs->kind == ND_VAR && n->lhs->var->is_function) {
+            load_addr(n->lhs->var, r);
+            return;
+        }
+        lvalue_mem(n->lhs, r, &m);
+        mem_addr(&m, r);
+        return;
+
+    case ND_ASSIGN:
+        if (is_aggregate(n->ty)) {
+            Mem d;
+            gen_expr(n->rhs, r);
+            lvalue_mem(n->lhs, r + 1, &d);
+            mem_addr(&d, r + 1);
+            check_reg(r + 2, n);
+            copy_words(r + 1, r, n->ty->size, r + 2);
+            emit("mov R%d, R%d", r, r + 1);
+            return;
+        }
+        gen_expr(n->rhs, r);
+        lvalue_mem(n->lhs, r + 1, &m);
+        store(&m, r);
+        return;
+
+    case ND_OPASSIGN: {
+        Type *lt = n->lhs->ty;
+        Type *ct = n->cty;
+        int v;
+        lvalue_mem(n->lhs, r, &m);
+        v = (m.kind == M_REG && m.reg == r) ? r + 1 : r;
+        check_reg(v + 1, n);
+        load(v, &m);
+        convert(v, lt, ct);
+        gen_binop((NodeKind)n->val, ct, v, n->rhs);
+        convert(v, ct, lt);
+        store(&m, v);
+        if (v != r)
+            emit("mov R%d, R%d", r, v);
+        return;
+    }
+
+    case ND_INCDEC: {
+        Type *lt = n->lhs->ty;
+        int v, step = (int)n->val;
+        lvalue_mem(n->lhs, r, &m);
+        v = (m.kind == M_REG && m.reg == r) ? r + 1 : r;
+        check_reg(v + 2, n);
+        load(v, &m);
+        if (n->is_post) {
+            emit("mov R%d, R%d", v + 1, v);
+            if (is_float(lt)) {
+                emit("mov R%d, %s", v + 2, step > 0 ? "0x3F800000" : "0xBF800000");
+                emit("fadd R%d, R%d", v + 1, v + 2);
+            } else if (step >= 0)
+                emit("iadd R%d, %d", v + 1, step);
+            else
+                emit("isub R%d, %d", v + 1, -step);
+            store(&m, v + 1);
+        } else {
+            if (is_float(lt)) {
+                emit("mov R%d, %s", v + 1, step > 0 ? "0x3F800000" : "0xBF800000");
+                emit("fadd R%d, R%d", v, v + 1);
+            } else if (step >= 0)
+                emit("iadd R%d, %d", v, step);
+            else
+                emit("isub R%d, %d", v, -step);
+            store(&m, v);
+        }
+        if (v != r)
+            emit("mov R%d, R%d", r, v);
+        return;
+    }
+
+    case ND_COND: {
+        char *el = new_label("cond_else"), *en = new_label("cond_end");
+        gen_branch(n->cond, r, el, 0);
+        gen_expr(n->then, r);
+        emit("jmp %s", en);
+        emit_label(el);
+        gen_expr(n->els, r);
+        emit_label(en);
+        return;
+    }
+
+    case ND_COMMA:
+        gen_expr(n->lhs, r);
+        gen_expr(n->rhs, r);
+        return;
+
+    case ND_NOT:
+        gen_truth(n->lhs, r);
+        emit("bnot R%d", r);
+        return;
+
+    case ND_BITNOT:
+        gen_expr(n->lhs, r);
+        emit("not R%d", r);
+        return;
+
+    case ND_NEG:
+        gen_expr(n->lhs, r);
+        if (is_float(n->ty))
+            emit("xor R%d, 0x80000000", r);
+        else
+            emit("imul R%d, -1", r);
+        return;
+
+    case ND_LOGAND: {
+        char *en = new_label("and_end");
+        gen_truth(n->lhs, r);
+        emit("jf R%d, %s", r, en);
+        gen_truth(n->rhs, r);
+        if (!is_boolish_node(n->rhs))
+            emit("cib R%d", r);
+        emit_label(en);
+        return;
+    }
+
+    case ND_LOGOR: {
+        char *en = new_label("or_end");
+        gen_truth(n->lhs, r);
+        if (!is_boolish_node(n->lhs))
+            emit("cib R%d", r);
+        emit("jt R%d, %s", r, en);
+        gen_truth(n->rhs, r);
+        if (!is_boolish_node(n->rhs))
+            emit("cib R%d", r);
+        emit_label(en);
+        return;
+    }
+
+    case ND_CAST:
+        gen_expr(n->lhs, r);
+        convert(r, n->lhs->ty, n->ty);
+        return;
+
+    case ND_FUNCALL:
+        gen_funcall(n, r);
+        return;
+
+    case ND_MEMZERO:
+        gen_zero_obj(n->var);
+        return;
+
+    case ND_STMT_EXPR: {
+        int saved = reg_base;
+        Node *s;
+        reg_base = r;
+        for (s = n->body; s; s = s->next) {
+            if (!s->next && s->kind == ND_EXPR_STMT && s->lhs)
+                gen_expr(s->lhs, r);
+            else
+                gen_stmt(s, 0);
+        }
+        reg_base = saved;
+        return;
+    }
+
+    case ND_ADD: case ND_SUB: case ND_MUL: case ND_DIV: case ND_MOD:
+    case ND_BITAND: case ND_BITOR: case ND_BITXOR: case ND_SHL: case ND_SHR:
+        gen_expr(n->lhs, r);
+        gen_binop(n->kind, n->lhs->ty, r, n->rhs);
+        return;
+
+    case ND_EQ: case ND_NE: case ND_LT: case ND_LE: case ND_GT: case ND_GE:
+        gen_expr(n->lhs, r);
+        gen_binop(n->kind, n->lhs->ty, r, n->rhs);
+        return;
+
+    default:
+        error_tok(n->tok, "internal error: cannot generate code for node kind %d", n->kind);
+        return;
+    }
+}
+
+/* jump to label when n is true (jump_if=1) or false (jump_if=0) */
+static void gen_branch(Node *n, int r, const char *label, int jump_if)
+{
+    switch (n->kind) {
+    case ND_NOT:
+        gen_branch(n->lhs, r, label, !jump_if);
+        return;
+    case ND_LOGAND:
+        if (!jump_if) {
+            gen_branch(n->lhs, r, label, 0);
+            gen_branch(n->rhs, r, label, 0);
+        } else {
+            char *skip = new_label("skip");
+            gen_branch(n->lhs, r, skip, 0);
+            gen_branch(n->rhs, r, label, 1);
+            emit_label(skip);
+        }
+        return;
+    case ND_LOGOR:
+        if (jump_if) {
+            gen_branch(n->lhs, r, label, 1);
+            gen_branch(n->rhs, r, label, 1);
+        } else {
+            char *skip = new_label("skip");
+            gen_branch(n->lhs, r, skip, 1);
+            gen_branch(n->rhs, r, label, 0);
+            emit_label(skip);
+        }
+        return;
+    case ND_NUM:
+        if ((n->val != 0) == (jump_if != 0))
+            emit("jmp %s", label);
+        return;
+    default:
+        break;
+    }
+    gen_expr(n, r);
+    if (is_float(n->ty))
+        emit("cfb R%d", r);
+    emit("%s R%d, %s", jump_if ? "jt" : "jf", r, label);
+}
+
+/* -------------------------------------------------------------- statements */
+
+static void loop_label(Node *target, const char *suffix, char *buf)
+{
+    const char *kind = target->kind == ND_DO ? "do" : target->kind == ND_SWITCH ? "switch" : "for";
+    sprintf(buf, "__%s_%d_%s", kind, target->id, suffix);
+}
+
+static void gen_asm(Node *n)
+{
+    int i;
+    for (i = 0; i < n->asm_parts.len; i++) {
+        AsmLine *ln = n->asm_parts.data[i];
+        Buf b;
+        memset(&b, 0, sizeof b);
+        buf_puts(&b, ln->pre);
+        if (ln->var) {
+            Obj *v = ln->var;
+            char s[64];
+            if (v->is_local) {
+                sprintf(s, "[BP%+d]", v->offset);
+            } else {
+                v = obj_canon(v);
+                if (obj_in_rom(v))
+                    sprintf(s, "[%s]", v->label);
+                else
+                    sprintf(s, "[%s]", v->label);
+            }
+            buf_puts(&b, s);
+            if (ln->post)
+                buf_puts(&b, ln->post);
+        }
+        {
+            char *t = buf_take(&b);
+            emit("%s", t);
+        }
+    }
+}
+
+static void gen_stmt(Node *n, int is_tail)
+{
+    char l1[96], l2[96], l3[96];
+    if (!n)
+        return;
+    if (opt_debug_info && n->line && n->kind != ND_BLOCK && n->kind != ND_NULL_EXPR)
+        buf_printf(out, "@@S %d\n", n->line);
+    switch (n->kind) {
+    case ND_NULL_EXPR:
+        return;
+
+    case ND_BLOCK: {
+        Node *s;
+        for (s = n->body; s; s = s->next)
+            gen_stmt(s, is_tail && !s->next);
+        return;
+    }
+
+    case ND_EXPR_STMT:
+        if (n->lhs)
+            gen_expr(n->lhs, reg_base);
+        return;
+
+    case ND_IF: {
+        sprintf(l1, "__if_%d_else", n->id);
+        sprintf(l2, "__if_%d_end", n->id);
+        gen_branch(n->cond, reg_base, n->els ? l1 : l2, 0);
+        gen_stmt(n->then, 0);
+        if (n->els) {
+            emit("jmp %s", l2);
+            emit_label(l1);
+            gen_stmt(n->els, 0);
+        }
+        emit_label(l2);
+        return;
+    }
+
+    case ND_FOR:
+        loop_label(n, "start", l1);
+        loop_label(n, "continue", l2);
+        loop_label(n, "end", l3);
+        if (n->init)
+            gen_stmt(n->init, 0);
+        emit_label(l1);
+        if (n->cond)
+            gen_branch(n->cond, reg_base, l3, 0);
+        gen_stmt(n->then, 0);
+        emit_label(l2);
+        if (n->inc)
+            gen_expr(n->inc, reg_base);
+        emit("jmp %s", l1);
+        emit_label(l3);
+        return;
+
+    case ND_DO:
+        loop_label(n, "start", l1);
+        loop_label(n, "continue", l2);
+        loop_label(n, "end", l3);
+        emit_label(l1);
+        gen_stmt(n->then, 0);
+        emit_label(l2);
+        gen_branch(n->cond, reg_base, l1, 1);
+        emit_label(l3);
+        return;
+
+    case ND_SWITCH: {
+        Node *c;
+        int b = reg_base;
+        loop_label(n, "end", l3);
+        gen_expr(n->cond, b);
+        check_reg(b + 1, n);
+        for (c = n->case_next; c; c = c->case_next) {
+            char cl[64], vb[32], ve[32];
+            sprintf(cl, "__case_%d", c->id);
+            fmt_imm(c->begin, vb);
+            if (c->begin == c->end_) {
+                emit("mov R%d, R%d", b + 1, b);
+                emit("ieq R%d, %s", b + 1, vb);
+                emit("jt R%d, %s", b + 1, cl);
+            } else {
+                char *skip = new_label("range_skip");
+                fmt_imm(c->end_, ve);
+                emit("mov R%d, R%d", b + 1, b);
+                emit("ilt R%d, %s", b + 1, vb);
+                emit("jt R%d, %s", b + 1, skip);
+                emit("mov R%d, R%d", b + 1, b);
+                emit("ile R%d, %s", b + 1, ve);
+                emit("jt R%d, %s", b + 1, cl);
+                emit_label(skip);
+            }
+        }
+        if (n->default_case)
+            emit("jmp __case_%d", n->default_case->id);
+        else
+            emit("jmp %s", l3);
+        gen_stmt(n->then, 0);
+        emit_label(l3);
+        return;
+    }
+
+    case ND_CASE: {
+        char cl[64];
+        sprintf(cl, "__case_%d", n->id);
+        emit_label(cl);
+        gen_stmt(n->lhs, is_tail);
+        return;
+    }
+
+    case ND_LABEL:
+        emit_label(n->unique_label);
+        gen_stmt(n->lhs, is_tail);
+        return;
+
+    case ND_GOTO:
+        if (n->unique_label)
+            emit("jmp %s", n->unique_label);
+        return;
+
+    case ND_BREAK:
+        if (n->target) {
+            loop_label(n->target, "end", l1);
+            emit("jmp %s", l1);
+        }
+        return;
+
+    case ND_CONTINUE:
+        if (n->target) {
+            loop_label(n->target, "continue", l1);
+            emit("jmp %s", l1);
+        }
+        return;
+
+    case ND_RETURN: {
+        int b = reg_base;
+        if (n->lhs) {
+            if (is_aggregate(n->ty)) {
+                gen_expr(n->lhs, b);
+                emit("mov R%d, [BP%+d]", b + 1, cur_fn->retbuf->offset);
+                check_reg(b + 2, n);
+                copy_words(b + 1, b, n->ty->size, b + 2);
+                emit("mov R0, R%d", b + 1);
+            } else {
+                gen_expr(n->lhs, b);
+                if (b != 0 && n->ty->kind != TY_VOID)
+                    emit("mov R0, R%d", b);
+            }
+        }
+        if (!is_tail)
+            emit("jmp %s_return", cur_fn->label);
+        return;
+    }
+
+    case ND_ASM:
+        gen_asm(n);
+        return;
+
+    default:
+        /* an expression used as a statement */
+        gen_expr(n, reg_base);
+        return;
+    }
+}
+
+/* ---------------------------------------------------------------- functions */
+
+static void gen_function(Obj *fn, Buf *text)
+{
+    Buf body;
+    int frame;
+    memset(&body, 0, sizeof body);
+
+    cur_fn = fn;
+    temp_cur = temp_max = max_out = 0;
+    reg_base = 0;
+    out = &body;
+    gen_stmt(fn->body, 1);
+    frame = fn->stack_size + temp_max + max_out;
+
+    out = text;
+    emit_label(fn->label);
+    if (opt_debug_info)
+        buf_printf(text, "@@F %d %s|%s\n", fn->line, fn->src_file ? fn->src_file : "?", fn->name);
+    emit("push BP");
+    emit("mov BP, SP");
+    if (frame)
+        emit("isub SP, %d", frame);
+    buf_puts(text, body.data ? body.data : "");
+    buf_printf(text, "%s_return:\n", fn->label);
+    emit("mov SP, BP");
+    emit("pop BP");
+    emit("ret");
+    buf_putc(text, '\n');
+    cur_fn = NULL;
+}
+
+/* ------------------------------------------------------------- global data */
+
+static unsigned cell_bits(InitCell *c)
+{
+    if (c->kind == IC_FLOAT)
+        return float_bits(c->fval);
+    return (unsigned)c->ival;
+}
+
+static void ref_operand(InitCell *c, char *buf)
+{
+    Obj *t = obj_canon(c->ref);
+    if (!t->label)
+        fatal("internal error: initializer refers to unlinked object '%s'", t->name);
+    strcpy(buf, t->label);
+}
+
+static void gen_global_init(Obj *o, Buf *text)
+{
+    struct InitData *d = o->init;
+    InitCell *c;
+    int ncells = 0, last = 0;
+    char ib[40];
+
+    for (c = d->cells; c; c = c->next) {
+        ncells++;
+        if (c->offset + 1 > last)
+            last = c->offset + 1;
+    }
+    if (!ncells)
+        return;
+    out = text;
+
+    if (ncells > 4) {
+        /* ROM image, block-copied */
+        unsigned *words = xalloc(sizeof(unsigned) * (size_t)last);
+        int k, col = 0;
+        char *lbl = xformat("__init_%s", o->label);
+        for (c = d->cells; c; c = c->next)
+            if (c->kind != IC_REF)
+                words[c->offset] = cell_bits(c);
+        buf_printf(&rodata, "%s:\n", lbl);
+        for (k = 0; k < last; k++) {
+            if (col == 0)
+                buf_puts(&rodata, "  integer ");
+            sprintf(ib, "0x%08X", words[k]);
+            buf_puts(&rodata, ib);
+            col++;
+            if (col == 8 || k == last - 1) {
+                buf_putc(&rodata, '\n');
+                col = 0;
+            } else {
+                buf_puts(&rodata, ", ");
+            }
+        }
+        emit("mov SR, %s", lbl);
+        emit("mov DR, %ld", o->addr);
+        emit("mov CR, %d", last);
+        emit("movs");
+        for (c = d->cells; c; c = c->next) {
+            if (c->kind == IC_REF) {
+                char t[96];
+                ref_operand(c, t);
+                emit("mov R0, %s", t);
+                if (c->addend)
+                    emit("iadd R0, %d", c->addend);
+                emit("mov [%ld], R0", o->addr + c->offset);
+            }
+        }
+        return;
+    }
+    for (c = d->cells; c; c = c->next) {
+        if (c->kind == IC_REF) {
+            char t[96];
+            ref_operand(c, t);
+            emit("mov R0, %s", t);
+            if (c->addend)
+                emit("iadd R0, %d", c->addend);
+        } else {
+            unsigned u = cell_bits(c);
+            if (u == 0)
+                continue;       /* RAM starts zeroed */
+            if (c->kind == IC_FLOAT)
+                fmt_bits(u, ib);
+            else
+                fmt_imm((long long)(int)u, ib);
+            emit("mov R0, %s", ib);
+        }
+        if (c->offset == 0)
+            emit("mov [%s], R0", o->label);
+        else
+            emit("mov [%ld], R0", o->addr + c->offset);
+    }
+}
+
+static int is_plain_ascii(int *d, int n)
+{
+    int i;
+    for (i = 0; i < n; i++)
+        if (d[i] < 32 || d[i] > 126 || d[i] == '"' || d[i] == '\\')
+            return 0;
+    return 1;
+}
+
+static void gen_rom_object(Obj *o)
+{
+    buf_printf(&rodata, "%s:\n", o->label);
+    if (o->is_string) {
+        if (is_plain_ascii(o->sdata, o->slen)) {
+            int i;
+            buf_puts(&rodata, "  string \"");
+            for (i = 0; i < o->slen; i++)
+                buf_putc(&rodata, o->sdata[i]);
+            buf_puts(&rodata, "\"\n");
+        } else {
+            int i, col = 0;
+            for (i = 0; i <= o->slen; i++) {
+                int v = i < o->slen ? o->sdata[i] : 0;
+                if (col == 0)
+                    buf_puts(&rodata, "  integer ");
+                buf_printf(&rodata, "%d", v);
+                col++;
+                if (col == 12 || i == o->slen) {
+                    buf_putc(&rodata, '\n');
+                    col = 0;
+                } else {
+                    buf_puts(&rodata, ", ");
+                }
+            }
+        }
+        return;
+    }
+    if (o->is_embedded) {
+        buf_puts(&rodata, "  datafile \"");
+        {
+            const char *p;
+            for (p = o->embed_path; *p; p++) {
+                if (*p == '"' || *p == '\\')
+                    buf_putc(&rodata, '\\');
+                buf_putc(&rodata, *p);
+            }
+        }
+        buf_puts(&rodata, "\"\n");
+        return;
+    }
+    {
+        /* initialised const data: a dense image */
+        int size = o->ty->size > 0 ? o->ty->size : 1;
+        InitCell *c;
+        unsigned *words = xalloc(sizeof(unsigned) * (size_t)size);
+        char **refs = xalloc(sizeof(char *) * (size_t)size);
+        int k, col = 0;
+        for (c = o->init->cells; c; c = c->next) {
+            if (c->offset >= size)
+                continue;
+            if (c->kind == IC_REF) {
+                Obj *t = obj_canon(c->ref);
+                if (c->addend)
+                    error_tok(o->tok, "'%s': address plus offset in read-only data is not supported", o->name);
+                if (obj_in_rom(t) || t->is_function)
+                    refs[c->offset] = t->label;
+                else
+                    words[c->offset] = (unsigned)t->addr;
+            } else {
+                words[c->offset] = cell_bits(c);
+            }
+        }
+        for (k = 0; k < size; k++) {
+            if (refs[k]) {
+                if (col) {
+                    buf_putc(&rodata, '\n');
+                    col = 0;
+                }
+                buf_printf(&rodata, "  pointer %s\n", refs[k]);
+                continue;
+            }
+            if (col == 0)
+                buf_puts(&rodata, "  integer ");
+            buf_printf(&rodata, "0x%08X", words[k]);
+            col++;
+            if (col == 8 || k == size - 1 || refs[k + 1]) {
+                buf_putc(&rodata, '\n');
+                col = 0;
+            } else {
+                buf_puts(&rodata, ", ");
+            }
+        }
+    }
+}
+
+static const char *udivmod_routine =
+    "__v32cc_udivmod:\n"
+    "  mov R2, R1\n"
+    "  ilt R2, 0\n"
+    "  jt R2, __v32cc_ud_big\n"
+    "  mov R2, R0\n"
+    "  ilt R2, 0\n"
+    "  jt R2, __v32cc_ud_abig\n"
+    "  mov R2, R0\n"
+    "  idiv R0, R1\n"
+    "  imod R2, R1\n"
+    "  mov R1, R2\n"
+    "  ret\n"
+    "__v32cc_ud_big:\n"
+    "  mov R2, R0\n"
+    "  xor R2, 0x80000000\n"
+    "  mov R3, R1\n"
+    "  xor R3, 0x80000000\n"
+    "  ige R2, R3\n"
+    "  jt R2, __v32cc_ud_big1\n"
+    "  mov R1, R0\n"
+    "  mov R0, 0\n"
+    "  ret\n"
+    "__v32cc_ud_big1:\n"
+    "  isub R0, R1\n"
+    "  mov R1, R0\n"
+    "  mov R0, 1\n"
+    "  ret\n"
+    "__v32cc_ud_abig:\n"
+    "  mov R2, R0\n"
+    "  shl R2, -1\n"
+    "  idiv R2, R1\n"
+    "  shl R2, 1\n"
+    "  mov R3, R2\n"
+    "  imul R3, R1\n"
+    "  mov R4, R0\n"
+    "  isub R4, R3\n"
+    "  mov R5, R4\n"
+    "  xor R5, 0x80000000\n"
+    "  mov R3, R1\n"
+    "  xor R3, 0x80000000\n"
+    "  ige R5, R3\n"
+    "  jf R5, __v32cc_ud_done\n"
+    "  iadd R2, 1\n"
+    "  isub R4, R1\n"
+    "__v32cc_ud_done:\n"
+    "  mov R0, R2\n"
+    "  mov R1, R4\n"
+    "  ret\n\n";
+
+/* -------------------------------------------------------------- the image */
+
+/* Strip the @@ markers from the assembly text and write the .debug CSV
+ * (stock format: asmfile,asmline,cfile,cline[,function]). */
+static void write_with_debug(char *s, FILE *fp, const char *asm_path)
+{
+    char *dbg_path = xformat("%s.debug", asm_path);
+    FILE *df = fopen(dbg_path, "w");
+    const char *base = strrchr(asm_path, '/');
+    struct { int kind, line; char *file, *func; } pend[4096];
+    int npend = 0, outline = 0;
+    const char *cfile = "?";
+    char *p = s;
+    base = base ? base + 1 : asm_path;
+    if (!df)
+        fatal("cannot open debug file \"%s\"", dbg_path);
+    while (*p) {
+        char *e = strchr(p, '\n');
+        int len = e ? (int)(e - p) : (int)strlen(p);
+        if (!strncmp(p, "@@", 2)) {
+            if (p[2] == 'F') {
+                int ln = atoi(p + 4);
+                char *f = strchr(p + 4, ' ');
+                char *bar = f ? memchr(f, '|', (size_t)(p + len - f)) : NULL;
+                if (f && bar && npend < 4096) {
+                    pend[npend].kind = 1;
+                    pend[npend].line = ln;
+                    pend[npend].file = xstrndup(f + 1, (int)(bar - f - 1));
+                    pend[npend].func = xstrndup(bar + 1, (int)(p + len - bar - 1));
+                    cfile = pend[npend].file;
+                    npend++;
+                }
+            } else if (npend < 4096) {
+                pend[npend].kind = 0;
+                pend[npend].line = atoi(p + 4);
+                pend[npend].file = (char *)cfile;
+                pend[npend].func = NULL;
+                npend++;
+            }
+        } else {
+            int k;
+            outline++;
+            for (k = 0; k < npend; k++) {
+                fprintf(df, "%s,%d,%s,%d", base, outline, pend[k].file, pend[k].line);
+                if (pend[k].kind)
+                    fprintf(df, ",%s", pend[k].func);
+                fputc('\n', df);
+            }
+            npend = 0;
+            fwrite(p, 1, (size_t)len, fp);
+            fputc('\n', fp);
+        }
+        if (!e)
+            break;
+        p = e + 1;
+    }
+    fclose(df);
+}
+
+void gen_image(Image *im, FILE *fp, const char *asm_path)
+{
+    Buf text;
+    Buf pre;
+    int i, any_init = 0;
+    char *s;
+    img = im;
+    memset(&text, 0, sizeof text);
+    memset(&pre, 0, sizeof pre);
+    memset(&rodata, 0, sizeof rodata);
+
+    /* global initialisation function */
+    {
+        Buf initf;
+        memset(&initf, 0, sizeof initf);
+        out = &initf;
+        for (i = 0; i < im->ram.len; i++) {
+            Obj *o = im->ram.data[i];
+            if (o->init) {
+                Buf piece;
+                memset(&piece, 0, sizeof piece);
+                gen_global_init(o, &piece);
+                if (piece.len) {
+                    any_init = 1;
+                    buf_puts(&initf, piece.data);
+                }
+            }
+        }
+        if (any_init) {
+            buf_puts(&text, "__global_scope_initialization:\n");
+            buf_puts(&text, "  push BP\n  mov BP, SP\n");
+            buf_puts(&text, initf.data);
+            buf_puts(&text, "  mov SP, BP\n  pop BP\n  ret\n\n");
+        }
+    }
+
+    for (i = 0; i < im->funcs.len; i++)
+        gen_function(im->funcs.data[i], &text);
+
+    if (need_udivmod)
+        buf_puts(&text, udivmod_routine);
+
+    for (i = 0; i < im->rom.len; i++)
+        gen_rom_object(im->rom.data[i]);
+
+    if (opt_bios) {
+        buf_puts(&pre, "; hardware error vector\n");
+        buf_printf(&pre, "  call %s\n  wait\n  hlt\n\n", im->error_handler->label);
+    }
+    buf_puts(&pre, "; program start section\n");
+    if (any_init)
+        buf_puts(&pre, "  call __global_scope_initialization\n");
+    buf_printf(&pre, "  call %s\n  hlt\n\n", im->entry->label);
+    buf_puts(&pre, "; location of global variables\n");
+    for (i = 0; i < im->ram.len; i++) {
+        Obj *o = im->ram.data[i];
+        buf_printf(&pre, "  %%define %s %ld\n", o->label, o->addr);
+    }
+    buf_putc(&pre, '\n');
+
+    if (rodata.len) {
+        buf_puts(&text, "; read-only data\n");
+        buf_puts(&text, rodata.data);
+    }
+    buf_puts(&pre, text.data ? text.data : "");
+    s = buf_take(&pre);
+    if (!opt_debug_info) {
+        fputs(s, fp);
+        return;
+    }
+    write_with_debug(s, fp, asm_path);
+}
