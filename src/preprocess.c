@@ -9,6 +9,7 @@
 
 int opt_null_value = -1;
 int opt_freestanding;
+int opt_hosted;
 
 typedef struct MacroParam MacroParam;
 struct MacroParam {
@@ -1246,7 +1247,7 @@ void cpp_init(void)
     cpp_define("__VIRCON32__", "1");
     cpp_define("__STDC__", "1");
     cpp_define("__STDC_VERSION__", "199901L");
-    cpp_define("__STDC_HOSTED__", opt_freestanding ? "0" : "1");
+    cpp_define("__STDC_HOSTED__", opt_hosted ? "1" : "0");
     cpp_define("__WORD_SIZE__", "1");
     cpp_define("true", "1");
     cpp_define("false", "0");

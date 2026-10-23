@@ -30,9 +30,10 @@ static void usage(void)
     puts("  --standard      Write only what the stock `assemble` accepts (same as --asm-syntax=standard)");
     puts("  --asm-syntax=<enhanced|standard>  Assembly dialect; default enhanced (needs v32as)");
     puts("  --rom-xml <file>  Write a packrom definition (#texture / #sound files, <output>.vbin as the binary)");
-    puts("  --freestanding  Freestanding environment (no hosted library)");
+    puts("  --hosted        ISO C library: its headers come before the stock Vircon32 ones, libc.v32a is linked");
+    puts("  --freestanding  Neither the stock Vircon32 headers nor the ISO C library");
     puts("  --nostdinc      Do not search the compiler's include directory");
-    puts("  --null <value>  Value of NULL (default -1, as in the stock compiler)");
+    puts("  --null <value>  Value of NULL and of the constant 0 as a pointer; a pointer is true when it differs from it (default -1, as in the stock compiler)");
     puts("  --keep-data     Keep all global variables even when unreferenced");
     puts("  --data-base <n> First RAM address used for globals (default 1: address 0 stays null)");
     puts("  --allow-undefined  Do not fail on references to undefined symbols");
@@ -216,6 +217,7 @@ int main(int argc, char **argv)
         if (!strcmp(a, "--standard") || !strcmp(a, "--asm-syntax=standard")) { opt_asm_standard = 1; continue; }
         if (!strcmp(a, "--asm-syntax=enhanced")) { opt_asm_standard = 0; continue; }
         if (!strcmp(a, "--freestanding")) { opt_freestanding = 1; continue; }
+        if (!strcmp(a, "--hosted")) { opt_hosted = 1; continue; }
         if (!strcmp(a, "--nostdinc")) { nostdinc = 1; continue; }
         if (!strcmp(a, "--rom-xml") && i + 1 < argc) { rom_xml = argv[++i]; continue; }
         if (!strcmp(a, "--keep-data")) { opt_keep_data = 1; continue; }
@@ -283,9 +285,14 @@ int main(int argc, char **argv)
     if (!nostdinc) {
         cpp_add_include_path(xformat("%s/include", dir), 1);
         cpp_add_include_path(xformat("%s/../include", dir), 1);
-        if (!opt_freestanding) {
+        if (opt_hosted) {
             cpp_add_include_path(xformat("%s/include/hosted", dir), 1);
             cpp_add_include_path(xformat("%s/../include/hosted", dir), 1);
+        }
+        if (!opt_freestanding) {
+            /* the headers of the stock Vircon32 tools, as `compile` has them */
+            cpp_add_include_path(xformat("%s/include/vircon32", dir), 1);
+            cpp_add_include_path(xformat("%s/../include/vircon32", dir), 1);
         }
     }
 

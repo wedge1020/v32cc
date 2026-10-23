@@ -116,6 +116,8 @@ Node *conditional(Token **rest, Token *tok)
                 ty = a->ty->kind == TY_ARRAY ? pointer_to(a->ty->base) : a->ty;
             else
                 ty = b->ty->kind == TY_ARRAY ? pointer_to(b->ty->base) : b->ty;
+            if (is_null_const(a)) a = new_cast(a, ty);
+            if (is_null_const(b)) b = new_cast(b, ty);
         } else if (is_aggregate(a->ty) && is_compatible(a->ty, b->ty)) {
             ty = a->ty;
         } else {

@@ -85,6 +85,9 @@ Node *new_cast(Node *e, Type *ty)
 {
     Node *n;
 
+    /* the integer constant 0 is a null pointer constant: as a pointer it has the value of NULL */
+    if (e->kind == ND_NUM && e->val == 0 && ty->kind == TY_PTR && e->ty && is_integer(e->ty) && opt_null_value != 0)
+        return new_num_typed(opt_null_value, ty, e->tok);
     /* fold constants */
     if (e->kind == ND_NUM && (is_integer(ty) || ty->kind == TY_PTR)) {
         if (is_integer(e->ty) || e->ty->kind == TY_PTR) {
@@ -233,7 +236,11 @@ Node *new_binary(NodeKind kind, Node *lhs, Node *rhs, Token *tok)
         if (rhs->ty->kind == TY_FUNC)
             rhs = new_cast(rhs, pointer_to(rhs->ty));
         if (is_pointer(lhs->ty) || is_pointer(rhs->ty)) {
-            /* pointers (or an integer compared with a pointer): plain word compare */
+            /* pointers (or an integer compared with a pointer): plain word compare; a literal 0 means NULL */
+            if (is_pointer(lhs->ty) && rhs->kind == ND_NUM && rhs->val == 0 && is_integer(rhs->ty))
+                rhs = new_cast(rhs, lhs->ty->kind == TY_ARRAY ? pointer_to(lhs->ty->base) : lhs->ty);
+            else if (is_pointer(rhs->ty) && lhs->kind == ND_NUM && lhs->val == 0 && is_integer(lhs->ty))
+                lhs = new_cast(lhs, rhs->ty->kind == TY_ARRAY ? pointer_to(rhs->ty->base) : rhs->ty);
             if (!(is_pointer(lhs->ty) || is_integer(lhs->ty)) ||
                 !(is_pointer(rhs->ty) || is_integer(rhs->ty)))
                 error_tok(tok, "invalid operands to comparison (%s and %s)",

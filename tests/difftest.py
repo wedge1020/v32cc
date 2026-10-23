@@ -39,7 +39,7 @@ def main():
             print(f'SKIP  {name}: stock {s[0]}')
             nskip += 1
             continue
-        m = build([v32cc, '--keep-data', '--data-base', '0'], os.path.join(stock, 'assemble'), src, work, name + '.v32cc', vrun, nwords)
+        m = build([v32cc, '--standard', '--keep-data', '--data-base', '0'], os.path.join(stock, 'assemble'), src, work, name + '.v32cc', vrun, nwords)
         if m == s:
             print(f'PASS  {name}')
             npass += 1

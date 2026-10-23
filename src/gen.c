@@ -385,7 +385,11 @@ static void convert(int r, Type *from, Type *to)
             return;
         if (is_float(from))
             emit("cfb R%d", r);
-        else
+        else if (from->kind == TY_PTR && opt_null_value != 0) {
+            char ib[32];
+            fmt_imm(opt_null_value, ib);
+            emit("ine R%d, %s", r, ib);
+        } else
             emit("cib R%d", r);
         return;
     }
@@ -819,11 +823,18 @@ static void gen_funcall(Node *n, int r)
 
 /* ------------------------------------------------------------- expressions */
 
+/* A condition as a value in Rr.  A pointer is true when it is not NULL, and NULL is whatever --null says (the stock
+ * compiler's -1 by default); a float is converted to a bool. */
 static void gen_truth(Node *n, int r)
 {
     gen_expr(n, r);
     if (is_float(n->ty))
         emit("cfb R%d", r);
+    else if (n->ty && n->ty->kind == TY_PTR && opt_null_value != 0) {
+        char ib[32];
+        fmt_imm(opt_null_value, ib);
+        emit("ine R%d, %s", r, ib);
+    }
 }
 
 static void gen_zero_obj(Obj *o)
@@ -1099,16 +1110,16 @@ static void gen_branch(Node *n, int r, const char *label, int jump_if)
             emit_label(skip);
         }
         return;
-    case ND_NUM:
-        if ((n->val != 0) == (jump_if != 0))
+    case ND_NUM: {
+        int truth = n->ty && n->ty->kind == TY_PTR ? n->val != opt_null_value : n->val != 0;
+        if (truth == (jump_if != 0))
             emit("jmp %s", label);
         return;
+    }
     default:
         break;
     }
-    gen_expr(n, r);
-    if (is_float(n->ty))
-        emit("cfb R%d", r);
+    gen_truth(n, r);
     emit("%s R%d, %s", jump_if ? "jt" : "jf", r, label);
 }
 
@@ -1410,6 +1421,7 @@ void gen_function_text(Obj *fn)
             /* argc = 0, argv = NULL, then whatever the program's v32_main_args makes of them (see relocate_text) */
             emit("mov R0, 0");
             emit("mov [BP%+d], R0", fn->main_argc_off);
+            emit("mov R0, %d", opt_null_value);
             emit("mov [BP%+d], R0", fn->main_argv_off);
             buf_printf(&text, "\x01H%d,%d\x02", fn->main_argc_off, fn->main_argv_off);
         }

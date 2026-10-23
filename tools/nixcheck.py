@@ -5,7 +5,8 @@ usage: nixcheck.py --nix DIR --sdk DIR --v32cc BIN --assemble BIN --v32as BIN
                    --packrom BIN --vrun BIN --bios StandardBios.v32 [--work DIR] [tests...]
 
 v32nix (github.com/wedge1020/v32nix) is built with v32c++ -> compile -> assemble.  This script replaces
-that chain with v32cc alone and mirrors the Makefile and tools/cart.sh, tools/mkuser.sh:
+that chain with v32cc alone (with `--null 0`: v32nix's own convention is 0 for the null pointer; v32c++ turns its
+pointer tests into comparisons with 0, while the stock default of -1 is what the stock headers expect) and mirrors the Makefile and tools/cart.sh, tools/mkuser.sh:
 
   * user programs (user/*.c, utests/*.c) become V32X executables: v32cc --data-base replaces the pad
     array, `-k` keeps _exit0 and __v32x_end, v32as --origin places them in the user window;
@@ -42,7 +43,7 @@ def cart(c, src, out, extra=(), bios=False, std=True):
     name = os.path.splitext(os.path.basename(src))[0]
     os.makedirs(out, exist_ok=True)
     asm = os.path.join(out, name + '.asm')
-    cc = [c.v32cc] + (['--standard'] if std else []) + (['-b'] if bios else []) + ['--rom-xml', os.path.join(out, name + '.pack.xml'),
+    cc = [c.v32cc] + (['--standard'] if std else []) + (['-b'] if bios else []) + ['--null', '0', '--rom-xml', os.path.join(out, name + '.pack.xml'),
                                                                      '-I', c.sdk, '-I', c.inc, '-I', c.srcdir, *extra, src, '-o', asm]
     r = run(cc)
     if r.returncode:
@@ -93,7 +94,7 @@ def build_user(c, name, srcs, outdir):
 
     def build(base):
         asm = os.path.join(w, name + '.asm')
-        r = run([c.v32cc, '--standard', '--data-base', str(base), '-k', '_exit0', '-k', '__v32x_end', '-I', c.sdk,
+        r = run([c.v32cc, '--standard', '--null', '0', '--data-base', str(base), '-k', '_exit0', '-k', '__v32x_end', '-I', c.sdk,
                  '-I', c.inc, '-I', os.path.join(c.nix, 'user'), *srcs, *lib, uend, '-o', asm])
         if r.returncode:
             return None, 'compile: ' + (r.stdout + r.stderr).strip()[:500]

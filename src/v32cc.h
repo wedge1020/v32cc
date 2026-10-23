@@ -151,6 +151,7 @@ Token *preprocess(Token *tok);
 void cpp_finish(void);
 extern int opt_null_value;      /* NULL expands to this (default -1) */
 extern int opt_freestanding;
+extern int opt_hosted;             /* --hosted: the ISO C library (include/hosted, libc.v32a) */
 
 /* ------------------------------------------------------------------- type.c */
 

@@ -18,6 +18,9 @@ TODO (in rough order of value):
   * register spilling beyond binary operations (assignments, calls, ?: still stop at 11 registers)
   * peephole optimisation belongs in the separate `v32opt` tool
   * hosted libc, self-hosting, DESIGN notes
+Null pointers: as in the stock compiler NULL is -1 and a pointer is true when it is not NULL (the stock
+headers rely on it); `--null 0` gives the ISO convention (v32nix, --hosted). The constant 0 converted to a
+pointer is NULL. Uninitialised globals are 0, so they are NULL only with `--null 0`.
 Known limits: uint8_t etc. not truncated; long long is 32-bit; RAM assumed zeroed at start-up.
 
 Build: make -C src.  Tests: tests/run.py <assemble> <vrun> <v32cc> <workdir>  (see README.md).

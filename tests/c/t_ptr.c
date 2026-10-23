@@ -107,8 +107,15 @@ void main(void)
     p = arr;
     CHECK(p ? 1 : 0);
     {
-        int z = 0;
-        int *zp = (int *)z;
+        int *zp = NULL;                 /* whatever NULL is (--null), a null pointer is false */
+        int *np = (int *)0;             /* the constant 0 as a pointer is NULL too */
+        int z0 = 0;
+        int *op = &z0;
         CHECK(!zp);
+        CHECK(!np);
+        CHECK(zp == np && zp == 0 && 0 == zp);
+        CHECK(op && op != 0 && !!op);
+        CHECK((zp ? 1 : 2) == 2);
+        CHECK(!(zp && op) && (zp || op));
     }
 }
