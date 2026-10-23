@@ -29,6 +29,7 @@ static void usage(void)
     puts("  -k <name>       Keep a definition even if nothing refers to it");
     puts("  --standard      Write only what the stock `assemble` accepts (same as --asm-syntax=standard)");
     puts("  --asm-syntax=<enhanced|standard>  Assembly dialect; default enhanced (needs v32as)");
+    puts("  --rom-xml <file>  Write a packrom definition (#texture / #sound files, <output>.vbin as the binary)");
     puts("  --freestanding  Freestanding environment (no hosted library)");
     puts("  --nostdinc      Do not search the compiler's include directory");
     puts("  --null <value>  Value of NULL (default -1, as in the stock compiler)");
@@ -144,12 +145,45 @@ static void pull_archive_members(Vec *progs, Vec *archives)
     }
 }
 
+/* The definition `packrom` reads: the program is assumed to be assembled to OUTPUT with .vbin as its extension. */
+static void write_rom_xml(const char *xml_path, const char *output)
+{
+    FILE *fp = fopen(xml_path, "w");
+    char *vbin = replace_ext(output, "vbin");
+    {
+        /* packrom reads paths relative to the definition: a binary next to it is named without its directory */
+        const char *vs = strrchr(vbin, '/'), *xs = strrchr(xml_path, '/');
+        size_t vd = vs ? (size_t)(vs - vbin) : 0, xd = xs ? (size_t)(xs - xml_path) : 0;
+        if (vd == xd && !strncmp(vbin, xml_path, vd))
+            vbin = xstrdup(vs ? vs + 1 : vbin);
+    }
+    const char *base = strrchr(output, '/');
+    char *title = replace_ext(base ? base + 1 : output, "");
+    int i;
+    if (!fp)
+        fatal("cannot open output file \"%s\"", xml_path);
+    title[strlen(title) - 1] = 0;           /* replace_ext(.., "") leaves the dot */
+    if (strlen(title) > 63)
+        title[63] = 0;
+    fprintf(fp, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\" ?>\n<rom-definition version=\"1.0\">\n");
+    fprintf(fp, "    <rom type=\"%s\" title=\"%s\" version=\"1.0\" />\n", opt_bios ? "bios" : "cartridge", title);
+    fprintf(fp, "    <binary path=\"%s\" />\n    <textures>\n", vbin);
+    for (i = 0; i < rom_textures.len; i++)
+        fprintf(fp, "        <texture path=\"%s\" />\n", (char *)rom_textures.data[i]);
+    fprintf(fp, "    </textures>\n    <sounds>\n");
+    for (i = 0; i < rom_sounds.len; i++)
+        fprintf(fp, "        <sound path=\"%s\" />\n", (char *)rom_sounds.data[i]);
+    fprintf(fp, "    </sounds>\n</rom-definition>\n");
+    fclose(fp);
+}
+
 int main(int argc, char **argv)
 {
     Vec inputs, defines, includes;
     const char *output = NULL;
     int nostdinc = 0, i;
     int compile_only = 0, make_archive = 0;
+    const char *rom_xml = NULL;
     Vec archives;                       /* Program* members not yet pulled in */
     Vec progs;
     Image *img;
@@ -183,6 +217,7 @@ int main(int argc, char **argv)
         if (!strcmp(a, "--asm-syntax=enhanced")) { opt_asm_standard = 0; continue; }
         if (!strcmp(a, "--freestanding")) { opt_freestanding = 1; continue; }
         if (!strcmp(a, "--nostdinc")) { nostdinc = 1; continue; }
+        if (!strcmp(a, "--rom-xml") && i + 1 < argc) { rom_xml = argv[++i]; continue; }
         if (!strcmp(a, "--keep-data")) { opt_keep_data = 1; continue; }
         if (!strcmp(a, "--allow-undefined")) { opt_allow_undefined = 1; continue; }
         if (!strcmp(a, "-c")) { compile_only = 1; continue; }
@@ -336,6 +371,8 @@ int main(int argc, char **argv)
         fatal("cannot open output file \"%s\"", output);
     gen_image(img, fp, output);
     fclose(fp);
+    if (rom_xml)
+        write_rom_xml(rom_xml, output);
     if (error_count) {
         remove(output);
         fatal("code generation finished with errors");

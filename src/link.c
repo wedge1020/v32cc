@@ -10,6 +10,7 @@
 #include "v32cc.h"
 
 const char *opt_entry = "main";
+Vec rom_textures, rom_sounds;
 int opt_allow_undefined;
 int opt_bios;
 Vec opt_keep;

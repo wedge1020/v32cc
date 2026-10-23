@@ -42,7 +42,8 @@ def cart(c, src, out, extra=(), bios=False, std=True):
     name = os.path.splitext(os.path.basename(src))[0]
     os.makedirs(out, exist_ok=True)
     asm = os.path.join(out, name + '.asm')
-    cc = [c.v32cc] + (['--standard'] if std else []) + (['-b'] if bios else []) + ['-I', c.sdk, '-I', c.inc, '-I', c.srcdir, *extra, src, '-o', asm]
+    cc = [c.v32cc] + (['--standard'] if std else []) + (['-b'] if bios else []) + ['--rom-xml', os.path.join(out, name + '.pack.xml'),
+                                                                     '-I', c.sdk, '-I', c.inc, '-I', c.srcdir, *extra, src, '-o', asm]
     r = run(cc)
     if r.returncode:
         return name, 'compile: ' + (r.stdout + r.stderr).strip()[:500]
@@ -54,11 +55,10 @@ def cart(c, src, out, extra=(), bios=False, std=True):
     if r.returncode:
         return name, 'assemble: ' + (r.stdout + r.stderr).strip()[:500]
     if bios:
+        # the stub BIOS names a 1x1 texture and a 1-sample sound (tools/bios.sh writes them, no PNG/WAV converters needed)
         import struct
         open(os.path.join(out, 'tex.vtex'), 'wb').write(b'V32-VTEX' + struct.pack('<II', 1, 1) + struct.pack('<I', 0))
         open(os.path.join(out, 'snd.vsnd'), 'wb').write(b'V32-VSND' + struct.pack('<I', 1) + struct.pack('<I', 0))
-    open(os.path.join(out, name + '.pack.xml'), 'w').write(
-        xml_text(name, name + '.vbin', 'bios' if bios else 'cartridge', ['tex.vtex'] if bios else [], ['snd.vsnd'] if bios else []))
     r = run([c.packrom, name + '.pack.xml', '-o', name + '.v32'], cwd=out)
     if r.returncode:
         return name, 'packrom: ' + (r.stdout + r.stderr).strip()[:500]
@@ -213,6 +213,31 @@ def main():
                 print(f'pass  {name}{variant}')
             else:
                 print(f'FAIL  {name}{variant}: test_errors={val[0]}')
+                fails += 1
+
+    # tests/bios: run under the stub BIOS built from src/bios/nixbios.c
+    bout = os.path.join(out, 'bios')
+    os.makedirs(bout, exist_ok=True)
+    name, err = cart(c, os.path.join(c.nix, 'src', 'bios', 'nixbios.c'), bout, bios=True)
+    if err:
+        print(f'FAIL  nixbios: {err}')
+        fails += 1
+    else:
+        print('ok    nixbios.v32')
+        for f in sorted(os.listdir(os.path.join(c.nix, 'tests', 'bios'))):
+            if not f.endswith('.c') or f.startswith('._'):
+                continue
+            name, err = cart(c, os.path.join(c.nix, 'tests', 'bios', f), bout)
+            if not err:
+                val, err = peek(c, os.path.join(bout, name + '.v32'), os.path.join(bout, name + '.asm'), 'test_errors', 600,
+                                os.path.join(bout, 'nixbios.v32'))
+            if err:
+                print(f'FAIL  bios/{name}: {err}')
+                fails += 1
+            elif val[0] == 0:
+                print(f'pass  bios/{name}')
+            else:
+                print(f'FAIL  bios/{name}: test_errors={val[0]}')
                 fails += 1
 
     # the kernel: build only

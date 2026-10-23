@@ -427,6 +427,7 @@ struct Image {
 Obj *obj_canon(Obj *o);         /* the linked definition of an object */
 int obj_in_rom(Obj *o);         /* const data, strings and embedded files live in ROM */
 extern const char *opt_entry;
+extern Vec rom_textures, rom_sounds;   /* #texture / #sound: files for the ROM definition (packrom) */
 extern int opt_allow_undefined;
 extern int opt_bios;
 extern Vec opt_keep;

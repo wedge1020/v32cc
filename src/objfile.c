@@ -123,7 +123,12 @@ static void write_string(FILE *fp, Obj *o)
 void write_object(Program *prog, FILE *fp)
 {
     Obj *o;
+    int k;
     fprintf(fp, "%s\n", V32O_MAGIC);
+    for (k = 0; k < rom_textures.len; k++)
+        fprintf(fp, "texture %s\n", (char *)rom_textures.data[k]);
+    for (k = 0; k < rom_sounds.len; k++)
+        fprintf(fp, "sound %s\n", (char *)rom_sounds.data[k]);
     for (o = prog->globals; o; o = o->next) {
         if (o->is_string)
             write_string(fp, o);
@@ -225,6 +230,10 @@ Program *read_object(const char *data, const char *name)
         Obj *o;
         if (!strcmp(cmd, "end"))
             break;
+        if (!strcmp(cmd, "texture") || !strcmp(cmd, "sound")) {
+            vec_push(cmd[0] == 't' ? &rom_textures : &rom_sounds, xstrdup(line ? line : ""));
+            continue;
+        }
         pd = xalloc(sizeof(Pending));
         if (!strcmp(cmd, "str")) {
             char *key = field(&line);

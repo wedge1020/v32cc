@@ -33,6 +33,19 @@ def main():
             else:
                 print(f'FAIL  link error: {name}: rc={r.returncode}\n      {r.stderr.strip()}')
                 bad += 1
+    # #texture / #sound end up in the ROM definition, also through an object
+    o = os.path.join(work, 'le_assets.v32o')
+    xml = os.path.join(work, 'le_assets.xml')
+    r = subprocess.run([v32cc, '-c', '--standard', 'assets.c', '-o', o], cwd=here, capture_output=True, text=True)
+    r2 = subprocess.run([v32cc, '--standard', '--rom-xml', xml, o, '-o', os.path.join(work, 'le_assets.asm')],
+                        capture_output=True, text=True)
+    text = open(xml).read() if not (r.returncode or r2.returncode) else ''
+    if ('<texture path="tex one.vtex" />' in text and '<texture path="second.vtex" />' in text and
+            '<sound path="snd.vsnd" />' in text and '<binary path="le_assets.vbin" />' in text and 'type="cartridge"' in text):
+        print('PASS  rom xml')
+    else:
+        print('FAIL  rom xml\n      ' + r.stderr + r2.stderr + text)
+        bad += 1
     return 1 if bad else 0
 
 sys.exit(main())

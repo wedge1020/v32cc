@@ -1086,6 +1086,29 @@ static Token *preprocess2(Token *tok)
             continue;
         }
 
+        if (tok_equal(tok, "texture") || tok_equal(tok, "sound")) {
+            /* #texture NAME "file" / #sound NAME "file" (v32c++): the files go into the ROM definition */
+            Vec *list = tok_equal(tok, "texture") ? &rom_textures : &rom_sounds;
+            Token *t = tok->next;
+            if (t->kind == TK_IDENT && !t->at_bol)
+                t = t->next;
+            if (t->kind == TK_STR && !t->at_bol) {
+                Buf pb;
+                int i;
+                memset(&pb, 0, sizeof pb);
+                for (i = 0; i < t->slen; i++)
+                    buf_putc(&pb, t->sdata[i]);
+                vec_push(list, buf_take(&pb));
+                t = t->next;
+            } else {
+                error_tok(tok, "#%s needs a file name string", tok_str(tok));
+            }
+            while (!t->at_bol && t->kind != TK_EOF)
+                t = t->next;
+            tok = t;
+            continue;
+        }
+
         if (tok_equal(tok, "ident") || tok_equal(tok, "sccs")) {
             while (!tok->at_bol && tok->kind != TK_EOF)
                 tok = tok->next;
