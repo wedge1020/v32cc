@@ -1,0 +1,835 @@
+/* stdio.c -- <stdio.h>: memory files, stdout/stdin hooks, the printf family. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <errno.h>
+#include <stdarg.h>
+
+/* ------------------------------------------------------------------- files */
+
+struct __v32_vfile {
+    char *name;
+    int *data;
+    int len, cap;
+    int owned;                  /* data was malloc'ed here (else it belongs to the environment: copy before writing) */
+};
+
+#define NFILES 16
+#define NVFILES 48
+
+FILE __v32_stdio[3] = { { 4, 1 }, { 2, 2 }, { 3, 2 } };
+static FILE files[NFILES];
+static struct __v32_vfile vfiles[NVFILES];
+static void (*out_hook)(int);
+static int (*in_hook)(void);
+
+void v32_set_stdout(void (*put)(int c)) { out_hook = put; }
+void v32_set_stdin(int (*get)(void)) { in_hook = get; }
+
+static struct __v32_vfile *vf_find(const char *name)
+{
+    int i;
+    for (i = 0; i < NVFILES; i++)
+        if (vfiles[i].name && !strcmp(vfiles[i].name, name))
+            return &vfiles[i];
+    return NULL;
+}
+
+static struct __v32_vfile *vf_create(const char *name)
+{
+    int i;
+    for (i = 0; i < NVFILES; i++)
+        if (!vfiles[i].name) {
+            vfiles[i].name = strdup(name);
+            vfiles[i].data = NULL;
+            vfiles[i].len = vfiles[i].cap = vfiles[i].owned = 0;
+            return vfiles[i].name ? &vfiles[i] : NULL;
+        }
+    return NULL;
+}
+
+static void vf_drop(struct __v32_vfile *vf)
+{
+    if (vf->owned)
+        free(vf->data);
+    free(vf->name);
+    vf->name = NULL;
+    vf->data = NULL;
+    vf->len = vf->cap = vf->owned = 0;
+}
+
+void v32_file_add(const char *name, const int *data, int len)
+{
+    struct __v32_vfile *vf = vf_find(name);
+    if (vf)
+        vf_drop(vf);
+    vf = vf_create(name);
+    if (vf) {
+        vf->data = (int *)data;
+        vf->len = vf->cap = len;
+    }
+}
+
+const int *v32_file_data(const char *name, int *len)
+{
+    struct __v32_vfile *vf = vf_find(name);
+    if (!vf)
+        return NULL;
+    if (len)
+        *len = vf->len;
+    return vf->data;
+}
+
+/* makes room for n words at the end; a file the environment gave us is copied first */
+static int vf_reserve(struct __v32_vfile *vf, int n)
+{
+    int *p;
+    int cap;
+    if (vf->owned && n <= vf->cap)
+        return 1;
+    cap = vf->cap < 64 ? 64 : vf->cap;
+    while (cap < n)
+        cap *= 2;
+    p = (int *)malloc(cap);
+    if (!p)
+        return 0;
+    if (vf->len)
+        memcpy(p, vf->data, vf->len);
+    if (vf->owned)
+        free(vf->data);
+    vf->data = p;
+    vf->cap = cap;
+    vf->owned = 1;
+    return 1;
+}
+
+FILE *fopen(const char *path, const char *mode)
+{
+    int i, rd = 0, wr = 0, app = 0, plus = 0;
+    struct __v32_vfile *vf;
+    FILE *f = NULL;
+    char m = mode[0];
+    for (i = 1; mode[i]; i++)
+        if (mode[i] == '+')
+            plus = 1;
+    if (m == 'r') rd = 1;
+    else if (m == 'w') wr = 1;
+    else if (m == 'a') { wr = 1; app = 1; }
+    else { errno = EINVAL; return NULL; }
+    if (plus) rd = wr = 1;
+    for (i = 0; i < NFILES; i++)
+        if (!files[i].kind) {
+            f = &files[i];
+            break;
+        }
+    if (!f) { errno = EMFILE; return NULL; }
+    vf = vf_find(path);
+    if (m == 'r' && !vf) { errno = ENOENT; return NULL; }
+    if (!vf) {
+        vf = vf_create(path);
+        if (!vf) { errno = ENOSPC; return NULL; }
+    } else if (m == 'w') {
+        if (vf->owned)
+            free(vf->data);
+        vf->data = NULL;
+        vf->len = vf->cap = vf->owned = 0;
+    }
+    f->kind = 1;
+    f->mode = (rd ? 1 : 0) | (wr ? 2 : 0) | (app ? 4 : 0);
+    f->vf = vf;
+    f->pos = 0;
+    f->eof = f->err = 0;
+    f->ungot = 0;
+    return f;
+}
+
+int fclose(FILE *f)
+{
+    if (f->kind == 1)
+        f->kind = 0;
+    return 0;
+}
+
+int fflush(FILE *f)
+{
+    (void)f;
+    return 0;
+}
+
+int fputc(int c, FILE *f)
+{
+    if (f->kind == 2 || f->kind == 3) {
+        if (out_hook)
+            out_hook(c);
+        return c;
+    }
+    if (f->kind != 1 || !(f->mode & 2)) {
+        f->err = 1;
+        return EOF;
+    }
+    if (f->mode & 4)
+        f->pos = f->vf->len;
+    if (!vf_reserve(f->vf, f->pos + 1)) {
+        f->err = 1;
+        errno = ENOMEM;
+        return EOF;
+    }
+    while (f->vf->len < f->pos)             /* seeking past the end leaves zeros */
+        f->vf->data[f->vf->len++] = 0;
+    f->vf->data[f->pos++] = c;
+    if (f->pos > f->vf->len)
+        f->vf->len = f->pos;
+    return c;
+}
+
+int putc(int c, FILE *f) { return fputc(c, f); }
+int putchar(int c) { return fputc(c, stdout); }
+
+int fputs(const char *s, FILE *f)
+{
+    for (; *s; s++)
+        if (fputc(*s, f) == EOF)
+            return EOF;
+    return 0;
+}
+
+int puts(const char *s)
+{
+    if (fputs(s, stdout) == EOF)
+        return EOF;
+    return fputc('\n', stdout) == EOF ? EOF : 0;
+}
+
+int fgetc(FILE *f)
+{
+    int c;
+    if (f->ungot) {
+        c = f->ungot - 1;
+        f->ungot = 0;
+        return c;
+    }
+    if (f->kind == 4) {
+        c = in_hook ? in_hook() : EOF;
+        if (c == EOF)
+            f->eof = 1;
+        return c;
+    }
+    if (f->kind != 1 || !(f->mode & 1)) {
+        f->err = 1;
+        return EOF;
+    }
+    if (f->pos >= f->vf->len) {
+        f->eof = 1;
+        return EOF;
+    }
+    return f->vf->data[f->pos++];
+}
+
+int getc(FILE *f) { return fgetc(f); }
+int getchar(void) { return fgetc(stdin); }
+
+int ungetc(int c, FILE *f)
+{
+    if (c == EOF || f->ungot)
+        return EOF;
+    f->ungot = c + 1;                       /* 0 means nothing is pushed back */
+    f->eof = 0;
+    return c;
+}
+
+char *fgets(char *buf, int n, FILE *f)
+{
+    int i = 0, c;
+    if (n <= 0)
+        return NULL;
+    while (i < n - 1) {
+        c = fgetc(f);
+        if (c == EOF)
+            break;
+        buf[i++] = (char)c;
+        if (c == '\n')
+            break;
+    }
+    if (i == 0)
+        return NULL;
+    buf[i] = 0;
+    return buf;
+}
+
+size_t fread(void *buf, size_t size, size_t count, FILE *f)
+{
+    int *out = (int *)buf;
+    size_t total = size * count, got = 0;
+    int c;
+    if (size == 0 || count == 0)
+        return 0;
+    while (got < total && (c = fgetc(f)) != EOF)
+        out[got++] = c;
+    return got / size;
+}
+
+size_t fwrite(const void *buf, size_t size, size_t count, FILE *f)
+{
+    const int *in = (const int *)buf;
+    size_t total = size * count, i;
+    if (size == 0 || count == 0)
+        return 0;
+    for (i = 0; i < total; i++)
+        if (fputc(in[i], f) == EOF)
+            break;
+    return i / size;
+}
+
+int fseek(FILE *f, long off, int whence)
+{
+    long base;
+    if (f->kind != 1)
+        return -1;
+    base = whence == SEEK_CUR ? f->pos : whence == SEEK_END ? f->vf->len : 0;
+    if (base + off < 0)
+        return -1;
+    f->pos = (int)(base + off);
+    f->eof = 0;
+    f->ungot = 0;
+    return 0;
+}
+
+long ftell(FILE *f) { return f->kind == 1 ? f->pos - (f->ungot != 0) : -1; }
+void rewind(FILE *f) { fseek(f, 0, SEEK_SET); f->err = 0; }
+int fgetpos(FILE *f, fpos_t *pos) { *pos = (int)ftell(f); return *pos < 0 ? -1 : 0; }
+int fsetpos(FILE *f, const fpos_t *pos) { return fseek(f, *pos, SEEK_SET); }
+int feof(FILE *f) { return f->eof; }
+int ferror(FILE *f) { return f->err; }
+void clearerr(FILE *f) { f->eof = f->err = 0; }
+int setvbuf(FILE *f, char *buf, int mode, size_t size) { (void)f; (void)buf; (void)mode; (void)size; return 0; }
+
+int remove(const char *path)
+{
+    struct __v32_vfile *vf = vf_find(path);
+    if (!vf) {
+        errno = ENOENT;
+        return -1;
+    }
+    vf_drop(vf);
+    return 0;
+}
+
+int rename(const char *from, const char *to)
+{
+    struct __v32_vfile *vf = vf_find(from), *old;
+    char *name;
+    if (!vf) {
+        errno = ENOENT;
+        return -1;
+    }
+    old = vf_find(to);
+    if (old && old != vf)
+        vf_drop(old);
+    name = strdup(to);
+    if (!name) {
+        errno = ENOMEM;
+        return -1;
+    }
+    free(vf->name);
+    vf->name = name;
+    return 0;
+}
+
+void perror(const char *s)
+{
+    if (s && *s)
+        fprintf(stderr, "%s: ", s);
+    fprintf(stderr, "%s\n", strerror(errno));
+}
+
+/* ------------------------------------------------------- floating point text
+ * A float is mant * 2^exp exactly.  Its decimal digits are computed exactly too, with a small bignum (base 10000, least
+ * significant limb first): for exp >= 0 the integer mant*2^exp, for exp < 0 the integer mant*5^k that is the value times 10^k. */
+
+#define NLIMB 48
+
+/* digits of v (finite, non-negative) as an integer: returns how many, *k such that v = digits * 10^-k */
+static int fp_digits(float v, char *digits, int *k)
+{
+    float tmp = v;
+    unsigned bits = *(unsigned *)&tmp;
+    int e = (int)((bits >> 23) & 0xFF);
+    unsigned m = bits & 0x7FFFFF;
+    int limb[NLIMB];
+    int nl = 2, i, j, mul, steps;
+    char rev[NLIMB * 4 + 4];
+    int n = 0;
+    if (e == 0) e = 1; else m |= 0x800000;
+    e -= 150;
+    limb[0] = (int)(m % 10000u);
+    limb[1] = (int)(m / 10000u);
+    *k = 0;
+    if (m == 0) {
+        digits[0] = '0';
+        return 1;
+    }
+    if (e > 0) { mul = 2; steps = e; } else { mul = 5; steps = -e; *k = -e; }
+    for (i = 0; i < steps; i++) {
+        int carry = 0;
+        for (j = 0; j < nl; j++) {
+            int t = limb[j] * mul + carry;
+            limb[j] = t % 10000;
+            carry = t / 10000;
+        }
+        if (carry)
+            limb[nl++] = carry;
+    }
+    for (j = 0; j < nl; j++) {
+        int t = limb[j];
+        for (i = 0; i < 4; i++) {
+            rev[n++] = (char)('0' + t % 10);
+            t /= 10;
+        }
+    }
+    while (n > 1 && rev[n - 1] == '0')
+        n--;
+    for (i = 0; i < n; i++)
+        digits[i] = rev[n - 1 - i];
+    return n;
+}
+
+/* keep the first `cut` digits of d[0..len) rounding half to even; returns the new length (which may grow by one) */
+static int fp_round(char *d, int len, int cut)
+{
+    int up = 0, i;
+    if (cut >= len)
+        return len;
+    if (cut < 0)
+        cut = 0;
+    if (d[cut] > '5') {
+        up = 1;
+    } else if (d[cut] == '5') {
+        int rest = 0;
+        for (i = cut + 1; i < len; i++)
+            if (d[i] != '0')
+                rest = 1;
+        up = rest || (cut > 0 && ((d[cut - 1] - '0') & 1));
+    }
+    len = cut;
+    if (up) {
+        for (i = cut - 1; i >= 0; i--) {
+            if (d[i] == '9') {
+                d[i] = '0';
+            } else {
+                d[i]++;
+                break;
+            }
+        }
+        if (i < 0) {                /* 99.9 -> 100.0: a new leading digit */
+            memmove(d + 1, d, len);
+            d[0] = '1';
+            len++;
+        }
+    }
+    return len;
+}
+
+typedef struct {
+    int (*put)(void *ctx, int c);
+    void *ctx;
+    int count;
+} out_t;
+
+static void emit(out_t *o, int c)
+{
+    o->put(o->ctx, c);
+    o->count++;
+}
+
+static void pad(out_t *o, int c, int n)
+{
+    while (n-- > 0)
+        emit(o, c);
+}
+
+/* writes a number's pieces: sign/prefix, zeros, digits, with the field width and flags */
+static void field(out_t *o, const char *prefix, int nprefix, const char *body, int nbody, int zeros, int width, int left, int zero_pad)
+{
+    int total = nprefix + zeros + nbody, i;
+    if (!left && !zero_pad)
+        pad(o, ' ', width - total);
+    for (i = 0; i < nprefix; i++)
+        emit(o, prefix[i]);
+    if (!left && zero_pad)
+        pad(o, '0', width - total);
+    pad(o, '0', zeros);
+    for (i = 0; i < nbody; i++)
+        emit(o, body[i]);
+    if (left)
+        pad(o, ' ', width - total);
+}
+
+/* d[0..len) with the decimal point k digits from the right (len >= k+1) -> "ddd.ddd" with prec decimals */
+static int fmt_f(char *body, char *d, int len, int k, int prec, int alt)
+{
+    int n = 0, i, ip;
+    if (k > prec) {
+        len = fp_round(d, len, len - (k - prec));
+        k = prec;
+    }
+    ip = len - k;
+    for (i = 0; i < ip; i++)
+        body[n++] = d[i];
+    if (prec > 0 || alt)
+        body[n++] = '.';
+    for (i = 0; i < k; i++)
+        body[n++] = d[ip + i];
+    for (; i < prec; i++)
+        body[n++] = '0';
+    return n;
+}
+
+/* -> "d.ddde+XX" with prec decimals */
+static int fmt_e(char *body, char *d, int len, int k, int prec, int alt, int upper)
+{
+    int f = 0, x, n = 0, i, slen;
+    char *sd;
+    while (f < len - 1 && d[f] == '0')
+        f++;
+    x = (len - k - 1) - f;
+    sd = d + f;
+    slen = len - f;
+    if (slen == 1 && sd[0] == '0') {
+        x = 0;
+    } else {
+        slen = fp_round(sd, slen, prec + 1);
+        if (slen > prec + 1) {              /* 9.99 -> 10.0: one more power of ten */
+            x++;
+            slen = prec + 1;
+        }
+    }
+    body[n++] = sd[0];
+    if (prec > 0 || alt)
+        body[n++] = '.';
+    for (i = 1; i <= prec; i++)
+        body[n++] = i < slen ? sd[i] : '0';
+    body[n++] = upper ? 'E' : 'e';
+    body[n++] = x < 0 ? '-' : '+';
+    if (x < 0)
+        x = -x;
+    if (x >= 100)
+        body[n++] = (char)('0' + x / 100);
+    body[n++] = (char)('0' + (x / 10) % 10);
+    body[n++] = (char)('0' + x % 10);
+    return n;
+}
+
+/* %g: drop the trailing zeros of the fraction */
+static int strip_zeros(char *body, int n)
+{
+    int e = n, m, i;
+    for (i = 0; i < n; i++)
+        if (body[i] == 'e' || body[i] == 'E') {
+            e = i;
+            break;
+        }
+    m = e;
+    for (i = 0; i < m; i++)
+        if (body[i] == '.')
+            break;
+    if (i == m)
+        return n;
+    while (m > i + 1 && body[m - 1] == '0')
+        m--;
+    if (m == i + 1)
+        m--;                                /* no fraction left: no point either */
+    memmove(body + m, body + e, n - e);
+    return m + (n - e);
+}
+
+static void format_float(out_t *o, float v, int conv, int prec, int plus, int space, int alt, int width, int left, int zero_pad)
+{
+    char sign[2];
+    int nsign = 0, k, len, n, upper = conv == 'F' || conv == 'E' || conv == 'G';
+    char d[NLIMB * 4 + 8];
+    char body[NLIMB * 4 + 40];
+    unsigned bits = *(unsigned *)&v;
+    int lower = upper ? conv + 32 : conv;
+
+    if (bits >> 31)
+        sign[nsign++] = '-';
+    else if (plus)
+        sign[nsign++] = '+';
+    else if (space)
+        sign[nsign++] = ' ';
+    if (((bits >> 23) & 0xFF) == 0xFF) {
+        const char *t = (bits & 0x7FFFFF) ? (upper ? "NAN" : "nan") : (upper ? "INF" : "inf");
+        field(o, sign, nsign, t, 3, 0, width, left, 0);
+        return;
+    }
+    if (prec < 0)
+        prec = 6;
+    bits &= 0x7FFFFFFFu;
+    v = *(float *)&bits;
+    len = fp_digits(v, d, &k);
+    if (len < k + 1) {                      /* leading zeros so that there is an integer digit */
+        int z = k + 1 - len;
+        memmove(d + z, d, len);
+        memset(d, '0', z);
+        len = k + 1;
+    }
+    if (lower == 'g') {
+        int p = prec == 0 ? 1 : prec, f = 0, x, l2;
+        char t[NLIMB * 4 + 8];
+        memcpy(t, d, len);
+        while (f < len - 1 && t[f] == '0')
+            f++;
+        x = (len - k - 1) - f;
+        if (len - f == 1 && t[f] == '0') {
+            x = 0;
+        } else {
+            l2 = fp_round(t + f, len - f, p);
+            if (l2 > p)
+                x++;
+        }
+        if (x < -4 || x >= p)
+            n = fmt_e(body, d, len, k, p - 1, alt, upper);
+        else
+            n = fmt_f(body, d, len, k, p - 1 - x, alt);
+        if (!alt)
+            n = strip_zeros(body, n);
+    } else if (lower == 'e') {
+        n = fmt_e(body, d, len, k, prec, alt, upper);
+    } else {
+        n = fmt_f(body, d, len, k, prec, alt);
+    }
+    field(o, sign, nsign, body, n, 0, width, left, zero_pad);
+}
+
+/* ----------------------------------------------------------------- printf */
+
+static void format_int(out_t *o, unsigned mag, int neg, int conv, int prec, int plus, int space, int alt,
+                       int width, int left, int zero_pad)
+{
+    char digits[40];
+    char prefix[3];
+    int nd = 0, np = 0, base = 10, zeros = 0, upper = conv == 'X';
+    const char *set = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+    if (conv == 'x' || conv == 'X') base = 16;
+    else if (conv == 'o') base = 8;
+    if (conv == 'd' || conv == 'i') {
+        if (neg) prefix[np++] = '-';
+        else if (plus) prefix[np++] = '+';
+        else if (space) prefix[np++] = ' ';
+    }
+    if (mag == 0 && prec == 0) {
+        nd = 0;
+    } else {
+        do {
+            digits[nd++] = set[mag % (unsigned)base];
+            mag /= (unsigned)base;
+        } while (mag);
+    }
+    if (alt && base == 16 && nd && !(nd == 1 && digits[0] == '0')) {
+        prefix[np++] = '0';
+        prefix[np++] = upper ? 'X' : 'x';
+    }
+    if (prec > nd)
+        zeros = prec - nd;
+    if (alt && base == 8 && (nd == 0 || (digits[nd - 1] != '0' && zeros == 0)))
+        zeros = 1;
+    {
+        int i;
+        char body[40];
+        for (i = 0; i < nd; i++)
+            body[i] = digits[nd - 1 - i];
+        field(o, prefix, np, body, nd, zeros, width, left, zero_pad && prec < 0 && !left);
+    }
+}
+
+static void vformat(out_t *o, const char *fmt, va_list ap)
+{
+    for (; *fmt; fmt++) {
+        int left = 0, plus = 0, space = 0, alt = 0, zero = 0, width = 0, prec = -1;
+        int conv;
+        if (*fmt != '%') {
+            emit(o, *fmt);
+            continue;
+        }
+        fmt++;
+        for (;; fmt++) {
+            if (*fmt == '-') left = 1;
+            else if (*fmt == '+') plus = 1;
+            else if (*fmt == ' ') space = 1;
+            else if (*fmt == '#') alt = 1;
+            else if (*fmt == '0') zero = 1;
+            else break;
+        }
+        if (*fmt == '*') {
+            width = va_arg(ap, int);
+            if (width < 0) {
+                left = 1;
+                width = -width;
+            }
+            fmt++;
+        } else {
+            while (*fmt >= '0' && *fmt <= '9')
+                width = width * 10 + (*fmt++ - '0');
+        }
+        if (*fmt == '.') {
+            fmt++;
+            prec = 0;
+            if (*fmt == '*') {
+                prec = va_arg(ap, int);
+                fmt++;
+            } else {
+                while (*fmt >= '0' && *fmt <= '9')
+                    prec = prec * 10 + (*fmt++ - '0');
+            }
+        }
+        while (*fmt == 'h' || *fmt == 'l' || *fmt == 'z' || *fmt == 't' || *fmt == 'j' || *fmt == 'L' || *fmt == 'q')
+            fmt++;
+        conv = *fmt;
+        if (!conv)
+            break;
+        switch (conv) {
+        case 'd': case 'i': {
+            int v = va_arg(ap, int);
+            format_int(o, v < 0 ? -(unsigned)v : (unsigned)v, v < 0, conv, prec, plus, space, 0, width, left, zero);
+            break;
+        }
+        case 'u': case 'x': case 'X': case 'o': {
+            unsigned v = va_arg(ap, unsigned);
+            format_int(o, v, 0, conv, prec, 0, 0, alt, width, left, zero);
+            break;
+        }
+        case 'p': {
+            unsigned v = (unsigned)va_arg(ap, void *);
+            format_int(o, v, 0, 'x', prec, 0, 0, 1, width, left, 0);
+            break;
+        }
+        case 'c': {
+            char c = (char)va_arg(ap, int);
+            field(o, "", 0, &c, 1, 0, width, left, 0);
+            break;
+        }
+        case 's': {
+            const char *s = va_arg(ap, const char *);
+            int n;
+            if (!s)
+                s = "(null)";
+            n = prec >= 0 ? (int)strnlen(s, prec) : (int)strlen(s);
+            field(o, "", 0, s, n, 0, width, left, 0);
+            break;
+        }
+        case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': {
+            float v = va_arg(ap, double);
+            format_float(o, v, conv, prec, plus, space, alt, width, left, zero && !left);
+            break;
+        }
+        case 'n': {
+            int *p = va_arg(ap, int *);
+            *p = o->count;
+            break;
+        }
+        case '%':
+            emit(o, '%');
+            break;
+        default:
+            emit(o, '%');
+            emit(o, conv);
+            break;
+        }
+    }
+}
+
+static int file_put(void *ctx, int c)
+{
+    return fputc(c, (FILE *)ctx);
+}
+
+typedef struct {
+    char *buf;
+    size_t cap;
+    size_t n;
+} str_sink;
+
+static int str_put(void *ctx, int c)
+{
+    str_sink *s = (str_sink *)ctx;
+    if (s->n + 1 < s->cap)
+        s->buf[s->n] = (char)c;
+    s->n++;
+    return c;
+}
+
+int vfprintf(FILE *f, const char *fmt, va_list ap)
+{
+    out_t o;
+    o.put = file_put;
+    o.ctx = f;
+    o.count = 0;
+    vformat(&o, fmt, ap);
+    return o.count;
+}
+
+int vsnprintf(char *buf, size_t n, const char *fmt, va_list ap)
+{
+    str_sink s;
+    out_t o;
+    s.buf = buf;
+    s.cap = n;
+    s.n = 0;
+    o.put = str_put;
+    o.ctx = &s;
+    o.count = 0;
+    vformat(&o, fmt, ap);
+    if (n)
+        buf[s.n < n ? s.n : n - 1] = 0;
+    return o.count;
+}
+
+int vsprintf(char *buf, const char *fmt, va_list ap)
+{
+    return vsnprintf(buf, 0x7FFFFFFF, fmt, ap);
+}
+
+int vprintf(const char *fmt, va_list ap)
+{
+    return vfprintf(stdout, fmt, ap);
+}
+
+int printf(const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+    va_start(ap, fmt);
+    n = vfprintf(stdout, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+int fprintf(FILE *f, const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+    va_start(ap, fmt);
+    n = vfprintf(f, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+int sprintf(char *buf, const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+    va_start(ap, fmt);
+    n = vsnprintf(buf, 0x7FFFFFFF, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+int snprintf(char *buf, size_t size, const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+    va_start(ap, fmt);
+    n = vsnprintf(buf, size, fmt, ap);
+    va_end(ap);
+    return n;
+}

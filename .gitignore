@@ -56,3 +56,6 @@ dkms.conf
 
 # built compiler
 /src/v32cc
+
+# the C library built by `make -C src`
+/lib/

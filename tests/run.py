@@ -7,6 +7,8 @@ The stock `assemble` gets `--standard` output; with V32_AS set to a v32as binary
 is built again with the default (enhanced) syntax and assembled by v32as ("name.enh",
 "name.sep.enh").
 
+A test whose first lines contain HOSTED is built with --hosted (the ISO C library).
+
 With V32_SIM, V32_PACKROM and V32_BIOS set in the environment, each test is also
 built as a cartridge (no -b; assemble, packrom) and run in v32sim under the
 standard BIOS ("name.cart").
@@ -163,11 +165,12 @@ def main():
             check(vname, r, asm, assembler)
 
         enhanced_only = any('ENHANCED-ONLY' in open(x).read(300) for x in srcs)
+        hosted = ['--hosted'] if any('HOSTED' in open(x).read(200) for x in srcs) else []
         if not enhanced_only:
-            build('', ['--standard'], None)
+            build('', ['--standard', *hosted], None)
         if v32as or enhanced_only:
-            build('.enh', [], v32as or assemble)
-        if sim and packrom and bios and not libs and not enhanced_only:      # archives are not built into cartridges yet
+            build('.enh', hosted, v32as or assemble)
+        if sim and packrom and bios and not libs and not enhanced_only and not hosted:      # archives are not built into cartridges yet
             check_cart(name + '.cart', srcs, inc)
     print(f'--- {npass} passed, {nfail} failed')
     return 1 if nfail else 0

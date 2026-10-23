@@ -185,6 +185,7 @@ int main(int argc, char **argv)
     int nostdinc = 0, i;
     int compile_only = 0, make_archive = 0;
     const char *rom_xml = NULL;
+    int null_given = 0;
     Vec archives;                       /* Program* members not yet pulled in */
     Vec progs;
     Image *img;
@@ -238,7 +239,7 @@ int main(int argc, char **argv)
             else if (!strcmp(a, "-I")) vec_push(&includes, argv[i]);
             else if (!strcmp(a, "-D")) vec_push(&defines, xformat("D%s", argv[i]));
             else if (!strcmp(a, "-U")) vec_push(&defines, xformat("U%s", argv[i]));
-            else if (!strcmp(a, "--null")) opt_null_value = (int)strtol(argv[i], NULL, 0);
+            else if (!strcmp(a, "--null")) { opt_null_value = (int)strtol(argv[i], NULL, 0); null_given = 1; }
             else opt_data_base = strtol(argv[i], NULL, 0);
             continue;
         }
@@ -280,6 +281,31 @@ int main(int argc, char **argv)
         output = replace_ext(inputs.data[0], "asm");
 
     dir = exe_dir(argv[0]);
+    if (opt_hosted && !compile_only) {
+        /* the ISO convention is NULL == 0; the library is the archive built for this assembly syntax, and returning
+         * from main is exit() through the library's v32_main_exit */
+        char *lib = NULL;
+        const char *name = opt_asm_standard ? "libc-std.v32a" : "libc.v32a";
+        char *cand[2];
+        int c;
+        if (!null_given)
+            opt_null_value = 0;
+        cand[0] = xformat("%s/lib/%s", dir, name);
+        cand[1] = xformat("%s/../lib/%s", dir, name);
+        for (c = 0; c < 2 && !lib; c++) {
+            FILE *t = fopen(cand[c], "r");
+            if (t) {
+                fclose(t);
+                lib = cand[c];
+            }
+        }
+        if (!lib)
+            fatal("--hosted needs %s next to the compiler (run `make -C src libc`)", name);
+        vec_push(&inputs, lib);
+        vec_push(&opt_keep, "v32_main_exit");
+    } else if (opt_hosted && !null_given) {
+        opt_null_value = 0;
+    }
     for (i = 0; i < includes.len; i++)
         cpp_add_include_path(includes.data[i], 0);
     if (!nostdinc) {
