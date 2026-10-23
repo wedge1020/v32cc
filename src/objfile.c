@@ -58,6 +58,7 @@ static void write_func(FILE *fp, Obj *fn)
     if (fn->uses_udivmod) *f++ = 'u';
     if (fn->is_used) *f++ = 'k';
     if (fn->enhanced_asm) *f++ = 'e';
+    if (fn->main_args) *f++ = 'a';
     *f = 0;
     n = strlen(fn->asm_text);
     fprintf(fp, "func %s ", sym_key(fn));
@@ -261,6 +262,7 @@ Program *read_object(const char *data, const char *name)
                 case 'u': o->uses_udivmod = 1; break;
                 case 'k': o->is_used = 1; break;
                 case 'e': o->enhanced_asm = 1; break;
+                case 'a': o->main_args = 1; break;
                 case 't': o->is_tentative = 1; break;
                 case 'c': o->is_const_data = 1; break;
                 case 'm': o->is_embedded = 1; break;

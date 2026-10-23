@@ -1189,6 +1189,22 @@ static void function_definition(Token **rest, Token *tok, Type *ty, Token *name,
         cur = cur->next = rb;
         fn->retbuf = rb;
     }
+    if (ty->params && !strcmp(name->loc ? tok_str(name) : "", opt_entry)) {
+        /* The start-up code is `call main`, which passes nothing: main's parameters are locals that
+         * v32_main_args (if the program defines it) fills in, else argc is 0 and argv is NULL. */
+        int k = 0;
+        for (p = ty->params; p || k < 2; p = p ? p->next : NULL, k++) {
+            Obj *po = new_lvar(p && p->name ? tok_str(p->name) : "", p ? p : (k == 0 ? ty_int : pointer_to(ty_int)));
+            if (k == 0)
+                fn->main_argc_off = po->offset;
+            else if (k == 1)
+                fn->main_argv_off = po->offset;
+        }
+        fn->main_args = 1;
+        off = 2;
+        fn->params = NULL;
+        fn->param_words = 0;
+    } else
     for (p = ty->params; p; p = p->next) {
         Obj *po;
         if (!p->name) {

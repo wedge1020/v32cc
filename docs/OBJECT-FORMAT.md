@@ -57,7 +57,7 @@ end
 ```
 
 FLAGS is `-` or letters: `s` static, `h` defined in a header (the same header definition in several
-objects is linked once), `u` the code uses the unsigned divide helper, `k` `__attribute__((used))`, `e` the code is in the enhanced syntax (`.local` labels, needs v32as; an object without `e` links into either),
+objects is linked once), `u` the code uses the unsigned divide helper, `k` `__attribute__((used))`, `a` the entry function takes parameters (filled in by `v32_main_args`), `e` the code is in the enhanced syntax (`.local` labels, needs v32as; an object without `e` links into either),
 `t` tentative definition, `c` const data (ROM), `m` embedded file. `ref` lines list what a
 definition refers to; the link keeps only what is reachable from `main` (and `-k` names and `used`
 functions), exactly as in a one-step build. Embedded files are read at link time from the path

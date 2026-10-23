@@ -375,6 +375,8 @@ struct Obj {
     char *skey;                 /* unit-local key of a string literal (its label as first assigned) */
     char *asm_text;             /* generated code of a function, with relocation markers (see gen.c) */
     int uses_udivmod;           /* the code calls the __v32cc_udivmod helper */
+    int main_args;              /* entry function with parameters: they are locals, filled in by v32_main_args */
+    int main_argc_off, main_argv_off;
     int enhanced_asm;           /* the code uses v32as .local labels (not for the stock assembler) */
 };
 
@@ -417,6 +419,7 @@ struct Image {
     Vec rom;                    /* live ROM objects: const data, strings, embedded files */
     Obj *entry;
     Obj *error_handler;
+    Obj *exit_hook;             /* v32_main_exit(status), called with main's value instead of halting */
     long ram_end;               /* first free RAM address after the globals */
 };
 

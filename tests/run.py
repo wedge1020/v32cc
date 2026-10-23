@@ -97,7 +97,7 @@ def main():
             print(f'FAIL  {vname}: packrom\n      ' + indent(r.stdout + r.stderr))
             nfail += 1
             return
-        # the start-up code is `call ...` (two words each) up to the first HLT
+        # the start-up code is `call` (two words) and `push` (one) instructions up to the first HLT
         hlt = 0x20000000
         started = False
         for line in open(asm):
@@ -106,6 +106,8 @@ def main():
                 started = True
             elif started and w and w[0] == 'call':
                 hlt += 2
+            elif started and w and w[0] == 'push':
+                hlt += 1
             elif started and w and w[0] == 'hlt':
                 break
         cmds = f'break 0x{hlt:08X}\ncontinue\n' + ''.join(f'print/d 0x{a:08X}\n' for a in range(18)) + 'quit\n'

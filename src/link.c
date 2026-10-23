@@ -163,6 +163,16 @@ Image *link_programs(Vec *programs)
         fatal("undefined reference to entry function '%s'", opt_entry);
     }
     mark_live(img->entry, &work);
+    /* hooks of the start-up code: main's parameters come from v32_main_args, and its value goes to v32_main_exit */
+    if (img->entry->main_args) {
+        Obj *h = map_get(&defs, "v32_main_args");
+        if (h && h->is_function && h->body)
+            mark_live(h, &work);
+    }
+    img->exit_hook = map_get(&defs, "v32_main_exit");
+    if (img->exit_hook && !(img->exit_hook->is_function && img->exit_hook->body))
+        img->exit_hook = NULL;
+    mark_live(img->exit_hook, &work);
     if (opt_bios) {
         img->error_handler = map_get(&defs, "error_handler");
         if (!img->error_handler)
@@ -298,6 +308,21 @@ char *relocate_text(Obj *fn, const char *text)
         if (!end)
             fatal("internal error: unterminated relocation marker in '%s'", fn->name);
         kind = p[1];
+        if (kind == 'H') {
+            /* the v32_main_args call of main's prologue: nothing when the program has no such function */
+            Obj *h = map_get(&defs, "v32_main_args");
+            int argc_off = atoi(p + 2), argv_off = 0;
+            const char *comma = strchr(p + 2, ',');
+            if (comma)
+                argv_off = atoi(comma + 1);
+            if (h && h->is_function && h->body && h->label)
+                buf_printf(&b,
+                           "  lea R0, [BP%+d]\n  mov [SP], R0\n  mov R0, [BP%+d]\n  mov [SP+1], R0\n"
+                           "  call %s\n  mov [BP%+d], R0\n",
+                           argc_off, argv_off, h->label, argv_off);
+            p = end;
+            continue;
+        }
         if (kind == 'U') {
             if (fn->file_no)
                 buf_printf(&b, "_u%d", fn->file_no);

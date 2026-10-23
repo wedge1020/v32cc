@@ -7,7 +7,8 @@ div/mod,  separate compilation  (-c, .v32o objects,  --archive .v32a;  see
 docs/OBJECT-FORMAT.md),  ROM const  data,  -g (.debug  CSV),  attributes (naked/noinline/no_yield/used/noreturn;  the last three
 are accepted only),  asm {sym}/{&sym} (several per line),  __builtin_frame/return_address(0),  differential tests  (30/34
 identical to  stock; 4 intentional  diffs), self-check suite  11 tests x whole/separate builds, v32nix
-kernel + tests build and pass.
+kernel, user programs and all 14 tests build with v32cc alone and pass
+(tools/nixcheck.py); main(argc,argv) via v32_main_args, v32_main_exit hook.
 
 TODO:  {&local} in asm (not  addressable as a label),  --yield-points, --warn-error=kind,  #embed, --origin,  __atomic_*, ignore
 #texture/#sound, switch jump tables,

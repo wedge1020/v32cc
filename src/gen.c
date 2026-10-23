@@ -1244,6 +1244,8 @@ void gen_function_text(Obj *fn)
     need_udivmod = 0;
     out = &body;
     gen_stmt(fn->body, 1);
+    if (fn->main_args && max_out < 2)
+        max_out = 2;                    /* outgoing arguments of the v32_main_args call */
     frame = fn->stack_size + temp_max + max_out;
     fn->uses_udivmod = need_udivmod;
     fn->enhanced_asm = !opt_asm_standard;
@@ -1261,6 +1263,13 @@ void gen_function_text(Obj *fn)
         emit("mov BP, SP");
         if (frame)
             emit("isub SP, %d", frame);
+        if (fn->main_args) {
+            /* argc = 0, argv = NULL, then whatever the program's v32_main_args makes of them (see relocate_text) */
+            emit("mov R0, 0");
+            emit("mov [BP%+d], R0", fn->main_argc_off);
+            emit("mov [BP%+d], R0", fn->main_argv_off);
+            buf_printf(&text, "\x01H%d,%d\x02", fn->main_argc_off, fn->main_argv_off);
+        }
         buf_puts(&text, body.data ? body.data : "");
         buf_printf(&text, "%s:\n", return_label(fn));
         emit("mov SP, BP");
@@ -1573,6 +1582,7 @@ static void write_with_debug(char *s, FILE *fp, const char *asm_path)
 
 void gen_image(Image *im, FILE *fp, const char *asm_path)
 {
+    Obj *img_exit_hook = im->exit_hook;
     Buf text;
     Buf pre;
     int i, any_init = 0;
@@ -1607,14 +1617,17 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
         }
     }
 
-    need_udivmod = 0;
-    for (i = 0; i < im->funcs.len; i++) {
-        Obj *fn = im->funcs.data[i];
-        if (!fn->asm_text)
-            gen_function_text(fn);
-        if (fn->uses_udivmod)
-            need_udivmod = 1;
-        buf_puts(&text, relocate_text(fn, fn->asm_text));
+    {
+        int any_udivmod = 0;
+        for (i = 0; i < im->funcs.len; i++) {
+            Obj *fn = im->funcs.data[i];
+            if (!fn->asm_text)
+                gen_function_text(fn);
+            if (fn->uses_udivmod)
+                any_udivmod = 1;
+            buf_puts(&text, relocate_text(fn, fn->asm_text));
+        }
+        need_udivmod = any_udivmod;
     }
 
     if (need_udivmod)
@@ -1630,7 +1643,10 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
     buf_puts(&pre, "; program start section\n");
     if (any_init)
         buf_puts(&pre, "  call __global_scope_initialization\n");
-    buf_printf(&pre, "  call %s\n  hlt\n\n", im->entry->label);
+    if (img_exit_hook)
+        buf_printf(&pre, "  call %s\n  push R0\n  call %s\n  hlt\n\n", im->entry->label, img_exit_hook->label);
+    else
+        buf_printf(&pre, "  call %s\n  hlt\n\n", im->entry->label);
     buf_puts(&pre, "; location of global variables\n");
     for (i = 0; i < im->ram.len; i++) {
         Obj *o = im->ram.data[i];

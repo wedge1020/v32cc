@@ -84,3 +84,20 @@ present) could produce v32sim's C debug file directly.
 - `MODULES.md` says v32c cannot declare a pointer to a variadic function; `v32cc` accepts one (compiled, not run on a module).
 - Nothing is needed from v32io at present. If a C header for the v32kbd/v32dev ports is added there, `v32cc`
   can include it unchanged.
+
+## `v32nix` (builds with `v32cc` alone)
+
+`tools/nixcheck.py` builds v32nix with `v32cc` instead of `v32c++` + `compile` and runs its tests: the 12 user programs
+and 3 `utests` as V32X executables, `out/romfs.img` (with the project's `tools/mkfs.c`), all 14 `tests/t_*.c` as
+cartridges (both assembly syntaxes, run on `tools/vrun` with a memory card), and the kernel (`src/main.c`; built, not run).
+All pass. What `v32cc` does natively that `tools/mkuser.sh` and the sources work around:
+
+- `main(argc, argv)`: when `main` has parameters they are locals set to `argc = 0`, `argv = NULL`, then passed to the
+  program's `char **v32_main_args(int *argc, char **argv)` if it defines one (v32c++'s hook, same name and signature).
+  The first two parameters only.
+- `void v32_main_exit(int status)`: if defined, the start-up code calls it with `main`'s value instead of halting
+  (V32CXX-GAPS G13). `user/ulib.c`'s `_exit0` and the `sed` that patches the start-up `hlt` in `mkuser.sh` are then unnecessary.
+- `--data-base N` replaces the `int __v32x_pad[N]` array, `-k NAME` keeps `_exit0` and `__v32x_end`.
+- Not covered: `tests/bios/*` (`-b` builds need `#texture`/`#sound` and the packrom XML that `compile` writes; v32cc
+  ignores those directives so far), `make simtest` (needs `v32dev.py`), and a run of the kernel itself.
+- `vrun --memc FILE` (new) keeps a memory card between runs, like `tools/peek.sh` does with `CART.memc`.
