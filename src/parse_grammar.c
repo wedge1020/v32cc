@@ -772,6 +772,11 @@ Node *primary(Token **rest, Token *tok)
 
         if (tok_equal(tok, "__builtin_offsetof"))
             return builtin_offsetof(rest, tok);
+        {
+            Node *an = parse_atomic_builtin(rest, tok);
+            if (an)
+                return an;
+        }
         if (tok_equal(tok, "__builtin_expect")) {
             Node *e;
             tok = tok_skip(tok->next, "(");

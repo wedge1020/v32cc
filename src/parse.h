@@ -76,6 +76,7 @@ void warn_once(Token *tok, const char *key, const char *msg);
 
 /* ---- expressions ------------------------------------------------------------ */
 
+Node *parse_atomic_builtin(Token **rest, Token *tok);   /* __atomic_* / __sync_*, NULL if tok is not one */
 Node *new_node(NodeKind kind, Token *tok);
 Node *new_num(long long val, Token *tok);
 Node *new_fnum(double v, Token *tok);
