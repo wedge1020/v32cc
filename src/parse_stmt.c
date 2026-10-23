@@ -13,6 +13,39 @@ static Node *new_expr_stmt(Node *e, Token *tok)
     return n;
 }
 
+/* "  mov R3 ,  " -> "R3": the destination of a mov whose source is a {&local} */
+static int mov_dest_reg(const char *t, char *reg)
+{
+    int n = 0;
+    while (*t == ' ' || *t == '\t') t++;
+    if ((t[0] | 32) != 'm' || (t[1] | 32) != 'o' || (t[2] | 32) != 'v')
+        return 0;
+    t += 3;
+    if (*t != ' ' && *t != '\t')
+        return 0;
+    while (*t == ' ' || *t == '\t') t++;
+    if (*t != 'R' && *t != 'r')
+        return 0;
+    reg[n++] = 'R';
+    t++;
+    while (*t >= '0' && *t <= '9' && n < 3)
+        reg[n++] = *t++;
+    reg[n] = 0;
+    if (n == 1)
+        return 0;
+    while (*t == ' ' || *t == '\t') t++;
+    if (*t++ != ',')
+        return 0;
+    while (*t == ' ' || *t == '\t') t++;
+    return *t == 0;
+}
+
+static int blank(const char *t)
+{
+    while (*t == ' ' || *t == '\t') t++;
+    return *t == 0;
+}
+
 static Node *asm_block(Token **rest, Token *tok)
 {
     Node *n = new_node(ND_ASM, tok);
@@ -90,9 +123,18 @@ static Node *asm_block(Token **rest, Token *tok)
                         error_tok(tok, "unknown symbol '%s' in assembly braces", name);
                     } else if (rs->want_addr) {
                         Obj *v = vs->var;
-                        if (v->is_local)
-                            error_tok(tok, "cannot take the address of local '%s' in assembly", name);
-                        else {
+                        if (v->is_local) {
+                            /* a stack slot has no label: "mov Rn, {&x}" becomes "lea Rn, [BP+off]" */
+                            AsmSeg *prev = ln->segs.len ? ln->segs.data[ln->segs.len - 1] : NULL;
+                            char reg[8];
+                            if (!prev || prev->var || !prev->text || !mov_dest_reg(prev->text, reg) || !blank(close + 1)) {
+                                error_tok(tok, "the address of local '%s' can only be loaded with a line of the form "
+                                          "\"mov Rn, {&%s}\"", name, name);
+                            } else {
+                                rs->var = v;
+                                rs->text = xstrdup(reg);
+                            }
+                        } else {
                             rs->var = v;
                             note_ref(v);
                         }

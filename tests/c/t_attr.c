@@ -57,6 +57,31 @@ int via_addr(void)
     return r;
 }
 
+int local_addr(void)
+{
+    int x = 41;
+    int *p = 0;
+    asm
+    {
+        "mov R1, {&x}"
+        "mov {p}, R1"
+    }
+    *p += 1;                    /* x through its address */
+    return x;
+}
+
+int param_addr(int a)
+{
+    int *p = 0;
+    asm
+    {
+        "mov R2, {&a}"
+        "mov {p}, R2"
+    }
+    *p = *p * 2;
+    return a;
+}
+
 __attribute__((noreturn)) void spin(void)
 {
     for (;;) { }
@@ -78,5 +103,7 @@ int main(void)
     CHECK(sum_asm() == 14);
     CHECK(via_addr() == 5);
     CHECK(frame_ok());
+    CHECK(local_addr() == 42);
+    CHECK(param_addr(21) == 42);
     return 0;
 }

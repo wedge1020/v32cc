@@ -1135,6 +1135,13 @@ static void gen_asm(Node *n)
             if (!sg->var) {
                 if (sg->text)
                     buf_puts(&b, sg->text);
+            } else if (sg->var->is_local && sg->want_addr) {
+                /* mov Rn, {&local}: the whole line is replaced */
+                b.len = 0;
+                if (b.data)
+                    b.data[0] = 0;
+                buf_printf(&b, "lea %s, [BP%+d]", sg->text, sg->var->offset);
+                break;
             } else if (sg->var->is_local) {
                 buf_printf(&b, "[BP%+d]", sg->var->offset);
             } else {
