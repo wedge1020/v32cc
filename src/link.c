@@ -359,13 +359,15 @@ char *relocate_text(Obj *fn, const char *text)
             error_obj(fn,
                       "'%s' is declared const in '%s' but defined as writable data (declare it the same way everywhere)",
                       o->name, fn->name);
-        else if (kind == 'M' && (o->is_function || obj_in_rom(o)))
+        else if (kind == 'M' && (o->is_function || (obj_in_rom(o) && !fn->enhanced_asm)))
             error_obj(fn,
                       "'%s' is read-only data but '%s' treats it as writable (declare it const there too)",
                       o->name, fn->name);
         if (!o->label)
             fatal("internal error: '%s' has no label (it was not linked)", o->name);
-        if (kind == 'M' && off)
+        if (kind == 'M' && off && obj_in_rom(o))
+            buf_printf(&b, "%s%+ld", o->label, off);        /* enhanced syntax: label+N */
+        else if (kind == 'M' && off)
             buf_printf(&b, "%ld", o->addr + off);
         else
             buf_puts(&b, o->label);

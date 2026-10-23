@@ -6,58 +6,35 @@ meanwhile. Items are marked **needed** (blocks a feature), **wanted** (a clear g
 
 Assembly dialect: `v32cc` writes the enhanced syntax by default (labels inside functions are v32as `.local`
 labels) and only what the stock `assemble` reads with `--standard` (`--asm-syntax=standard|enhanced`). The two assemble to
-identical VBINs (`tests/run.py` with `V32_AS` set checks it for every test). Anything new that is only worth having
-with `v32as` (such as `label + constant`, below) will be enhanced-only.
+identical VBINs (`tests/run.py` with `V32_AS` set checks it for every test). Everything that needs `v32as` extensions (`label + constant`) is enhanced-only.
 
 Verified so far: the output of `v32cc` (all tests, plus separately compiled and archived builds) assembles to
 byte-identical VBINs with the stock `assemble -b` and `v32as --standard -b`.
 
 ## `v32as`
 
-### 1. `label + constant` in operands and data (**wanted**)
-Neither the stock `assemble` nor `v32as` accepts `[_lbl+3]`, `mov R0, _lbl+3` or `pointer _lbl+2`
-(`parser error: memory addresses with offset must be in the form [register +/- integer]`).
-Effects on v32cc:
-- Every access to `const` data at a constant offset (`table[2]`, `cfg.field`) loads the label into a
-  register first and indexes it. One instruction more per access, and a register used.
-- A `const` initializer containing `&other_table[1]` or `"text" + 2` is rejected
-  (`address plus offset in read-only data is not supported`); in RAM it costs init code.
-- Separately compiled objects would not need the "declaration decides ROM or RAM" rule for offsets
-  (see `OBJECT-FORMAT.md`): `[M+off]` could be written for ROM too.
-Proposal: accept `label +/- integer` (a single label, one constant) wherever a label is accepted, including
-`[label+3]` and `pointer label+3`. `--standard` can keep refusing it.
+Delivered by the v32as changes of 2026-10 (and used by v32cc):
 
-### 2. Native relocatable objects and a linker (**idea**, only if wanted)
-`v32cc` links objects itself (text level), so this is not needed for separate compilation. It would be
-the way to mix hand-written assembly modules into a link without `%include`, and it would give
-v32dos real module relocation (below). A minimal design:
-- directives `global _name` / `extern _name` (plain names, accepted without `%`);
-- `v32as -c x.asm -o x.v32ob`: code and data words with a relocation list `(word index, symbol, addend)`
-  and a symbol table; `v32ld a.v32ob b.v32ob -o prog.vbin [-b|-c|-O ADDR]`;
-- `-g` debug info that survives linking.
-Until then, hand-written assembly goes in `asm { "..." }` blocks, or in a file that is assembled
-together with v32cc's output by `%include` (v32as supports it).
+- **`label +/- constant` (was item 1).** `[_tab+2]`, `mov R0, _tab+2`, `pointer _tab+1`. In the enhanced syntax `v32cc` now
+  addresses `const` data at a constant offset in one instruction (`mov R0, [__const_table+4]`), writes ROM
+  initializers such as `{ &table[1], table + 3 }` as `pointer label+N` (`tests/c/t_romoff.c`; `--standard` still refuses them),
+  and no longer needs to know whether an `extern` is ROM or RAM (the "declaration decides" rule of `OBJECT-FORMAT.md`
+  applies to `--standard` output only).
+- **`-r FILE` relocation list (was item 3).** Not used by v32cc itself; for v32dos' `v32mod` it replaces the
+  assemble-twice guess.
+- **`-g --map FILE` (was item 5).** `v32cc -g` writes `FILE.asm.debug` (`asmfile,asmline,cfile,cline[,function]`);
+  `v32as -g --map FILE.asm.debug FILE.asm` then writes the address -> C file/line debug file that v32sim's C overlay reads
+  (checked: `0x20000046,check.h,7,__check`).
+- **Objects and `v32ld` (was item 2).** `v32as -C`, `global`/`extern`, `v32ld`. `v32cc` keeps its own object format
+  (`OBJECT-FORMAT.md`: it carries what the C link needs, such as dead-code removal and ROM/RAM layout, which come before
+  assembly); the assembler's objects are the way to add hand-written assembly modules. Open question: should `v32cc`
+  write `global`/`extern` for its functions so `v32as -C`/`v32ld` can link them with such modules? **idea**
 
-### 3. Relocation output for position independent modules (**wanted** by v32dos)
-`v32dos/tools/v32mod.c` finds relocations by assembling a module twice at different bases and
-comparing words (`MODULES.md`, "A word is a code relocation if B has it larger by exactly 7 ..."). That
-is fragile: a data word equal to an address by accident is mistaken for a pointer. `v32as -r FILE`
-could write the list of words that hold an address resolved from a label (code and data), which makes the
-guess unnecessary. With `v32cc -c`/`--origin` that gives a clean "C -> relocatable module" path.
+Still open:
 
-### 4. Things v32cc already works around
-- Labels must start with `_` in `--standard`; v32cc emits `__function_x`, `global_x`, `__for_3_start`.
-- `%define NAME value` is how RAM variables get names (stock behaviour, works in both assemblers).
-- No sections: v32cc emits code first and read-only data last by itself.
-- **`--origin ADDR`** (assembler `-O`): a planned v32cc option should pass the origin for
-  `__BASE__`-relative code; nothing needed from `v32as`.
-
-### 5. Debug files (**wanted**: one format)
-`v32cc -g` writes the stock `asmfile,asmline,cfile,cline[,function]` file; `v32as -g` writes
-`address,file,line[,label]`; v32sim reads `OFFSET,FILE,LINE[,LABEL]`. v32sim's C overlay (`-L C`)
-needs the C file and line per instruction: that is `asm line -> C line` composed with
-`address -> asm line`. A small tool (or `v32as -g --map FILE.asm.debug`, merging the compiler's file when
-present) could produce v32sim's C debug file directly.
+- **`label +/- constant` in `--standard`** stays refused, by design.
+- **Things v32cc works around** (unchanged): labels must start with `_` in `--standard`; RAM variables are `%define`d names;
+  no sections (v32cc writes code first and read-only data last).
 
 ## `v32sim`
 - **Running a v32cc cartridge: works** (`tests/run.py` with `V32_SIM`, `V32_PACKROM`, `V32_BIOS` set builds

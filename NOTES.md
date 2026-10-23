@@ -14,7 +14,7 @@ TODO:  {&local} in asm (not  addressable as a label),  --yield-points, --warn-er
 #texture/#sound, switch jump tables,
 unsigned->float, register spilling,  peephole, hosted libc, self-hosting,
 README/DESIGN/LICENSE.  Wishes for v32as and the other tools: docs/TOOLS.md
-(label+constant operands is the one that matters for codegen).  Known
+(label+constant operands now used: enhanced syntax, t_romoff).  Known
 limits:  uint8_t etc.  not truncated;  long long  is 32-bit;  RAM assumed
 zeroed at  startup. Build:  make -C  src. Tests:  tests/run.py <assemble>
 <vrun> <v32cc> <workdir>.

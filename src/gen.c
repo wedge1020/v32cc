@@ -83,7 +83,10 @@ static char *mark(char kind, Obj *o, long off)
  * refer to ROM, and the link checks that the definition agrees. */
 static int sym_rom(Obj *o)
 {
-    Obj *c = obj_canon(o);
+    Obj *c;
+    if (!opt_asm_standard)
+        return 0;               /* v32as: [label+N] works for ROM too, the link needs no ROM/RAM assumption */
+    c = obj_canon(o);
     if (c->is_definition)
         return obj_in_rom(c);
     return is_const_object(c->ty);
@@ -1298,6 +1301,25 @@ static void ref_operand(InitCell *c, char *buf)
     strcpy(buf, t->label);
 }
 
+/* The operand that holds the address a cell refers to, plus its addend.  A RAM target has a known
+ * address; a label with an addend needs v32as's `label+N` (enhanced syntax), else a runtime iadd. */
+static int ref_with_addend(InitCell *c, char *buf)
+{
+    Obj *t = obj_canon(c->ref);
+    ref_operand(c, buf);
+    if (!c->addend)
+        return 0;
+    if (!obj_in_rom(t) && !t->is_function) {
+        sprintf(buf, "%ld", t->addr + c->addend);
+        return 0;
+    }
+    if (!opt_asm_standard) {
+        sprintf(buf + strlen(buf), "%+d", c->addend);
+        return 0;
+    }
+    return 1;
+}
+
 static void gen_global_init(Obj *o, Buf *text)
 {
     struct InitData *d = o->init;
@@ -1343,9 +1365,9 @@ static void gen_global_init(Obj *o, Buf *text)
         for (c = d->cells; c; c = c->next) {
             if (c->kind == IC_REF) {
                 char t[96];
-                ref_operand(c, t);
+                int add = ref_with_addend(c, t);
                 emit("mov R0, %s", t);
-                if (c->addend)
+                if (add)
                     emit("iadd R0, %d", c->addend);
                 emit("mov [%ld], R0", o->addr + c->offset);
             }
@@ -1355,9 +1377,9 @@ static void gen_global_init(Obj *o, Buf *text)
     for (c = d->cells; c; c = c->next) {
         if (c->kind == IC_REF) {
             char t[96];
-            ref_operand(c, t);
+            int add = ref_with_addend(c, t);
             emit("mov R0, %s", t);
-            if (c->addend)
+            if (add)
                 emit("iadd R0, %d", c->addend);
         } else {
             unsigned u = cell_bits(c);
@@ -1438,12 +1460,13 @@ static void gen_rom_object(Obj *o)
                 continue;
             if (c->kind == IC_REF) {
                 Obj *t = obj_canon(c->ref);
-                if (c->addend)
-                    error_obj(o, "'%s': address plus offset in read-only data is not supported", o->name);
-                if (obj_in_rom(t) || t->is_function)
-                    refs[c->offset] = t->label;
-                else
-                    words[c->offset] = (unsigned)t->addr;
+                if (obj_in_rom(t) || t->is_function) {
+                    if (c->addend && opt_asm_standard)
+                        error_obj(o, "'%s': address plus offset in read-only data needs the enhanced assembly syntax (v32as)", o->name);
+                    refs[c->offset] = c->addend ? xformat("%s%+d", t->label, c->addend) : t->label;
+                } else {
+                    words[c->offset] = (unsigned)(t->addr + c->addend);
+                }
             } else {
                 words[c->offset] = cell_bits(c);
             }

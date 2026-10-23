@@ -162,10 +162,12 @@ def main():
                 r = run([v32cc, *syntax, *link, *objs, '-o', asm])
             check(vname, r, asm, assembler)
 
-        build('', ['--standard'], None)
-        if v32as:
-            build('.enh', [], v32as)
-        if sim and packrom and bios and not libs:      # archives are not built into cartridges yet
+        enhanced_only = any('ENHANCED-ONLY' in open(x).read(300) for x in srcs)
+        if not enhanced_only:
+            build('', ['--standard'], None)
+        if v32as or enhanced_only:
+            build('.enh', [], v32as or assemble)
+        if sim and packrom and bios and not libs and not enhanced_only:      # archives are not built into cartridges yet
             check_cart(name + '.cart', srcs, inc)
     print(f'--- {npass} passed, {nfail} failed')
     return 1 if nfail else 0

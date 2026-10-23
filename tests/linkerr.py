@@ -20,14 +20,14 @@ def main():
         objs = []
         for s in srcs:
             o = os.path.join(work, 'le_' + s[:-2] + '.v32o')
-            r = subprocess.run([v32cc, '-c', s, '-o', o], cwd=here, capture_output=True, text=True)
+            r = subprocess.run([v32cc, '-c', '--standard', s, '-o', o], cwd=here, capture_output=True, text=True)
             if r.returncode:
                 print(f'FAIL  {name}: compile\n      {r.stderr}')
                 bad += 1
                 break
             objs.append(o)
         else:
-            r = subprocess.run([v32cc, *objs, '-o', os.path.join(work, 'le.asm')], capture_output=True, text=True)
+            r = subprocess.run([v32cc, '--standard', *objs, '-o', os.path.join(work, 'le.asm')], capture_output=True, text=True)
             if r.returncode and want in r.stderr:
                 print(f'PASS  link error: {name}')
             else:
