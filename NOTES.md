@@ -13,7 +13,7 @@ differential tests against stock (30/34 identical, 4 intentional differences), t
 (v32nix: kernel, user programs, 14 tests + tests/bios, all pass).
 
 TODO (in rough order of value):
-  * --warn-error=kind, --yield-points, --origin: semantics to be settled (see the questions in docs/TOOLS.md)
+  * --warn-error=kind, --yield-points, --origin: semantics to be settled (questions at the end of docs/TOOLS.md)
   * {&local} in asm (a stack slot has no label to substitute)
   * register spilling beyond binary operations (assignments, calls, ?: still stop at 11 registers)
   * peephole optimisation belongs in the separate `v32opt` tool

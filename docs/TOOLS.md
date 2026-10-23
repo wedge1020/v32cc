@@ -78,3 +78,16 @@ All pass. What `v32cc` does natively that `tools/mkuser.sh` and the sources work
 - Not covered: `tests/bios/*` (`-b` builds need `#texture`/`#sound` and the packrom XML that `compile` writes; v32cc
   ignores those directives so far), `make simtest` (needs `v32dev.py`), and a run of the kernel itself.
 - `vrun --memc FILE` (new) keeps a memory card between runs, like `tools/peek.sh` does with `CART.memc`.
+
+## Open questions about v32cc options (NOTES.md to-do)
+
+These three were on the list from the start and I do not know what they were meant to do. A line each is enough.
+
+- **`--warn-error=KIND`**: v32cc has `-Werror` (all warnings are errors) and `-w`. Warnings have no kinds yet. Which kinds do you
+  want to be able to pick (for example `unsigned`, `implicit-function`, `conflicting-types`, `unused`)? The `v32nix` build uses
+  `v32c++ --warn-error`, which may be the model.
+- **`--yield-points`**: should the compiler insert a call to a yield function (cooperative scheduling) at loop back-edges and
+  function entries, and if so what is it called and how are the points limited (`-k`-style list, or an attribute such as `no_yield`,
+  which is already accepted and ignored)?
+- **`--origin ADDR`**: the assembler takes the load address (`v32as -O`); the compiler's output does not depend on it. Is this meant to
+  emit something into the `.asm` (a `%define`/`__BASE__`-style constant), or to make `-g` addresses absolute?
