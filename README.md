@@ -1,2 +1,55 @@
 # v32cc
-An alternate Vircon32-targeting C compiler
+
+An alternate C compiler for the [Vircon32](https://www.vircon32.com) fantasy console. It reads the
+Vircon32 C dialect the stock `compile` tool reads (and ordinary C beyond it) and writes assembly for
+`v32as` or the stock `assemble`.
+
+```
+make -C src                              # builds src/v32cc (a C99 compiler and make are all it needs)
+v32cc game.c -o game.asm                 # one step, like `compile`
+v32cc -c a.c; v32cc -c b.c               # separate compilation: a.v32o, b.v32o
+v32cc a.v32o b.v32o libx.v32a -o game.asm
+v32as game.asm                           # -> game.vbin
+```
+
+## What it does
+
+* The full stock dialect (`asm { "..." }` blocks, `embedded` data files, `#include`, the stock ABI and
+  start-up code), standard C beyond that (structs and unions by value, function pointers, `_Static_assert`,
+  designated initializers, compound literals, GNU statement expressions, `__attribute__((naked, used, ...))`)
+  and `#embed`. Anything the stock compiler compiles gives the same result when run (`tests/difftest.py`).
+* Whole-program linking with dead code removal, or **separate compilation** into `.v32o` objects and `.v32a`
+  archives ([docs/OBJECT-FORMAT.md](docs/OBJECT-FORMAT.md)).
+* Two assembly dialects: the default (enhanced) uses `v32as` features (`.local` labels, `label+N` operands);
+  `--standard` writes only what the stock `assemble` reads. Both assemble to identical programs.
+* Jump tables for dense `switch`es, constant-offset access to ROM data, unsigned and float conversions,
+  register spilling for deep expressions, `__atomic_*` / `__sync_*` and `<stdatomic.h>`.
+* `-g` writes the stock `asmfile,asmline,cfile,cline[,function]` debug file; `v32as -g --map` turns it into
+  the address-to-C-line file `v32sim` reads.
+* Conventions for operating-system code: `main(argc, argv)` filled in by a `v32_main_args` hook,
+  `v32_main_exit(status)`, `-e` entry function, `-k` keep symbols, `--data-base`, `#texture` / `#sound` with
+  `--rom-xml` for `packrom`.
+
+`v32cc --help` lists every option. Known limits: `uint8_t` and friends are not truncated, `long long` is 32
+bits, RAM is assumed zeroed at start-up, and there is no hosted C library yet.
+
+## Tests
+
+```
+tests/run.py ASSEMBLE VRUN V32CC WORKDIR      # self-checking programs: whole-program and separate builds
+V32_AS=bin/v32as ...                          # also builds everything in the enhanced syntax
+V32_SIM, V32_PACKROM, V32_BIOS ...            # also runs each test as a cartridge in v32sim
+tests/linkerr.py V32CC WORKDIR                # link diagnostics, ROM definition output
+tools/nixcheck.py ...                         # builds and tests v32nix with v32cc alone
+```
+
+`ASSEMBLE` is the stock `assemble` (it builds without SDL if `SDL.h` is stubbed, it only uses it for the base
+path) and `VRUN` is `tools/vrun` ([tools/build-vrun.sh](tools/build-vrun.sh), against the ComputerSoftware sources).
+
+## More
+
+* [docs/OBJECT-FORMAT.md](docs/OBJECT-FORMAT.md): objects, archives and how linking works.
+* [docs/TOOLS.md](docs/TOOLS.md): what v32cc needs from, and gives to, `v32as`, `v32sim`, `v32dos`, `v32nix`.
+* [NOTES.md](NOTES.md): status and the to-do list.
+
+Released under the license in [LICENSE](LICENSE).

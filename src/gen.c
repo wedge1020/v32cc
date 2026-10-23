@@ -1148,6 +1148,57 @@ static void gen_asm(Node *n)
     }
 }
 
+/* A dense switch jumps through a table instead of comparing against every case: the value is range
+ * checked, then used to index a table of code addresses that follows the jump in the function itself
+ * (so function-local labels are in scope).  Returns 0 when a chain of comparisons is the better code. */
+static int gen_switch_table(Node *n, int b, const char *end_label)
+{
+    Node *c;
+    long long lo = 0, hi = 0, span;
+    int ncases = 0, first = 1, k;
+    int *slot;
+    char *table, *deflt;
+    for (c = n->case_next; c; c = c->case_next) {
+        if (c->end_ - c->begin > 64)
+            return 0;
+        if (first || c->begin < lo) lo = c->begin;
+        if (first || c->end_ > hi) hi = c->end_;
+        first = 0;
+        ncases++;
+    }
+    span = hi - lo + 1;
+    if (ncases < 5 || span > 512 || span > 3LL * ncases)
+        return 0;
+    if (lo < -2147483647LL || hi > 2147483647LL)
+        return 0;
+    slot = xalloc(sizeof(int) * (size_t)span);
+    for (k = 0; k < span; k++)
+        slot[k] = -1;
+    for (c = n->case_next; c; c = c->case_next) {
+        long long v;
+        for (v = c->begin; v <= c->end_; v++)
+            slot[v - lo] = c->id;
+    }
+    deflt = n->default_case ? local_label(xformat("case_%d", n->default_case->id)) : xstrdup(end_label);
+    table = new_label("jtab");
+    if (lo)
+        emit("isub R%d, %lld", b, lo);
+    emit("mov R%d, R%d", b + 1, b);
+    emit("ilt R%d, 0", b + 1);
+    emit("jt R%d, %s", b + 1, deflt);
+    emit("mov R%d, R%d", b + 1, b);
+    emit("igt R%d, %lld", b + 1, span - 1);
+    emit("jt R%d, %s", b + 1, deflt);
+    emit("mov R%d, %s", b + 1, table);
+    emit("iadd R%d, R%d", b + 1, b);
+    emit("mov R%d, [R%d]", b + 1, b + 1);
+    emit("jmp R%d", b + 1);
+    emit_label(table);
+    for (k = 0; k < span; k++)
+        emit("pointer %s", slot[k] < 0 ? deflt : local_label(xformat("case_%d", slot[k])));
+    return 1;
+}
+
 static void gen_stmt(Node *n, int is_tail)
 {
     char l1[96], l2[96], l3[96];
@@ -1219,6 +1270,8 @@ static void gen_stmt(Node *n, int is_tail)
         loop_label(n, "end", l3);
         gen_expr(n->cond, b);
         check_reg(b + 1, n);
+        if (gen_switch_table(n, b, l3))
+            goto switch_body;
         for (c = n->case_next; c; c = c->case_next) {
             char cl[64], vb[32], ve[32];
             strcpy(cl, local_label(xformat("case_%d", c->id)));
@@ -1243,6 +1296,7 @@ static void gen_stmt(Node *n, int is_tail)
             emit("jmp %s", local_label(xformat("case_%d", n->default_case->id)));
         else
             emit("jmp %s", l3);
+    switch_body:
         gen_stmt(n->then, 0);
         emit_label(l3);
         return;

@@ -1,24 +1,25 @@
-# v32cc status snapshot (2026-10-23)
+# v32cc status snapshot (2026-10-24)
 
-Done: --asm-syntax (default enhanced = v32as .local labels; --standard = stock
-`assemble`),  link errors with file:line,  full C front end (stock Vircon dialect + standard C), whole-program
-multi-file  linking,  codegen  matching  stock  `compile`  ABI,  unsigned
-div/mod,  separate compilation  (-c, .v32o objects,  --archive .v32a;  see
-docs/OBJECT-FORMAT.md),  ROM const  data,  -g (.debug  CSV),  attributes (naked/noinline/no_yield/used/noreturn;  the last three
-are accepted only),  asm {sym}/{&sym} (several per line),  __builtin_frame/return_address(0),  differential tests  (30/34
-identical to  stock; 4 intentional  diffs), self-check suite  11 tests x whole/separate builds, v32nix
-kernel, user programs and all 14 tests build with v32cc alone and pass
-(tools/nixcheck.py); main(argc,argv) via v32_main_args, v32_main_exit hook.
+Done: the full C front end (stock Vircon dialect + standard C + GNU bits + #embed), whole-program linking
+and separate compilation (`-c`, .v32o, `--archive` .v32a; docs/OBJECT-FORMAT.md), stock-ABI codegen,
+`--asm-syntax` (default enhanced: v32as .local labels and label+N; `--standard`: stock `assemble`),
+link errors with file:line, attributes (naked/used/noreturn take effect; noinline/no_yield are accepted),
+asm {sym}/{&sym} (several per line), __builtin_frame/return_address(0), -g (.debug CSV; `v32as --map`
+makes the C-line file for v32sim), #texture/#sound + --rom-xml, __atomic_*/__sync_*/<stdatomic.h>,
+jump tables, unsigned<->float, register spilling for binary operations, main(argc,argv) via
+v32_main_args and v32_main_exit, ROM const data, unsigned div/mod.
+Tests: 11 self-check programs + sep_link/multi_link, each whole/separate/enhanced/cartridge (94 builds),
+differential tests against stock (30/34 identical, 4 intentional differences), tools/nixcheck.py
+(v32nix: kernel, user programs, 14 tests + tests/bios, all pass).
 
-TODO:  {&local} in asm (not  addressable as a label),  --yield-points, --warn-error=kind,  #embed, --origin,  __atomic_*, ignore
-#texture/#sound, switch jump tables,
-unsigned->float, register spilling,  peephole, hosted libc, self-hosting,
-README/DESIGN/LICENSE.  Wishes for v32as and the other tools: docs/TOOLS.md
-(label+constant operands now used: enhanced syntax, t_romoff).  Known
-limits:  uint8_t etc.  not truncated;  long long  is 32-bit;  RAM assumed
-zeroed at  startup. Build:  make -C  src. Tests:  tests/run.py <assemble>
-<vrun> <v32cc> <workdir>.
+TODO (in rough order of value):
+  * --warn-error=kind, --yield-points, --origin: semantics to be settled (see the questions in docs/TOOLS.md)
+  * {&local} in asm (a stack slot has no label to substitute)
+  * register spilling beyond binary operations (assignments, calls, ?: still stop at 11 registers)
+  * peephole optimisation belongs in the separate `v32opt` tool
+  * hosted libc, self-hosting, DESIGN notes
+Known limits: uint8_t etc. not truncated; long long is 32-bit; RAM assumed zeroed at start-up.
 
-Test tools: `assemble` (stock, ComputerSoftware/DevelopmentTools/Assembler;
-SDL.h is only used for the base path, a 5-line stub header builds it) and
-`vrun` (tools/build-vrun.sh).  `v32as --standard` gives identical VBINs.
+Build: make -C src.  Tests: tests/run.py <assemble> <vrun> <v32cc> <workdir>  (see README.md).
+Test tools: `assemble` (stock, ComputerSoftware/DevelopmentTools/Assembler; SDL.h is only used for the base
+path, a 5-line stub header builds it), `vrun` (tools/build-vrun.sh), `packrom`, v32sim, v32as.
