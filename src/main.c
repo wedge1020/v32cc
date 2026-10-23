@@ -10,10 +10,13 @@
 static void usage(void)
 {
     puts("USAGE: v32cc [options] file...");
+    puts("  Inputs are C sources, .v32o objects and .v32a archives (see docs/OBJECT-FORMAT.md).");
     puts("Options:");
     puts("  --help          Displays this information");
     puts("  --version       Displays compiler version");
     puts("  -o <file>       Output file, default name is the first input with extension .asm");
+    puts("  -c              Compile each C source to an object file (.v32o) without linking");
+    puts("  --archive       Pack the .v32o inputs into an archive (.v32a, name given with -o)");
     puts("  -b              Compiles the program as a BIOS (needs error_handler())");
     puts("  -v              Displays additional information (verbose)");
     puts("  -g              Outputs an additional file with debug info");
@@ -32,7 +35,7 @@ static void usage(void)
     puts("  --allow-undefined  Do not fail on references to undefined symbols");
     puts("Several input files are compiled and linked into one program.");
     puts("These are accepted for compatibility but have no effect:");
-    puts("  -c -s -O1 -O2 -O3 -Wall --debugmode");
+    puts("  -s -O1 -O2 -O3 -Wall --debugmode");
 }
 
 static char *exe_dir(const char *argv0)
@@ -69,11 +72,83 @@ static char *replace_ext(const char *path, const char *ext)
     return xformat("%.*s.%s", len, path, ext);
 }
 
+/* Archive members are linked only when they define something that is used and
+ * not defined yet; pulling one in can make further members necessary. */
+static int defines_symbol(Obj *o)
+{
+    if (o->is_static || !o->name[0] || o->is_string)
+        return 0;
+    return o->is_function ? o->body != NULL : o->is_definition;
+}
+
+static void pull_archive_members(Vec *progs, Vec *archives)
+{
+    Map defined, wanted;
+    Vec taken;
+    int pi, i, changed = 1;
+    memset(&defined, 0, sizeof defined);
+    memset(&wanted, 0, sizeof wanted);
+    memset(&taken, 0, sizeof taken);
+    for (i = 0; i < archives->len; i++)
+        vec_push(&taken, NULL);
+    map_put(&wanted, opt_entry, (void *)1);
+    if (opt_bios)
+        map_put(&wanted, "error_handler", (void *)1);
+    for (i = 0; i < opt_keep.len; i++)
+        map_put(&wanted, opt_keep.data[i], (void *)1);
+
+    /* note the definitions and the references of every program linked so far */
+    for (pi = 0; pi < progs->len; pi++) {
+        Program *p = progs->data[pi];
+        Obj *o;
+        for (o = p->globals; o; o = o->next) {
+            int k;
+            if (defines_symbol(o))
+                map_put(&defined, o->name, (void *)1);
+            for (k = 0; k < o->refs.len; k++) {
+                Obj *r = o->refs.data[k];
+                if (!r->is_static && r->name[0] && !r->is_string && !defines_symbol(r))
+                    map_put(&wanted, r->name, (void *)1);
+            }
+        }
+    }
+    while (changed) {
+        changed = 0;
+        for (i = 0; i < archives->len; i++) {
+            Program *m = archives->data[i];
+            Obj *o;
+            int take = 0;
+            if (taken.data[i])
+                continue;
+            for (o = m->globals; o && !take; o = o->next)
+                if (defines_symbol(o) && map_get(&wanted, o->name) && !map_get(&defined, o->name))
+                    take = 1;
+            if (!take)
+                continue;
+            taken.data[i] = (void *)1;
+            changed = 1;
+            vec_push(progs, m);
+            for (o = m->globals; o; o = o->next) {
+                int k;
+                if (defines_symbol(o))
+                    map_put(&defined, o->name, (void *)1);
+                for (k = 0; k < o->refs.len; k++) {
+                    Obj *r = o->refs.data[k];
+                    if (!r->is_static && r->name[0] && !r->is_string && !defines_symbol(r))
+                        map_put(&wanted, r->name, (void *)1);
+                }
+            }
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
     Vec inputs, defines, includes;
     const char *output = NULL;
     int nostdinc = 0, i;
+    int compile_only = 0, make_archive = 0;
+    Vec archives;                       /* Program* members not yet pulled in */
     Vec progs;
     Image *img;
     FILE *fp;
@@ -83,6 +158,7 @@ int main(int argc, char **argv)
     memset(&defines, 0, sizeof defines);
     memset(&includes, 0, sizeof includes);
     memset(&progs, 0, sizeof progs);
+    memset(&archives, 0, sizeof archives);
     prog_name = "v32cc";
     opt_data_base = 1;
 
@@ -105,7 +181,9 @@ int main(int argc, char **argv)
         if (!strcmp(a, "--nostdinc")) { nostdinc = 1; continue; }
         if (!strcmp(a, "--keep-data")) { opt_keep_data = 1; continue; }
         if (!strcmp(a, "--allow-undefined")) { opt_allow_undefined = 1; continue; }
-        if (!strcmp(a, "-c") || !strcmp(a, "-s") || !strcmp(a, "-S") || !strcmp(a, "-O0") || !strcmp(a, "-O1") ||
+        if (!strcmp(a, "-c")) { compile_only = 1; continue; }
+        if (!strcmp(a, "--archive")) { make_archive = 1; continue; }
+        if (!strcmp(a, "-s") || !strcmp(a, "-S") || !strcmp(a, "-O0") || !strcmp(a, "-O1") ||
             !strcmp(a, "-O2") || !strcmp(a, "-O3") || !strcmp(a, "-Wall") || !strcmp(a, "--debugmode"))
             continue;
         if (!strcmp(a, "-o") || !strcmp(a, "-e") || !strcmp(a, "-k") || !strcmp(a, "-I") || !strcmp(a, "-D") ||
@@ -133,7 +211,31 @@ int main(int argc, char **argv)
     }
     if (!inputs.len)
         fatal("no input file");
-    if (!output)
+    if (make_archive) {
+        Vec names, datas;
+        memset(&names, 0, sizeof names);
+        memset(&datas, 0, sizeof datas);
+        if (!output)
+            fatal("--archive needs the archive name: -o lib.v32a");
+        for (i = 0; i < inputs.len; i++) {
+            char *d = read_file(inputs.data[i]);
+            if (!d)
+                fatal("cannot open input file \"%s\"", (char *)inputs.data[i]);
+            if (!objfile_is_object(d))
+                fatal("\"%s\" is not an object file", (char *)inputs.data[i]);
+            vec_push(&names, inputs.data[i]);
+            vec_push(&datas, d);
+        }
+        fp = fopen(output, "w");
+        if (!fp)
+            fatal("cannot open output file \"%s\"", output);
+        write_archive(&names, &datas, fp);
+        fclose(fp);
+        return 0;
+    }
+    if (compile_only && inputs.len > 1 && output)
+        fatal("-o cannot be used with -c and several input files");
+    if (!output && !compile_only)
         output = replace_ext(inputs.data[0], "asm");
 
     dir = exe_dir(argv[0]);
@@ -153,6 +255,26 @@ int main(int argc, char **argv)
         const char *path = inputs.data[i];
         Token *tok;
         int j;
+        {
+            /* objects and archives are read, not compiled */
+            char *d = read_file(path);
+            if (d && (objfile_is_object(d) || objfile_is_archive(d))) {
+                if (compile_only)
+                    fatal("\"%s\" is already compiled; -c takes C sources", path);
+                if (objfile_is_object(d)) {
+                    vec_push(&progs, read_object(d, path));
+                } else {
+                    Vec mn, md;
+                    int m;
+                    memset(&mn, 0, sizeof mn);
+                    memset(&md, 0, sizeof md);
+                    read_archive(d, &mn, &md);
+                    for (m = 0; m < mn.len; m++)
+                        vec_push(&archives, read_object(md.data[m], xformat("%s(%s)", path, (char *)mn.data[m])));
+                }
+                continue;
+            }
+        }
         if (opt_verbose)
             fprintf(stderr, "compiling %s\n", path);
         cpp_init();
@@ -177,10 +299,29 @@ int main(int argc, char **argv)
         cpp_finish();
         if (error_count)
             fatal("preprocessor finished with errors");
-        vec_push(&progs, parse_program(tok, i));
-        if (error_count)
-            fatal("parser finished with errors");
+        {
+            Program *prog = parse_program(tok, i);
+            if (error_count)
+                fatal("parser finished with errors");
+            if (compile_only) {
+                const char *oname = output ? output : replace_ext(path, "v32o");
+                fp = fopen(oname, "w");
+                if (!fp)
+                    fatal("cannot open output file \"%s\"", oname);
+                write_object(prog, fp);
+                fclose(fp);
+                if (error_count) {
+                    remove(oname);
+                    fatal("code generation finished with errors");
+                }
+            } else {
+                vec_push(&progs, prog);
+            }
+        }
     }
+    if (compile_only)
+        return 0;
+    pull_archive_members(&progs, &archives);
 
     img = link_programs(&progs);
     if (error_count)

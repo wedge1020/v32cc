@@ -448,7 +448,6 @@ void write_object(Program *prog, FILE *fp);
 Program *read_object(const char *data, const char *name);
 void write_archive(Vec *names, Vec *datas, FILE *fp);
 void read_archive(const char *data, Vec *names, Vec *datas);
-char *read_whole_file(const char *path);
 
 /* link.c: resolve a marker key as seen from unit `unit` (NULL when undefined) */
 Obj *link_lookup(int unit, const char *key);
