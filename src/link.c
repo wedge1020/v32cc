@@ -45,7 +45,7 @@ static void register_def(Obj *o)
         if (old->is_header && o->is_header && old->src_file && o->src_file &&
             !strcmp(old->src_file, o->src_file) && old->line == o->line)
             return;
-        error_tok(o->tok, "duplicate definition of '%s' (first defined in %s:%d)", o->name,
+        error_obj(o, "duplicate definition of '%s' (first defined in %s:%d)", o->name,
                   old->src_file ? old->src_file : "?", old->line);
         return;
     }
@@ -89,13 +89,15 @@ static Obj *resolve_ref(Obj *r)
     return c;
 }
 
-static void report_undefined(Obj *r)
+static void report_undefined(Obj *r, Obj *from)
 {
     if (opt_allow_undefined || map_get(&reported, r->name))
         return;
     map_put(&reported, r->name, (void *)1);
     if (r->tok)
         error_tok(r->tok, "undefined reference to '%s'", r->name);
+    else if (from)
+        error_obj(from, "undefined reference to '%s' (in '%s')", r->name, from->name);
     else
         fatal("undefined reference to '%s'", r->name);
 }
@@ -201,7 +203,7 @@ Image *link_programs(Vec *programs)
             else
                 c = resolve_ref(r);
             if (!c) {
-                report_undefined(obj_canon(r));
+                report_undefined(obj_canon(r), o);
                 continue;
             }
             /* make the reference point at the definition from now on */
@@ -319,19 +321,19 @@ char *relocate_text(Obj *fn, const char *text)
                 Obj dummy;
                 memset(&dummy, 0, sizeof dummy);
                 dummy.name = (char *)nm;
-                report_undefined(&dummy);
+                report_undefined(&dummy, fn);
             }
             p = end;
             continue;
         }
         if (kind == 'F' && !o->is_function)
-            error_tok(fn->tok, "'%s' is used as a function in '%s' but is defined as data", o->name, fn->name);
+            error_obj(fn, "'%s' is used as a function in '%s' but is defined as data", o->name, fn->name);
         else if (kind == 'R' && !obj_in_rom(o))
-            error_tok(fn->tok,
+            error_obj(fn,
                       "'%s' is declared const in '%s' but defined as writable data (declare it the same way everywhere)",
                       o->name, fn->name);
         else if (kind == 'M' && (o->is_function || obj_in_rom(o)))
-            error_tok(fn->tok,
+            error_obj(fn,
                       "'%s' is read-only data but '%s' treats it as writable (declare it const there too)",
                       o->name, fn->name);
         if (!o->label)

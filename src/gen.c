@@ -1409,7 +1409,7 @@ static void gen_rom_object(Obj *o)
             if (c->kind == IC_REF) {
                 Obj *t = obj_canon(c->ref);
                 if (c->addend)
-                    error_tok(o->tok, "'%s': address plus offset in read-only data is not supported", o->name);
+                    error_obj(o, "'%s': address plus offset in read-only data is not supported", o->name);
                 if (obj_in_rom(t) || t->is_function)
                     refs[c->offset] = t->label;
                 else

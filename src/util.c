@@ -263,6 +263,26 @@ void error_tok(Token *t, const char *fmt, ...)
     error_count++;
 }
 
+/* An error about a definition: located by its token, or, for an object read
+ * from a .v32o file, by the source file and line recorded in it. */
+void error_obj(Obj *o, const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    if (o && o->tok) {
+        print_diag(o->tok->file, o->tok->line, o->tok->col, "error", fmt, ap);
+    } else if (o && o->src_file && o->line) {
+        fflush(stdout);
+        fprintf(stderr, "%s:%d: error: ", o->src_file, o->line);
+        vfprintf(stderr, fmt, ap);
+        fputc('\n', stderr);
+    } else {
+        print_diag(NULL, 0, 0, "error", fmt, ap);
+    }
+    va_end(ap);
+    error_count++;
+}
+
 void warn_tok(Token *t, const char *fmt, ...)
 {
     va_list ap;

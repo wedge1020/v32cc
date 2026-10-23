@@ -377,6 +377,8 @@ struct Obj {
     int uses_udivmod;           /* the code calls the __v32cc_udivmod helper */
 };
 
+void error_obj(Obj *o, const char *fmt, ...);   /* error located at a definition, also for linked objects */
+
 /* An initializer image for a global: flat list of cells covering [0,size).
  * Cells not listed are zero. */
 typedef struct InitCell InitCell;
