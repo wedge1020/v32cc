@@ -252,6 +252,7 @@ typedef enum {
     ND_CAST,
     ND_MEMZERO,     /* zero a local object: var */
     ND_ASM,
+    ND_PREG,        /* value already in register val (used when a binary operation spills) */
     ND_FRAME,       /* __builtin_frame_address (val 0) / __builtin_return_address (val 1) */
     ND_VA_START_PLACEHOLDER
 } NodeKind;

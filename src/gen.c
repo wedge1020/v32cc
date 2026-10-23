@@ -390,8 +390,37 @@ static void convert(int r, Type *from, Type *to)
         return;
     }
     if (is_float(to)) {
-        if (!is_float(from))
-            emit("cif R%d", r);
+        if (is_float(from))
+            return;
+        emit("cif R%d", r);
+        if (is_unsigned_int(from)) {
+            /* cif read the word as signed: an unsigned value >= 2^31 came out 2^32 too small */
+            char *done = new_label("u2f_done");
+            check_reg(r + 2, NULL);
+            emit("mov R%d, R%d", r + 1, r);
+            emit("fge R%d, 0", r + 1);              /* the 0 is converted to 0.0: non-negative, nothing to fix */
+            emit("jt R%d, %s", r + 1, done);
+            emit("mov R%d, 0x4F800000", r + 1);     /* 2^32 */
+            emit("fadd R%d, R%d", r, r + 1);
+            emit_label(done);
+        }
+        return;
+    }
+    if (is_float(from) && is_unsigned_int(to)) {
+        /* cfi is signed: values >= 2^31 are converted as value - 2^31 and the top bit is put back */
+        char *small = new_label("f2u_small"), *done = new_label("f2u_done");
+        check_reg(r + 2, NULL);
+        emit("mov R%d, 0x4F000000", r + 2);         /* 2^31 (a register: a literal operand would be converted) */
+        emit("mov R%d, R%d", r + 1, r);
+        emit("fge R%d, R%d", r + 1, r + 2);
+        emit("jf R%d, %s", r + 1, small);
+        emit("fsub R%d, R%d", r, r + 2);
+        emit("cfi R%d", r);
+        emit("xor R%d, 0x80000000", r);
+        emit("jmp %s", done);
+        emit_label(small);
+        emit("cfi R%d", r);
+        emit_label(done);
         return;
     }
     if (is_float(from) && (is_integer(to) || to->kind == TY_PTR))
@@ -467,7 +496,7 @@ static void gen_udivmod(NodeKind op, int r, Node *rhs)
 
 /* Rr = Rr (op) rhs, where rhs is evaluated here (immediates when possible).
  * t is the type the operation is done in. */
-static void gen_binop(NodeKind op, Type *t, int r, Node *rhs)
+static void gen_binop_core(NodeKind op, Type *t, int r, Node *rhs)
 {
     int fl = is_float(t);
     int uns = is_unsigned_int(t);
@@ -589,6 +618,51 @@ static void gen_binop(NodeKind op, Type *t, int r, Node *rhs)
         gen_expr(rhs, r + 1);
         emit("%s R%d, R%d", mn, r, r + 1);
     }
+}
+
+/* Registers needed to evaluate n (a safe over-estimate: the depth of the tree). */
+static int regs_needed(Node *n)
+{
+    int m = 0, v;
+    Node *a;
+    if (!n)
+        return 0;
+    if (n->kind == ND_NUM || n->kind == ND_FNUM || n->kind == ND_VAR || n->kind == ND_PREG)
+        return 1;
+    m = regs_needed(n->lhs);
+    v = n->rhs ? regs_needed(n->rhs) + 1 : 0;
+    if (v > m) m = v;
+    v = regs_needed(n->cond); if (v > m) m = v;
+    v = regs_needed(n->then); if (v > m) m = v;
+    v = regs_needed(n->els); if (v > m) m = v;
+    for (a = n->args; a; a = a->next) {
+        v = regs_needed(a) + 1;
+        if (v > m) m = v;
+    }
+    return m < 1 ? 1 : m;
+}
+
+/* lhs is in Rr; the right operand is evaluated into R(r+1).  When the right operand needs more registers than
+ * are left, the left value goes to a frame temporary while the right one is computed in Rr, and they swap. */
+static void gen_binop(NodeKind op, Type *t, int r, Node *rhs)
+{
+    int need = rhs->kind == ND_NUM || rhs->kind == ND_FNUM ? 0 : regs_needed(rhs);
+    if (r + need > LAST_REG && r + 1 <= LAST_REG) {
+        int t0 = temp_cur, tmp = alloc_temp(1);
+        Node *pre = xalloc(sizeof(Node));
+        emit("mov [BP%+d], R%d", tmp, r);
+        gen_expr(rhs, r);
+        emit("mov R%d, R%d", r + 1, r);
+        emit("mov R%d, [BP%+d]", r, tmp);
+        pre->kind = ND_PREG;
+        pre->ty = rhs->ty;
+        pre->tok = rhs->tok;
+        pre->val = r + 1;
+        gen_binop_core(op, t, r, pre);
+        temp_cur = t0;
+        return;
+    }
+    gen_binop_core(op, t, r, rhs);
 }
 
 /* ------------------------------------------------------------------ calls */
@@ -783,6 +857,11 @@ static void gen_expr(Node *n, int r)
     case ND_NUM:
         fmt_imm(n->val, ib);
         emit("mov R%d, %s", r, ib);
+        return;
+
+    case ND_PREG:
+        if (n->val != r)
+            emit("mov R%d, R%d", r, (int)n->val);
         return;
 
     case ND_FRAME:
