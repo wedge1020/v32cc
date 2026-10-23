@@ -55,11 +55,19 @@ needs the C file and line per instruction: that is `asm line -> C line` composed
 present) could produce v32sim's C debug file directly.
 
 ## `v32sim`
-- **Running a v32cc cartridge** needs a packed `.v32` (stock `packrom` or `v32rom`) and a BIOS; a
-  documented `make`-style recipe (`v32cc` -> `v32as -c` -> pack -> `v32sim --run`) would let the
-  `tests/` harness run on v32sim instead of the private `tools/vrun`. **wanted**: a headless
-  "run to HLT and dump RAM words" mode (`-x` and `--max-frames` exist; dumping `-d N` words of RAM like
-  `tools/vrun -d 18` would do it).
+- **Running a v32cc cartridge: works** (`tests/run.py` with `V32_SIM`, `V32_PACKROM`, `V32_BIOS` set builds
+  every test as a cartridge and runs it: `v32cc` -> `assemble` -> `packrom` -> `v32sim`, all 10 tests
+  give the same results as `tools/vrun`). Observations from doing so:
+  - v32sim exits as soon as the program halts, so RAM cannot be read afterwards; the harness sets
+    a breakpoint on the start-up code's final `HLT` and prints the result words there. **wanted**: a
+    way to dump memory at exit (`--dump ADDR:COUNT`, or `--exit-commands FILE`).
+  - **bug?** commands given with `-C FILE` seem to run before the BIOS and cart are loaded:
+    `print/D IP` says `RET` at `0x10000004` and `step` does not advance, while the same
+    commands on stdin work (`CALL 0x10000009` at the same address). Using stdin as a workaround.
+  - the old v32sim in the public repo `g7n-org/v32sim` main is behind the project archive (no `-x`,
+    `--max-frames`, `--fast`); the tests use the archive's build.
+  - v32sim needs a BIOS file (`--biosfile`), and `packrom` needs the (possibly empty) `<textures/>` and
+    `<sounds/>` elements.
 - C source overlay (`--source -L C`): needs the C debug file described above.
 - Symbols: v32cc names RAM variables `global_NAME` (`%define`d), functions `__function_NAME`; a
   `watch global_counter` by C name (`counter`) would be handy. **idea**

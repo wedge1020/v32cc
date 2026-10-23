@@ -3,12 +3,16 @@
 
 usage: run.py <assemble> <vrun> <v32cc> <workdir> [tests/c/*.c | tests/c/dir]
 
+With V32_SIM, V32_PACKROM and V32_BIOS set in the environment, each test is also
+built as a cartridge (no -b; assemble, packrom) and run in v32sim under the
+standard BIOS ("name.cart").
+
 Every test is built twice: all sources in one v32cc run ("whole program"), and
 with each source compiled to a .v32o object (-c) and the objects linked
 ("name.sep").  In a directory, sources named lib_*.c are packed into a .v32a
 archive in the separate build and are left out of the whole-program one.
 """
-import os, subprocess, sys
+import os, re, subprocess, sys
 
 def run(cmd):
     return subprocess.run(cmd, capture_output=True, text=True, timeout=300)
@@ -58,6 +62,62 @@ def main():
             print(f'FAIL  {vname}: fails={vals[0]} checks={vals[1]} {status} failing lines={fl}')
             nfail += 1
 
+    sim = os.environ.get('V32_SIM')
+    packrom = os.environ.get('V32_PACKROM')
+    bios = os.environ.get('V32_BIOS')
+
+    def check_cart(vname, srcs, inc):
+        """Cartridge run: v32sim stops on the final HLT of the start-up code and prints the result words."""
+        nonlocal npass, nfail
+        asm = os.path.join(work, vname + '.asm')
+        vbin = os.path.join(work, vname + '.vbin')
+        xml = os.path.join(work, vname + '.xml')
+        rom = os.path.join(work, vname + '.v32')
+        r = run([v32cc, '--keep-data', '--data-base', '0', *inc, *srcs, '-o', asm])
+        if r.returncode:
+            print(f'FAIL  {vname}: compile\n      ' + indent(r.stdout + r.stderr))
+            nfail += 1
+            return
+        r = run([assemble, asm, '-o', vbin])
+        if r.returncode:
+            print(f'FAIL  {vname}: assemble\n      ' + indent(r.stdout + r.stderr))
+            nfail += 1
+            return
+        with open(xml, 'w') as fh:
+            fh.write('<?xml version="1.0" encoding="UTF-8" standalone="no" ?>\n<rom-definition version="1.0">\n'
+                     f'<rom type="cartridge" title="{vname[:30]}" version="1.0" />\n'
+                     f'<binary path="{os.path.basename(vbin)}" />\n<textures />\n<sounds />\n</rom-definition>\n')
+        r = run([packrom, xml, '-o', rom])
+        if r.returncode:
+            print(f'FAIL  {vname}: packrom\n      ' + indent(r.stdout + r.stderr))
+            nfail += 1
+            return
+        # the start-up code is `call ...` (two words each) up to the first HLT
+        hlt = 0x20000000
+        started = False
+        for line in open(asm):
+            w = line.split()
+            if line.startswith('; program start'):
+                started = True
+            elif started and w and w[0] == 'call':
+                hlt += 2
+            elif started and w and w[0] == 'hlt':
+                break
+        cmds = f'break 0x{hlt:08X}\ncontinue\n' + ''.join(f'print/d 0x{a:08X}\n' for a in range(18)) + 'quit\n'
+        r = subprocess.run([sim, '--fast', '--max-frames=1200', '--biosfile', bios, rom], input=cmds,
+                           capture_output=True, text=True, timeout=300)
+        vals = [int(m.group(1)) for m in re.finditer(r'^0x[0-9A-Fa-f]{8}/d:\s*(-?\d+)', r.stdout, re.M)]
+        if len(vals) < 18:
+            print(f'FAIL  {vname}: v32sim\n      ' + indent(r.stdout + r.stderr, 400))
+            nfail += 1
+        elif vals[0] == 0 and vals[1] > 0:
+            print(f'PASS  {vname} ({vals[1]} checks)')
+            npass += 1
+        else:
+            fl = vals[2:2 + min(vals[0], 16)] if vals[0] > 0 else []
+            print(f'FAIL  {vname}: fails={vals[0]} checks={vals[1]} failing lines={fl}')
+            nfail += 1
+
     for f in args:
         if os.path.isdir(f):
             name = os.path.basename(f.rstrip('/'))
@@ -94,6 +154,9 @@ def main():
         if r is None:
             r = run([v32cc, *link, *objs, '-o', asm])
         check(vname, r, asm)
+
+        if sim and packrom and bios and not libs:      # archives are not built into cartridges yet
+            check_cart(name + '.cart', srcs, inc)
     print(f'--- {npass} passed, {nfail} failed')
     return 1 if nfail else 0
 
