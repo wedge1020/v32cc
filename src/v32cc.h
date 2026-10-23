@@ -375,6 +375,7 @@ struct Obj {
     char *skey;                 /* unit-local key of a string literal (its label as first assigned) */
     char *asm_text;             /* generated code of a function, with relocation markers (see gen.c) */
     int uses_udivmod;           /* the code calls the __v32cc_udivmod helper */
+    int enhanced_asm;           /* the code uses v32as .local labels (not for the stock assembler) */
 };
 
 void error_obj(Obj *o, const char *fmt, ...);   /* error located at a definition, also for linked objects */
@@ -432,6 +433,7 @@ Image *link_programs(Vec *programs);
 /* ----------------------------------------------------------------- gen.c */
 
 extern int opt_debug_info;
+extern int opt_asm_standard;
 extern long opt_data_base;
 extern int opt_no_crt;
 typedef struct { int asm_line; File *file; int src_line; char *func; } LineMapEntry;

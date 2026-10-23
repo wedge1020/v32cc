@@ -27,7 +27,7 @@ The code generator never writes a final label or RAM address. It writes a *marke
 | `F` | label of a function |
 | `R` | label of read-only data (`const` with initializer, string literal, `embedded` file) |
 | `M` | RAM operand: the `%define`d name of the variable, or its address `+OFF` |
-| `U` | `""` for the first unit, `_uN` for the others; ends every local label (`__for_3_start`), so labels from different objects never collide |
+| `U` | `""` for the first unit, `_uN` for the others; ends every local label (`__for_3_start`), so labels from different objects never collide. Only in `--standard` output: the default (enhanced) syntax uses v32as `.local` labels (`.for_3_start`), which need no suffix |
 
 `KEY` is the symbol's name, or `~name` for something local to the unit: a `static` function or
 variable, a static local (`name.12`), a compound literal or a string literal.
@@ -57,7 +57,7 @@ end
 ```
 
 FLAGS is `-` or letters: `s` static, `h` defined in a header (the same header definition in several
-objects is linked once), `u` the code uses the unsigned divide helper, `k` `__attribute__((used))`,
+objects is linked once), `u` the code uses the unsigned divide helper, `k` `__attribute__((used))`, `e` the code is in the enhanced syntax (`.local` labels, needs v32as; an object without `e` links into either),
 `t` tentative definition, `c` const data (ROM), `m` embedded file. `ref` lines list what a
 definition refers to; the link keeps only what is reachable from `main` (and `-k` names and `used`
 functions), exactly as in a one-step build. Embedded files are read at link time from the path

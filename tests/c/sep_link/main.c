@@ -23,5 +23,9 @@ int main(void)
     for (i = 0; i < 3; i++)
         CHECK(name_of(i)[0] == "zot"[i]);
     CHECK(name_of(2)[1] == 'w');
+    if (classify(12) == 24)
+        CHECK(classify(1) == 13);
+    else
+        CHECK(0);
     return 0;
 }

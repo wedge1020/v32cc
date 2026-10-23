@@ -27,6 +27,8 @@ static void usage(void)
     puts("  -U name         Undefine a macro");
     puts("  -e <function>   Entry function (default: main)");
     puts("  -k <name>       Keep a definition even if nothing refers to it");
+    puts("  --standard      Write only what the stock `assemble` accepts (same as --asm-syntax=standard)");
+    puts("  --asm-syntax=<enhanced|standard>  Assembly dialect; default enhanced (needs v32as)");
     puts("  --freestanding  Freestanding environment (no hosted library)");
     puts("  --nostdinc      Do not search the compiler's include directory");
     puts("  --null <value>  Value of NULL (default -1, as in the stock compiler)");
@@ -177,6 +179,8 @@ int main(int argc, char **argv)
         if (!strcmp(a, "-Werror")) { opt_werror = 1; continue; }
         if (!strcmp(a, "-b")) { opt_bios = 1; continue; }
         if (!strcmp(a, "-g")) { opt_debug_info = 1; continue; }
+        if (!strcmp(a, "--standard") || !strcmp(a, "--asm-syntax=standard")) { opt_asm_standard = 1; continue; }
+        if (!strcmp(a, "--asm-syntax=enhanced")) { opt_asm_standard = 0; continue; }
         if (!strcmp(a, "--freestanding")) { opt_freestanding = 1; continue; }
         if (!strcmp(a, "--nostdinc")) { nostdinc = 1; continue; }
         if (!strcmp(a, "--keep-data")) { opt_keep_data = 1; continue; }

@@ -11,3 +11,4 @@ const char *name_of(int i);         /* a.c: string literals */
 int helper(void);                   /* a.c; lib_unused.c has another definition */
 typedef int (*binop)(int, int);
 extern binop ops[2];
+int classify(int x);                /* other.c */

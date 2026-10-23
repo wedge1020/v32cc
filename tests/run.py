@@ -3,6 +3,10 @@
 
 usage: run.py <assemble> <vrun> <v32cc> <workdir> [tests/c/*.c | tests/c/dir]
 
+The stock `assemble` gets `--standard` output; with V32_AS set to a v32as binary every test
+is built again with the default (enhanced) syntax and assembled by v32as ("name.enh",
+"name.sep.enh").
+
 With V32_SIM, V32_PACKROM and V32_BIOS set in the environment, each test is also
 built as a cartridge (no -b; assemble, packrom) and run in v32sim under the
 standard BIOS ("name.cart").
@@ -32,16 +36,17 @@ def main():
                 args.append(p)
     os.makedirs(work, exist_ok=True)
     link = ['-b', '--keep-data', '--data-base', '0']
+    v32as = os.environ.get('V32_AS')
     npass = nfail = 0
 
-    def check(vname, r, asm):
+    def check(vname, r, asm, assembler=None):
         nonlocal npass, nfail
         vbin = os.path.join(work, vname + '.vbin')
         if r.returncode:
             print(f'FAIL  {vname}: compile\n      ' + indent(r.stdout + r.stderr))
             nfail += 1
             return
-        r = run([assemble, '-b', asm, '-o', vbin])
+        r = run([assembler or assemble, '-b', asm, '-o', vbin])
         if r.returncode:
             print(f'FAIL  {vname}: assemble\n      ' + indent(r.stdout + r.stderr))
             nfail += 1
@@ -73,7 +78,7 @@ def main():
         vbin = os.path.join(work, vname + '.vbin')
         xml = os.path.join(work, vname + '.xml')
         rom = os.path.join(work, vname + '.v32')
-        r = run([v32cc, '--keep-data', '--data-base', '0', *inc, *srcs, '-o', asm])
+        r = run([v32cc, '--standard', '--keep-data', '--data-base', '0', *inc, *srcs, '-o', asm])
         if r.returncode:
             print(f'FAIL  {vname}: compile\n      ' + indent(r.stdout + r.stderr))
             nfail += 1
@@ -129,32 +134,35 @@ def main():
             srcs, libs = [f], []
         inc = ['-I', os.path.join(here, 'c')]
 
-        if not libs:
-            asm = os.path.join(work, name + '.asm')
-            check(name, run([v32cc, *link, *inc, *srcs, '-o', asm]), asm)
-
-        # separate compilation
-        vname = name + '.sep'
-        asm = os.path.join(work, vname + '.asm')
-        objs, lobjs, r = [], [], None
-        for x in srcs + libs:
-            o = os.path.join(work, vname + '_' + os.path.basename(x)[:-2] + '.v32o')
-            r = run([v32cc, '-c', *inc, '-I', os.path.dirname(x), x, '-o', o])
-            if r.returncode:
-                break
-            (lobjs if x in libs else objs).append(o)
-        else:
-            r = None
-        if r is None and lobjs:
-            arc = os.path.join(work, vname + '.v32a')
-            r = run([v32cc, '--archive', *lobjs, '-o', arc])
-            if not r.returncode:
-                objs.append(arc)
+        def build(tag, syntax, assembler):
+            """whole-program and separate builds of this test, in one assembly syntax"""
+            if not libs:
+                asm = os.path.join(work, name + tag + '.asm')
+                check(name + tag, run([v32cc, *syntax, *link, *inc, *srcs, '-o', asm]), asm, assembler)
+            vname = name + '.sep' + tag
+            asm = os.path.join(work, vname + '.asm')
+            objs, lobjs, r = [], [], None
+            for x in srcs + libs:
+                o = os.path.join(work, vname + '_' + os.path.basename(x)[:-2] + '.v32o')
+                r = run([v32cc, '-c', *syntax, *inc, '-I', os.path.dirname(x), x, '-o', o])
+                if r.returncode:
+                    break
+                (lobjs if x in libs else objs).append(o)
+            else:
                 r = None
-        if r is None:
-            r = run([v32cc, *link, *objs, '-o', asm])
-        check(vname, r, asm)
+            if r is None and lobjs:
+                arc = os.path.join(work, vname + '.v32a')
+                r = run([v32cc, '--archive', *lobjs, '-o', arc])
+                if not r.returncode:
+                    objs.append(arc)
+                    r = None
+            if r is None:
+                r = run([v32cc, *syntax, *link, *objs, '-o', asm])
+            check(vname, r, asm, assembler)
 
+        build('', ['--standard'], None)
+        if v32as:
+            build('.enh', [], v32as)
         if sim and packrom and bios and not libs:      # archives are not built into cartridges yet
             check_cart(name + '.cart', srcs, inc)
     print(f'--- {npass} passed, {nfail} failed')

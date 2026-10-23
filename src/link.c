@@ -274,6 +274,8 @@ char *relocate_text(Obj *fn, const char *text)
 {
     Buf b;
     const char *p;
+    if (opt_asm_standard && fn->enhanced_asm)
+        error_obj(fn, "'%s' was compiled with the enhanced assembler syntax; recompile it with --standard", fn->name);
     memset(&b, 0, sizeof b);
     for (p = text; *p; p++) {
         const char *end;

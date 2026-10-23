@@ -4,6 +4,11 @@
 what `v32cc` needs or would like from `v32as`, `v32sim`, `v32dos` and `v32io`, and what it does
 meanwhile. Items are marked **needed** (blocks a feature), **wanted** (a clear gain) or **idea**.
 
+Assembly dialect: `v32cc` writes the enhanced syntax by default (labels inside functions are v32as `.local`
+labels) and only what the stock `assemble` reads with `--standard` (`--asm-syntax=standard|enhanced`). The two assemble to
+identical VBINs (`tests/run.py` with `V32_AS` set checks it for every test). Anything new that is only worth having
+with `v32as` (such as `label + constant`, below) will be enhanced-only.
+
 Verified so far: the output of `v32cc` (all tests, plus separately compiled and archived builds) assembles to
 byte-identical VBINs with the stock `assemble -b` and `v32as --standard -b`.
 
@@ -61,9 +66,9 @@ present) could produce v32sim's C debug file directly.
   - v32sim exits as soon as the program halts, so RAM cannot be read afterwards; the harness sets
     a breakpoint on the start-up code's final `HLT` and prints the result words there. **wanted**: a
     way to dump memory at exit (`--dump ADDR:COUNT`, or `--exit-commands FILE`).
-  - **bug?** commands given with `-C FILE` seem to run before the BIOS and cart are loaded:
-    `print/D IP` says `RET` at `0x10000004` and `step` does not advance, while the same
-    commands on stdin work (`CALL 0x10000009` at the same address). Using stdin as a workaround.
+  - with `-C FILE` the commands seem to run before the BIOS and cart are in memory: `print/D IP`
+    says `RET` at `0x10000004` (normal BIOS start; the error vector is `0x10000000`), while the same
+    commands on stdin show `CALL 0x10000009` there. Using stdin as a workaround. **check**
   - the old v32sim in the public repo `g7n-org/v32sim` main is behind the project archive (no `-x`,
     `--max-frames`, `--fast`); the tests use the archive's build.
   - v32sim needs a BIOS file (`--biosfile`), and `packrom` needs the (possibly empty) `<textures/>` and

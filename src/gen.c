@@ -20,6 +20,7 @@
 #include "v32cc.h"
 
 int opt_debug_info;
+int opt_asm_standard;      /* --standard: only what the stock `assemble` reads (no .local labels) */
 long opt_data_base;
 int opt_no_crt;
 Vec line_map;
@@ -94,9 +95,26 @@ static void emit_label(const char *name)
     buf_puts(out, ":\n");
 }
 
+/* A label inside a function.  Classic syntax: a global label, made unique across
+ * units by the U marker.  Enhanced syntax (v32as): a .local label, which the
+ * assembler scopes to the function by itself. */
+static char *local_label(const char *name)
+{
+    if (opt_asm_standard)
+        return xformat("__%s" UNIT_MARK, name);
+    return xformat(".%s", name);
+}
+
 static char *new_label(const char *kind)
 {
-    return xformat("__%s_%d" UNIT_MARK, kind, lbl_counter++);
+    char buf[96];
+    sprintf(buf, "%s_%d", kind, lbl_counter++);
+    return local_label(buf);
+}
+
+static char *return_label(Obj *fn)
+{
+    return opt_asm_standard ? xformat("%s_return", mark('F', fn, 0)) : xstrdup(".return");
 }
 
 static void fmt_imm(long long v, char *buf)
@@ -1017,7 +1035,9 @@ static void gen_branch(Node *n, int r, const char *label, int jump_if)
 static void loop_label(Node *target, const char *suffix, char *buf)
 {
     const char *kind = target->kind == ND_DO ? "do" : target->kind == ND_SWITCH ? "switch" : "for";
-    sprintf(buf, "__%s_%d_%s" UNIT_MARK, kind, target->id, suffix);
+    char name[80];
+    sprintf(name, "%s_%d_%s", kind, target->id, suffix);
+    strcpy(buf, local_label(name));
 }
 
 static void gen_asm(Node *n)
@@ -1070,8 +1090,8 @@ static void gen_stmt(Node *n, int is_tail)
         return;
 
     case ND_IF: {
-        sprintf(l1, "__if_%d_else", n->id);
-        sprintf(l2, "__if_%d_end", n->id);
+        strcpy(l1, local_label(xformat("if_%d_else", n->id)));
+        strcpy(l2, local_label(xformat("if_%d_end", n->id)));
         gen_branch(n->cond, reg_base, n->els ? l1 : l2, 0);
         gen_stmt(n->then, 0);
         if (n->els) {
@@ -1119,7 +1139,7 @@ static void gen_stmt(Node *n, int is_tail)
         check_reg(b + 1, n);
         for (c = n->case_next; c; c = c->case_next) {
             char cl[64], vb[32], ve[32];
-            sprintf(cl, "__case_%d", c->id);
+            strcpy(cl, local_label(xformat("case_%d", c->id)));
             fmt_imm(c->begin, vb);
             if (c->begin == c->end_) {
                 emit("mov R%d, R%d", b + 1, b);
@@ -1138,7 +1158,7 @@ static void gen_stmt(Node *n, int is_tail)
             }
         }
         if (n->default_case)
-            emit("jmp __case_%d", n->default_case->id);
+            emit("jmp %s", local_label(xformat("case_%d", n->default_case->id)));
         else
             emit("jmp %s", l3);
         gen_stmt(n->then, 0);
@@ -1148,20 +1168,20 @@ static void gen_stmt(Node *n, int is_tail)
 
     case ND_CASE: {
         char cl[64];
-        sprintf(cl, "__case_%d", n->id);
+        strcpy(cl, local_label(xformat("case_%d", n->id)));
         emit_label(cl);
         gen_stmt(n->lhs, is_tail);
         return;
     }
 
     case ND_LABEL:
-        emit_label(xformat("%s" UNIT_MARK, n->unique_label));
+        emit_label(local_label(n->unique_label + 2));
         gen_stmt(n->lhs, is_tail);
         return;
 
     case ND_GOTO:
         if (n->unique_label)
-            emit("jmp %s" UNIT_MARK, n->unique_label);
+            emit("jmp %s", local_label(n->unique_label + 2));
         return;
 
     case ND_BREAK:
@@ -1194,7 +1214,7 @@ static void gen_stmt(Node *n, int is_tail)
             }
         }
         if (!is_tail)
-            emit("jmp %s_return", mark('F', cur_fn, 0));
+            emit("jmp %s", return_label(cur_fn));
         return;
     }
 
@@ -1226,6 +1246,7 @@ void gen_function_text(Obj *fn)
     gen_stmt(fn->body, 1);
     frame = fn->stack_size + temp_max + max_out;
     fn->uses_udivmod = need_udivmod;
+    fn->enhanced_asm = !opt_asm_standard;
 
     out = &text;
     emit_label(mark('F', fn, 0));
@@ -1241,7 +1262,7 @@ void gen_function_text(Obj *fn)
         if (frame)
             emit("isub SP, %d", frame);
         buf_puts(&text, body.data ? body.data : "");
-        buf_printf(&text, "%s_return:\n", mark('F', fn, 0));
+        buf_printf(&text, "%s:\n", return_label(fn));
         emit("mov SP, BP");
         emit("pop BP");
         emit("ret");
