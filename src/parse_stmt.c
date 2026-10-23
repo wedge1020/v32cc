@@ -33,7 +33,7 @@ static Node *asm_block(Token **rest, Token *tok)
         char *text;
         Buf b;
         int i;
-        char *open, *close;
+        char *close;
         if (tok->kind == TK_EOF) {
             error_tok(tok, "assembly block is not closed (unexpected end of file)");
             break;
@@ -56,32 +56,60 @@ static Node *asm_block(Token **rest, Token *tok)
             buf_putc(&b, tok->sdata[i]);
         text = buf_take(&b);
         ln = xalloc(sizeof(AsmLine));
-        open = strchr(text, '{');
-        if (open) {
-            close = strchr(open, '}');
-            if (!close) {
-                error_tok(tok, "brace in assembly string is not closed");
-                ln->pre = text;
-            } else {
-                char *name = xstrndup(open + 1, (int)(close - open - 1));
-                VarScope *vs = find_var_name(name);
-                ln->pre = xstrndup(text, (int)(open - text));
-                ln->post = xstrdup(close + 1);
-                if (!vs || !vs->var || vs->var->is_function) {
-                    error_tok(tok, "braces in assembly only accept variables ('%s')", name);
-                } else {
-                    Obj *v = vs->var;
-                    if (type_words(v->ty) != 1 && v->ty->kind != TY_ARRAY && !is_aggregate(v->ty))
-                        error_tok(tok, "variable in braces must be of size 1");
-                    else if (type_words(v->ty) != 1)
-                        error_tok(tok, "variable in braces must be of size 1");
-                    ln->var = v;
-                    if (!v->is_local)
-                        note_ref(v);
+        {
+            char *p = text;
+            for (;;) {
+                AsmSeg *sg = xalloc(sizeof(AsmSeg));
+                char *open = strchr(p, '{');
+                if (!open) {
+                    sg->text = xstrdup(p);
+                    vec_push(&ln->segs, sg);
+                    break;
                 }
+                sg->text = xstrndup(p, (int)(open - p));
+                vec_push(&ln->segs, sg);
+                close = strchr(open, '}');
+                if (!close) {
+                    error_tok(tok, "brace in assembly string is not closed");
+                    break;
+                }
+                {
+                    char *name = xstrndup(open + 1, (int)(close - open - 1));
+                    AsmSeg *rs = xalloc(sizeof(AsmSeg));
+                    VarScope *vs;
+                    while (*name == ' ')
+                        name++;
+                    if (*name == '&') {
+                        rs->want_addr = 1;
+                        name++;
+                        while (*name == ' ')
+                            name++;
+                    }
+                    vs = find_var_name(name);
+                    if (!vs || !vs->var) {
+                        error_tok(tok, "unknown symbol '%s' in assembly braces", name);
+                    } else if (rs->want_addr) {
+                        Obj *v = vs->var;
+                        if (v->is_local)
+                            error_tok(tok, "cannot take the address of local '%s' in assembly", name);
+                        else {
+                            rs->var = v;
+                            note_ref(v);
+                        }
+                    } else if (vs->var->is_function) {
+                        error_tok(tok, "braces in assembly only accept variables ('%s'); use {&%s} for the address", name, name);
+                    } else {
+                        Obj *v = vs->var;
+                        if (type_words(v->ty) != 1)
+                            error_tok(tok, "variable in braces must be of size 1");
+                        rs->var = v;
+                        if (!v->is_local)
+                            note_ref(v);
+                    }
+                    vec_push(&ln->segs, rs);
+                }
+                p = close + 1;
             }
-        } else {
-            ln->pre = text;
         }
         vec_push(&n->asm_parts, ln);
         tok = tok->next;

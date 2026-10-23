@@ -261,6 +261,35 @@ static void convert_keywords(Token *tok)
             tok->kind = TK_KEYWORD;
 }
 
+/* Attributes seen since the last declaration was bound; declare_global()
+ * and function_definition() move them onto the Obj. */
+static struct { int naked, noinline, no_yield, used, noreturn; } pend_attr;
+
+static void note_attribute(Token *tok)
+{
+    const char *p = tok->loc;
+    int len = tok->len;
+    if (len > 4 && p[0] == '_' && p[1] == '_' && p[len - 1] == '_' && p[len - 2] == '_') {
+        p += 2;
+        len -= 4;
+    }
+    if (len == 5 && !strncmp(p, "naked", 5)) pend_attr.naked = 1;
+    else if (len == 8 && !strncmp(p, "noinline", 8)) pend_attr.noinline = 1;
+    else if (len == 8 && !strncmp(p, "no_yield", 8)) pend_attr.no_yield = 1;
+    else if (len == 4 && !strncmp(p, "used", 4)) pend_attr.used = 1;
+    else if (len == 8 && !strncmp(p, "noreturn", 8)) pend_attr.noreturn = 1;
+}
+
+static void apply_pending_attrs(Obj *o)
+{
+    o->is_naked |= pend_attr.naked;
+    o->is_noinline |= pend_attr.noinline;
+    o->is_no_yield |= pend_attr.no_yield;
+    o->is_used |= pend_attr.used;
+    o->is_noreturn |= pend_attr.noreturn;
+    memset(&pend_attr, 0, sizeof pend_attr);
+}
+
 void skip_attributes(Token **rest, Token *tok)
 {
     while (tok_equal(tok, "__attribute__") || tok_equal(tok, "__attribute") || tok_equal(tok, "__extension__")) {
@@ -279,6 +308,8 @@ void skip_attributes(Token **rest, Token *tok)
                 depth++;
             else if (tok_equal(tok, ")"))
                 depth--;
+            else if (depth == 2 && (tok->kind == TK_IDENT || tok->kind == TK_KEYWORD))
+                note_attribute(tok);
             tok = tok->next;
         } while (depth > 0 && tok->kind != TK_EOF);
     }
@@ -956,6 +987,9 @@ static Obj *declare_global(Token *nametok, Type *ty, VarAttr *attr)
         merge_decl(o, ty, attr, nametok);
         if (!o->is_static && attr->is_static && o->is_definition)
             o->is_static = 1;
+        apply_pending_attrs(o);
+        if (attr->is_noreturn)
+            o->is_noreturn = 1;
         return o;
     }
     {
@@ -970,6 +1004,8 @@ static Obj *declare_global(Token *nametok, Type *ty, VarAttr *attr)
     o->is_header = nametok->file && nametok->file->is_header;
     o->src_file = nametok->file ? nametok->file->name : NULL;
     o->line = nametok->line;
+    apply_pending_attrs(o);
+    o->is_noreturn |= attr->is_noreturn;
     return o;
 }
 
@@ -1369,6 +1405,7 @@ Program *parse_program(Token *tok, int file_no)
         }
 
         memset(&attr, 0, sizeof attr);
+        memset(&pend_attr, 0, sizeof pend_attr);
         basety = declspec(&tok, tok, &attr);
 
         /* a lone struct / enum declaration */

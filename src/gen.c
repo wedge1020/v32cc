@@ -736,6 +736,13 @@ static void gen_expr(Node *n, int r)
         emit("mov R%d, %s", r, ib);
         return;
 
+    case ND_FRAME:
+        if (n->val)
+            emit("mov R%d, [BP+1]", r);
+        else
+            emit("mov R%d, BP", r);
+        return;
+
     case ND_FNUM:
         fmt_bits(float_bits(n->fval), ib);
         emit("mov R%d, %s", r, ib);
@@ -987,32 +994,26 @@ static void loop_label(Node *target, const char *suffix, char *buf)
 
 static void gen_asm(Node *n)
 {
-    int i;
+    int i, k;
     for (i = 0; i < n->asm_parts.len; i++) {
         AsmLine *ln = n->asm_parts.data[i];
         Buf b;
+        char *t;
         memset(&b, 0, sizeof b);
-        buf_puts(&b, ln->pre);
-        if (ln->var) {
-            Obj *v = ln->var;
-            char s[64];
-            if (v->is_local) {
-                sprintf(s, "[BP%+d]", v->offset);
+        for (k = 0; k < ln->segs.len; k++) {
+            AsmSeg *sg = ln->segs.data[k];
+            if (!sg->var) {
+                if (sg->text)
+                    buf_puts(&b, sg->text);
+            } else if (sg->var->is_local) {
+                buf_printf(&b, "[BP%+d]", sg->var->offset);
             } else {
-                v = obj_canon(v);
-                if (obj_in_rom(v))
-                    sprintf(s, "[%s]", v->label);
-                else
-                    sprintf(s, "[%s]", v->label);
+                Obj *v = obj_canon(sg->var);
+                buf_printf(&b, sg->want_addr ? "%s" : "[%s]", v->label);
             }
-            buf_puts(&b, s);
-            if (ln->post)
-                buf_puts(&b, ln->post);
         }
-        {
-            char *t = buf_take(&b);
-            emit("%s", t);
-        }
+        t = buf_take(&b);
+        emit("%s", t);
     }
 }
 
@@ -1198,6 +1199,13 @@ static void gen_function(Obj *fn, Buf *text)
     emit_label(fn->label);
     if (opt_debug_info)
         buf_printf(text, "@@F %d %s|%s\n", fn->line, fn->src_file ? fn->src_file : "?", fn->name);
+    if (fn->is_naked) {
+        /* no frame: the body is hand-written asm and supplies its own ret */
+        buf_puts(text, body.data ? body.data : "");
+        buf_putc(text, '\n');
+        cur_fn = NULL;
+        return;
+    }
     emit("push BP");
     emit("mov BP, SP");
     if (frame)

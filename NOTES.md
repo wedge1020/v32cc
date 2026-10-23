@@ -2,13 +2,12 @@
 
 Done: full C front end (stock Vircon dialect + standard C), whole-program
 multi-file  linking,  codegen  matching  stock  `compile`  ABI,  unsigned
-div/mod,  ROM const  data,  -g (.debug  CSV),  differential tests  (30/34
-identical to  stock; 4 intentional  diffs), self-check suite  9/9, v32nix
+div/mod,  ROM const  data,  -g (.debug  CSV),  attributes (naked/noinline/no_yield/used/noreturn;  the last three
+are accepted only),  asm {sym}/{&sym} (several per line),  __builtin_frame/return_address(0),  differential tests  (30/34
+identical to  stock; 4 intentional  diffs), self-check suite  10/10, v32nix
 kernel + tests build and pass.
 
-TODO:  attributes   (naked/noinline/no_yield/used/noreturn),  asm  {&sym}
-and    multiple    {}     per    line,    __builtin_frame/return_address,
---yield-points, --warn-error=kind,  #embed, --origin,  __atomic_*, ignore
+TODO:  {&local} in asm (not  addressable as a label),  --yield-points, --warn-error=kind,  #embed, --origin,  __atomic_*, ignore
 #texture/#sound, separate compilation  (.v32o/.v32a), switch jump tables,
 unsigned->float, register spilling,  peephole, hosted libc, self-hosting,
 README/DESIGN/LICENSE. Planned CLI: --asm-syntax selection: default v32as

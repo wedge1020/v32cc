@@ -176,6 +176,14 @@ Image *link_programs(Vec *programs)
                     mark_live(o, &work);
         }
     }
+    /* __attribute__((used)) keeps a definition, static or not */
+    for (pi = 0; pi < programs->len; pi++) {
+        Program *p = programs->data[pi];
+        Obj *o;
+        for (o = p->globals; o; o = o->next)
+            if (o->is_used && o->is_definition && !o->is_string && (!o->def || o->def == o))
+                mark_live(o, &work);
+    }
     while (work.len) {
         Obj *o = work.data[--work.len];
         for (i = 0; i < o->refs.len; i++) {

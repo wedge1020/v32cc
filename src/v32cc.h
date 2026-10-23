@@ -251,14 +251,19 @@ typedef enum {
     ND_CAST,
     ND_MEMZERO,     /* zero a local object: var */
     ND_ASM,
+    ND_FRAME,       /* __builtin_frame_address (val 0) / __builtin_return_address (val 1) */
     ND_VA_START_PLACEHOLDER
 } NodeKind;
 
 typedef struct AsmLine AsmLine;
 struct AsmLine {
-    char *pre;                  /* text before the {var} (whole line if no var) */
-    Obj *var;                   /* NULL when the line has no {var} */
-    char *post;
+    Vec segs;                   /* AsmSeg* in order: literal text or a {var} / {&sym} reference */
+};
+typedef struct AsmSeg AsmSeg;
+struct AsmSeg {
+    char *text;                 /* literal text (when var is NULL) */
+    Obj *var;                   /* referenced object */
+    int want_addr;              /* {&sym}: the address (label) instead of the contents [..] */
 };
 
 struct Node {
@@ -320,6 +325,8 @@ struct Obj {
     int is_static;
     int is_extern;              /* declared extern / prototype only */
     int is_inline;
+    int is_naked;               /* no prologue/epilogue: body is hand-written asm */
+    int is_noinline, is_no_yield, is_used, is_noreturn;
     int is_embedded;            /* `embedded` : data comes from a file */
     int is_const_data;          /* lives in ROM */
     int is_string;              /* string literal object */

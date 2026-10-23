@@ -788,6 +788,18 @@ Node *primary(Token **rest, Token *tok)
             *rest = tok_skip(tok, ")");
             return new_num(is_const_expr_node(e), start);
         }
+        if (tok_equal(tok, "__builtin_frame_address") || tok_equal(tok, "__builtin_return_address")) {
+            Node *n = new_node(ND_FRAME, start);
+            Node *lvl;
+            n->val = tok_equal(tok, "__builtin_return_address");
+            tok = tok_skip(tok->next, "(");
+            lvl = assign(&tok, tok);
+            if (!is_const_expr_node(lvl) || eval(lvl) != 0)
+                error_tok(start, "only level 0 is supported for frame and return addresses");
+            *rest = tok_skip(tok, ")");
+            n->ty = pointer_to(ty_void);
+            return n;
+        }
         if (tok_equal(tok, "__builtin_unreachable") || tok_equal(tok, "__builtin_trap")) {
             tok = tok_skip(tok->next, "(");
             *rest = tok_skip(tok, ")");
