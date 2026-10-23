@@ -1086,6 +1086,92 @@ static Token *preprocess2(Token *tok)
             continue;
         }
 
+        if (tok_equal(tok, "embed")) {
+            /* C23 #embed "file" [limit(N)] [prefix(..)] [suffix(..)] [if_empty(..)]: the file's bytes as
+             * comma-separated integers, one per element (a char is a word here) */
+            int is_quoted;
+            Token *fn = tok->next, *pt = fn;
+            char *name = read_include_filename(&tok, fn, &is_quoted);   /* tok: the next line */
+            char *path = search_include(name, is_quoted, start->file, NULL);
+            long limit = -1, n = 0;
+            Token head, *cur = &head, *prefix = NULL, *suffix = NULL, *if_empty = NULL;
+            Token *pend[3] = {NULL, NULL, NULL};
+            FILE *fp;
+            Buf nb;
+            int c;
+            memset(&head, 0, sizeof head);
+            if (fn->kind == TK_STR) {
+                pt = fn->next;
+            } else {
+                for (; !tok_equal(pt, ">") && pt->kind != TK_EOF; pt = pt->next)
+                    ;
+                pt = pt->next;
+            }
+            if (!path)
+                fatal_tok(start->next, "cannot open embed file \"%s\"", name);
+            while (!pt->at_bol && pt->kind != TK_EOF) {
+                char *param = tok_str(pt);
+                Token *open = pt->next, *first, *last;
+                int depth = 0;
+                if (strlen(param) > 4 && !strncmp(param, "__", 2))
+                    param += 2;
+                if (!tok_equal(open, "("))
+                    fatal_tok(pt, "expected '(' after the #embed parameter '%s'", param);
+                first = open->next;
+                last = open;
+                for (; last->kind != TK_EOF; last = last->next) {
+                    if (tok_equal(last, "(")) depth++;
+                    else if (tok_equal(last, ")") && --depth == 0) break;
+                }
+                if (!strcmp(param, "limit") || !strcmp(param, "limit__")) {
+                    limit = first->kind == TK_PPNUM || first->kind == TK_NUM ? strtol(tok_str(first), NULL, 0) : -1;
+                } else if (!strcmp(param, "prefix") || !strcmp(param, "suffix") || !strcmp(param, "if_empty") ||
+                           !strcmp(param, "prefix__") || !strcmp(param, "suffix__") || !strcmp(param, "if_empty__")) {
+                    Token *copy = NULL, *ctail = NULL, *t;
+                    for (t = first; t != last; t = t->next) {
+                        Token *cp = copy_token(t);
+                        cp->at_bol = 0;
+                        if (ctail) ctail->next = cp; else copy = cp;
+                        ctail = cp;
+                    }
+                    if (ctail) ctail->next = NULL;
+                    pend[param[0] == 'p' ? 0 : param[0] == 's' ? 1 : 2] = copy;
+                } else {
+                    fatal_tok(pt, "unsupported #embed parameter '%s'", param);
+                }
+                pt = last->next;
+            }
+            prefix = pend[0]; suffix = pend[1]; if_empty = pend[2];
+            fp = fopen(path, "rb");
+            if (!fp)
+                fatal_tok(start->next, "cannot open embed file \"%s\"", path);
+            memset(&nb, 0, sizeof nb);
+            while ((c = fgetc(fp)) != EOF && (limit < 0 || n < limit)) {
+                buf_printf(&nb, n ? ",%d" : "%d", c);
+                n++;
+            }
+            fclose(fp);
+            if (n) {
+                Token *num = tokenize(new_file(path, buf_take(&nb))), *t;
+                for (t = prefix; t; t = t->next)
+                    cur = cur->next = copy_token(t);
+                for (t = num; t && t->kind != TK_EOF; t = t->next) {
+                    Token *cp = copy_token(t);
+                    cp->at_bol = 0;
+                    cur = cur->next = cp;
+                }
+                for (t = suffix; t; t = t->next)
+                    cur = cur->next = copy_token(t);
+            } else {
+                Token *t;
+                for (t = if_empty; t; t = t->next)
+                    cur = cur->next = copy_token(t);
+            }
+            cur->next = tok;
+            tok = head.next ? head.next : tok;
+            continue;
+        }
+
         if (tok_equal(tok, "texture") || tok_equal(tok, "sound")) {
             /* #texture NAME "file" / #sound NAME "file" (v32c++): the files go into the ROM definition */
             Vec *list = tok_equal(tok, "texture") ? &rom_textures : &rom_sounds;
