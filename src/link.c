@@ -11,11 +11,14 @@
 
 const char *opt_entry = "main";
 Vec rom_textures, rom_sounds;
+Vec rom_texture_src, rom_sound_src;
 char *rom_title, *rom_version;
 int opt_allow_undefined;
 int opt_bios;
 Vec opt_keep;
 int opt_keep_data;
+int opt_asm_objects;           /* --asm-objects: global/extern lines, for v32as -C and v32ld */
+Vec asm_externs;               /* function labels the program calls but does not define (with --asm-objects) */
 
 static Map defs;                /* external name -> canonical definition */
 static Map str_defs;            /* string contents -> canonical literal */
@@ -104,6 +107,79 @@ static void report_undefined(Obj *r, Obj *from)
         fatal("undefined reference to '%s'", r->name);
 }
 
+/* --yield-points=loops: a function keeps its entry check only if it can be part of a call cycle (it is in a strongly
+ * connected component with a call edge back to itself) or calls through a pointer; every loop and backward goto of the
+ * program has its check anyway, so between two checks execution is bounded along any acyclic call chain.  Any
+ * reference to a function counts as an edge (a taken address included); a cycle through an indirect call always
+ * contains the function that makes that call, which keeps its check. */
+static Vec scc_stack;
+static int scc_counter;
+
+static void scc_visit(Obj *f)
+{
+    int k;
+    f->scc_idx = f->scc_low = ++scc_counter;
+    vec_push(&scc_stack, f);
+    f->scc_on = 1;
+    for (k = 0; k < f->refs.len; k++) {
+        Obj *r = obj_canon(f->refs.data[k]);
+        if (!r->is_function || !r->body || !r->live)
+            continue;
+        if (!r->scc_idx) {
+            scc_visit(r);
+            if (r->scc_low < f->scc_low)
+                f->scc_low = r->scc_low;
+        } else if (r->scc_on && r->scc_idx < f->scc_low) {
+            f->scc_low = r->scc_idx;
+        }
+    }
+    if (f->scc_low == f->scc_idx) {
+        Obj *m;
+        int n = 0, i, start = scc_stack.len;
+        do {
+            m = scc_stack.data[--start];
+            m->scc_on = 0;
+            n++;
+        } while (m != f);
+        for (i = start; i < scc_stack.len; i++) {
+            Obj *x = scc_stack.data[i];
+            int selfref = 0;
+            for (k = 0; k < x->refs.len; k++)
+                if (obj_canon(x->refs.data[k]) == x)
+                    selfref = 1;
+            if (n > 1 || selfref)
+                x->yield_entry = 1;
+        }
+        scc_stack.len = start;
+    }
+}
+
+void link_decide_yield_entries(Image *img)
+{
+    int i;
+    if (!opt_yield_loops)
+        return;
+    scc_stack.len = 0;
+    scc_counter = 0;
+    for (i = 0; i < img->funcs.len; i++) {
+        Obj *f = img->funcs.data[i];
+        f->scc_idx = f->scc_low = f->scc_on = 0;
+        f->yield_entry = 0;
+    }
+    for (i = 0; i < img->funcs.len; i++) {
+        Obj *f = img->funcs.data[i];
+        if (!f->scc_idx && f->body)
+            scc_visit(f);
+    }
+    for (i = 0; i < img->funcs.len; i++) {
+        Obj *f = img->funcs.data[i];
+        if (f->makes_indirect_call)
+            f->yield_entry = 1;
+        /* a function compiled earlier (from an object) has its text already: nothing to decide */
+        f->yield_decided = f->asm_text ? 0 : 1;
+    }
+}
+
 Image *link_programs(Vec *programs)
 {
     Image *img = xalloc(sizeof(Image));
@@ -187,6 +263,17 @@ Image *link_programs(Vec *programs)
             fatal("cannot keep '%s': no such definition", (char *)opt_keep.data[i]);
         mark_live(k, &work);
     }
+    if (opt_asm_objects) {
+        /* the assembly modules may call any C function and read any constant table: keep all of them */
+        for (pi = 0; pi < programs->len; pi++) {
+            Program *p = programs->data[pi];
+            Obj *o;
+            for (o = p->globals; o; o = o->next)
+                if (!o->is_string && !o->is_static && o->name[0] && (!o->def || o->def == o) &&
+                    (o->is_function ? o->body != NULL : (o->is_definition && (o->is_const_data || o->is_embedded))))
+                    mark_live(o, &work);
+        }
+    }
     if (opt_keep_data) {
         for (pi = 0; pi < programs->len; pi++) {
             Program *p = programs->data[pi];
@@ -260,6 +347,13 @@ Image *link_programs(Vec *programs)
                 continue;
             }
             o->label = o->is_static ? xformat("global_%s_s%d", nm, o->file_no) : xformat("global_%s", nm);
+            if (o->has_fixed_addr) {
+                /* a variable at a fixed address takes no RAM of the program's own */
+                o->addr = o->fixed_addr;
+                o->placed = 1;
+                vec_push(&img->ram, o);
+                continue;
+            }
             o->addr = addr;
             o->placed = 1;
             addr += o->ty->size > 0 ? o->ty->size : 1;
@@ -267,6 +361,7 @@ Image *link_programs(Vec *programs)
         }
     }
     img->ram_end = addr;
+    link_decide_yield_entries(img);
     return img;
 }
 
@@ -342,8 +437,17 @@ char *relocate_text(Obj *fn, const char *text)
             /* undefined: reported while marking, or allowed by --allow-undefined */
             const char *nm = body[0] == '~' ? body + 1 : body;
             if (opt_allow_undefined) {
-                if (kind == 'F')
+                if (kind == 'F') {
                     buf_printf(&b, "__function_%s", sanitize(nm));
+                    if (opt_asm_objects) {
+                        static Map seen;
+                        char *lbl = xformat("__function_%s", sanitize(nm));
+                        if (!map_get(&seen, lbl)) {
+                            map_put(&seen, lbl, (void *)1);
+                            vec_push(&asm_externs, lbl);
+                        }
+                    }
+                }
                 else
                     buf_puts(&b, "0");
             } else {
@@ -370,7 +474,7 @@ char *relocate_text(Obj *fn, const char *text)
         if (kind == 'M' && off && obj_in_rom(o))
             buf_printf(&b, "%s%+ld", o->label, off);        /* enhanced syntax: label+N */
         else if (kind == 'M' && off)
-            buf_printf(&b, "%ld", o->addr + off);
+            buf_puts(&b, ram_operand(o, off));
         else
             buf_puts(&b, o->label);
         p = end;

@@ -86,6 +86,13 @@ int file_exists(const char *path);
 char *path_dir(const char *path);                 /* dirname, "." if none */
 char *path_join(const char *dir, const char *name);
 char *path_normalize(const char *path);
+char *path_cwd(void);                           /* NULL when unknown */
+char *path_absolute(const char *path);          /* absolute and normalized */
+char *path_relative_to(const char *from_dir, const char *target);   /* both absolute; NULL if only the root is shared */
+void dep_add(const char *path);                 /* record a file read, for -MD/-MF */
+void dep_reset(void);
+int dep_count(void);
+const char *dep_get(int i);
 
 /* --------------------------------------------------------------- tokenize.c */
 
@@ -146,6 +153,9 @@ Token *copy_token(Token *t);
 
 void cpp_init(void);
 void cpp_add_include_path(const char *dir, int system);
+char *cpp_find_data_file(const char *name, int quoted, const char *from, Vec *searched);
+char *cpp_dir_list(Vec *dirs);
+int cpp_in_system_dir(const char *path);   /* under one of the compiler's own include directories */
 void cpp_define(const char *name, const char *value);
 void cpp_undef(const char *name);
 Token *preprocess(Token *tok);
@@ -185,6 +195,7 @@ struct Type {
     Type *params;       /* linked through ->next */
     int is_variadic;
     int is_oldstyle;    /* f() : unspecified parameters */
+    int is_knr;         /* f(a, b) int a; int b; { } : K&R parameter list; the declarations after it give the types */
     Type *next;
     /* the struct/union definition this one is a copy of (qualified copies) */
     Type *origin;
@@ -337,6 +348,8 @@ struct Obj {
     int is_static;
     int is_extern;              /* declared extern / prototype only */
     int is_inline;
+    int has_fixed_addr;         /* __attribute__((address(N))): a variable at RAM address fixed_addr, never allocated */
+    long fixed_addr;
     int is_naked;               /* no prologue/epilogue: body is hand-written asm */
     int is_noinline, is_no_yield, is_used, is_noreturn;
     int is_embedded;            /* `embedded` : data comes from a file */
@@ -364,6 +377,12 @@ struct Obj {
     int stack_size;
     int max_args;               /* words of outgoing argument area */
     int has_asm;
+    int lint_reads, lint_writes, lint_state, lint_addr;   /* lint.c: how a local variable is used */
+    Token *lint_tok;
+    int makes_indirect_call;    /* calls through a function pointer (--yield-points=loops needs it) */
+    int yield_entry;            /* --yield-points=loops: this function keeps its entry check */
+    int yield_decided;
+    int scc_idx, scc_low, scc_on;   /* link-time call graph walk */
     int yield_pts;              /* --yield-points: this function gets scheduler checks */
     int is_variadic;
     int ret_in_mem;             /* struct return through hidden pointer */
@@ -440,6 +459,13 @@ Obj *obj_canon(Obj *o);         /* the linked definition of an object */
 int obj_in_rom(Obj *o);         /* const data, strings and embedded files live in ROM */
 extern const char *opt_entry;
 extern char *rom_title, *rom_version;   /* #title "text" / #version 1.2: for the ROM definition (NULL: not given) */
+extern Vec rom_textures, rom_sounds;
+extern const char *opt_assembler;       /* --assembler=CMD, for the build scripts */
+char *resource_xml_name(int texture, int i);   /* what packrom is told for texture/sound i (png/wav become vtex/vsnd) */
+void emit_build_scripts(const char *tool, const char *output, const char *xml_path, const char *first_source,
+                        int is_bios, int standard, int debug, Vec *args, Vec *is_path, const char *dir_override,
+                        const char *formats);
+extern Vec rom_texture_src, rom_sound_src;   /* parallel to them: where the hint was found (absolute), or NULL */
 extern Vec rom_textures, rom_sounds;   /* #texture / #sound: files for the ROM definition (packrom) */
 extern int opt_allow_undefined;
 extern int opt_bios;
@@ -452,10 +478,18 @@ Image *link_programs(Vec *programs);
 
 extern int opt_debug_info;
 extern int opt_asm_standard;
+extern int opt_asm_objects;       /* --asm-objects */
+extern Vec asm_externs;
+extern int opt_yield_loops;       /* --yield-points=loops: entry checks only where a call cycle is possible */
+extern int opt_embed_paths;     /* --embed-paths=: 0 auto, 1 absolute, 2 relative, 3 name */
 extern long opt_data_base;
 extern int opt_no_crt;
 typedef struct { int asm_line; File *file; int src_line; char *func; } LineMapEntry;
 extern Vec line_map;
+void lint_function(Obj *fn);                    /* lint.c: warnings for one parsed function */
+void lint_unit(Obj *globals);                  /* lint.c: static functions nothing uses */
+void link_decide_yield_entries(Image *img);    /* --yield-points=loops: which functions keep the entry check */
+char *ram_operand(Obj *o, long off);        /* operand text for the RAM word off words after o */
 void gen_image(Image *img, FILE *out, const char *asm_path);
 void gen_function_text(Obj *fn);        /* generate fn->asm_text (markers unresolved) */
 char *sym_key(Obj *o);                  /* key naming o inside its unit; "~..." when unit-local */

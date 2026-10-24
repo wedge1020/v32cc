@@ -265,12 +265,22 @@ static void convert_keywords(Token *tok)
 
 /* Attributes seen since the last declaration was bound; declare_global()
  * and function_definition() move them onto the Obj. */
-static struct { int naked, noinline, no_yield, used, noreturn; } pend_attr;
+static struct { int naked, noinline, no_yield, used, noreturn, has_addr; long addr; } pend_attr;
 
-static void note_attribute(Token *tok)
+/* Attributes that are accepted and have no effect here (nothing to warn about); anything else is reported. */
+static const char *ignored_attrs[] = {
+    "unused", "always_inline", "const", "pure", "deprecated", "format", "format_arg", "nonnull", "malloc", "cold",
+    "hot", "fallthrough", "visibility", "warn_unused_result", "aligned", "packed", "nothrow", "leaf",
+    "returns_nonnull", "optimize", "artificial", "gnu_inline", "flatten", "noclone", "may_alias", "externally_visible",
+    NULL
+};
+
+/* Returns 1 for `address` (the caller reads its argument). */
+static int note_attribute(Token *tok)
 {
     const char *p = tok->loc;
     int len = tok->len;
+    int i;
     if (len > 4 && p[0] == '_' && p[1] == '_' && p[len - 1] == '_' && p[len - 2] == '_') {
         p += 2;
         len -= 4;
@@ -280,6 +290,18 @@ static void note_attribute(Token *tok)
     else if (len == 8 && !strncmp(p, "no_yield", 8)) pend_attr.no_yield = 1;
     else if (len == 4 && !strncmp(p, "used", 4)) pend_attr.used = 1;
     else if (len == 8 && !strncmp(p, "noreturn", 8)) pend_attr.noreturn = 1;
+    else if (len == 7 && !strncmp(p, "address", 7)) return 1;
+    else {
+        for (i = 0; ignored_attrs[i]; i++)
+            if ((int)strlen(ignored_attrs[i]) == len && !strncmp(ignored_attrs[i], p, (size_t)len))
+                return 0;
+        static const char *last_warned;          /* the parser probes ahead and may read one attribute twice */
+        if (last_warned != tok->loc) {
+            last_warned = tok->loc;
+            warn_kind(tok, "unknown-attribute", "unknown attribute '%.*s' ignored", tok->len, tok->loc);
+        }
+    }
+    return 0;
 }
 
 static void apply_pending_attrs(Obj *o)
@@ -289,6 +311,13 @@ static void apply_pending_attrs(Obj *o)
     o->is_no_yield |= pend_attr.no_yield;
     o->is_used |= pend_attr.used;
     o->is_noreturn |= pend_attr.noreturn;
+    if (pend_attr.has_addr && !o->is_function) {
+        o->has_fixed_addr = 1;
+        o->fixed_addr = pend_attr.addr;
+        o->is_extern = 0;
+        o->is_definition = 1;
+        o->is_tentative = 1;            /* every unit that names it may say so: they are merged */
+    }
     memset(&pend_attr, 0, sizeof pend_attr);
 }
 
@@ -310,8 +339,27 @@ void skip_attributes(Token **rest, Token *tok)
                 depth++;
             else if (tok_equal(tok, ")"))
                 depth--;
-            else if (depth == 2 && (tok->kind == TK_IDENT || tok->kind == TK_KEYWORD))
-                note_attribute(tok);
+            else if (depth == 2 && (tok->kind == TK_IDENT || tok->kind == TK_KEYWORD)) {
+                if (note_attribute(tok)) {
+                    /* address(N): N is a constant expression */
+                    Token *a = tok->next;
+                    if (!tok_equal(a, "(")) {
+                        error_tok(tok, "'address' needs an argument: address(N)");
+                    } else {
+                        long long v = const_expr(&a, a->next);
+                        if (!tok_equal(a, ")"))
+                            error_tok(a, "expected ')' after the address");
+                        else
+                            a = a->next;
+                        if (v < 0 || v > 0x3FFFFF)
+                            error_tok(tok, "address %lld is outside RAM (0 .. 0x3FFFFF)", v);
+                        pend_attr.has_addr = 1;
+                        pend_attr.addr = (long)v;
+                    }
+                    tok = a;
+                    continue;
+                }
+            }
             tok = tok->next;
         } while (depth > 0 && tok->kind != TK_EOF);
     }
@@ -342,6 +390,8 @@ int is_typename(Token *tok)
 static Type *struct_union_decl(Token **rest, Token *tok, int is_union);
 static Type *enum_specifier(Token **rest, Token *tok);
 static Type *type_suffix(Token **rest, Token *tok, Type *ty);
+
+static int implicit_int_ok;         /* set while a file-scope declaration starts: `f(...) { }` has the type int (old C) */
 
 Type *declspec(Token **rest, Token *tok, VarAttr *attr)
 {
@@ -451,13 +501,24 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr)
         case BOOL:
             ty = ty_bool;
             break;
-        case CHAR: case SIGNED + CHAR: case SHORT: case SHORT + INT: case SIGNED + SHORT:
-        case SIGNED + SHORT + INT: case INT: case SIGNED: case SIGNED + INT: case LONG:
+        case SIGNED + CHAR:
+            ty = ty_int8;               /* explicit `signed char` wraps and sign-extends like int8_t; plain char stays a word */
+            break;
+        case SHORT: case SHORT + INT: case SIGNED + SHORT: case SIGNED + SHORT + INT:
+            ty = ty_int16;              /* likewise short (int16_t) */
+            break;
+        case CHAR: case INT: case SIGNED: case SIGNED + INT: case LONG:
         case LONG + INT: case SIGNED + LONG: case SIGNED + LONG + INT: case LONG + LONG:
         case LONG + LONG + INT: case SIGNED + LONG + LONG: case SIGNED + LONG + LONG + INT:
             ty = ty_int;
             break;
-        case UNSIGNED + CHAR: case UNSIGNED + SHORT: case UNSIGNED + SHORT + INT: case UNSIGNED:
+        case UNSIGNED + CHAR:
+            ty = ty_uint8;              /* unsigned char is uint8_t */
+            break;
+        case UNSIGNED + SHORT: case UNSIGNED + SHORT + INT:
+            ty = ty_uint16;
+            break;
+        case UNSIGNED:
         case UNSIGNED + INT: case UNSIGNED + LONG: case UNSIGNED + LONG + INT:
         case UNSIGNED + LONG + LONG: case UNSIGNED + LONG + LONG + INT:
             ty = ty_uint;
@@ -489,8 +550,14 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr)
         tok = tok->next;
     }
 
-    if (!saw_any)
-        error_tok(start, "expected a type");
+    if (!saw_any) {
+        if (implicit_int_ok && tok->kind == TK_IDENT && tok_equal(tok->next, "(")) {
+            warn_kind(tok, "implicit-int", "'%.*s' has no return type, 'int' assumed", tok->len, tok->loc);
+            ty = ty_int;
+        } else {
+            error_tok(start, "expected a type");
+        }
+    }
     if (is_const || is_volatile) {
         ty = qualify(ty, is_const, is_volatile);
         if (attr) {
@@ -521,6 +588,29 @@ static Type *func_params(Token **rest, Token *tok, Type *ret)
         *rest = tok->next;
         fn = func_type(ret);
         fn->is_oldstyle = 1;
+        return fn;
+    }
+    if (tok->kind == TK_IDENT && !is_typename(tok) && (tok_equal(tok->next, ",") || tok_equal(tok->next, ")"))) {
+        /* K&R: a list of names; their types come from the declarations between ')' and '{' */
+        while (!tok_equal(tok, ")")) {
+            Type *p;
+            if (cur != &head)
+                tok = tok_skip(tok, ",");
+            if (tok->kind != TK_IDENT) {
+                error_tok(tok, "expected a parameter name");
+                break;
+            }
+            p = copy_type(ty_int);
+            p->name = tok;
+            p->next = NULL;
+            cur = cur->next = p;
+            tok = tok->next;
+        }
+        *rest = tok_skip(tok, ")");
+        fn = func_type(ret);
+        fn->params = head.next;
+        fn->is_knr = 1;
+        fn->is_oldstyle = 1;            /* callers see no prototype: no argument count check */
         return fn;
     }
     while (!tok_equal(tok, ")")) {
@@ -1047,18 +1137,30 @@ static Obj *declare_global(Token *nametok, Type *ty, VarAttr *attr)
     return o;
 }
 
+/* `embedded T name[] = "file";` -- the file as ROM words (lookup rules: cpp_find_data_file; docs/TOOLS.md).
+ * Every failure leaves the variable a usable one-word array, so that nothing after it reports a second, misleading error. */
 static void embedded_data(Token **rest, Token *tok, Obj *var)
 {
     char *fname;
     char *path;
-    char *data;
     Buf nb;
+    Vec searched;
     FILE *fp;
     long sz;
+    int words, given = -1;
     memset(&nb, 0, sizeof nb);
+    memset(&searched, 0, sizeof searched);
+    *rest = tok->next;
+    if (var->ty->kind == TY_ARRAY)
+        given = var->ty->array_len;
+    if (var->ty->kind != TY_ARRAY || !var->ty->base || var->ty->base->size != 1) {
+        error_tok(tok, "an embedded variable must be an array of one-word elements (int, float, ...)");
+        var->ty = array_of(ty_int, 1);
+        return;
+    }
     if (tok->kind != TK_STR) {
         error_tok(tok, "expected a file name string after '=' in an embedded declaration");
-        *rest = tok->next;
+        if (given < 0) var->ty = array_of(var->ty->base, 1);
         return;
     }
     {
@@ -1067,33 +1169,40 @@ static void embedded_data(Token **rest, Token *tok, Obj *var)
             buf_putc(&nb, tok->sdata[i]);
     }
     fname = buf_take(&nb);
-    path = fname;
-    if (fname[0] != '/' && tok->file) {
-        char *dir = path_dir(tok->file->name);
-        path = path_join(dir, fname);
+    path = cpp_find_data_file(fname, 1, tok->file ? tok->file->name : NULL, &searched);
+    if (!path) {
+        error_tok(tok, "cannot open embedded file \"%s\" (searched %s)", fname, cpp_dir_list(&searched));
+        if (given < 0) var->ty = array_of(var->ty->base, 1);
+        return;
     }
     fp = fopen(path, "rb");
     if (!fp) {
-        error_tok(tok, "cannot open embedded file \"%s\"", fname);
-        *rest = tok->next;
+        error_tok(tok, "cannot open embedded file \"%s\"", path);
+        if (given < 0) var->ty = array_of(var->ty->base, 1);
         return;
     }
     fseek(fp, 0, SEEK_END);
     sz = ftell(fp);
     fclose(fp);
-    (void)data;
-    if (var->ty->kind == TY_ARRAY && var->ty->array_len < 0) {
-        int words = (int)((sz + 3) / 4);
-        int inner = var->ty->base->size ? var->ty->base->size : 1;
-        var->ty = array_of(var->ty->base, (words + inner - 1) / inner);
+    dep_add(path);
+    words = (int)((sz + 3) / 4);
+    if (words == 0) {
+        error_tok(tok, "embedded file \"%s\" is empty", fname);
+        if (given < 0) var->ty = array_of(var->ty->base, 1);
+        return;
+    }
+    if (given < 0) {
+        var->ty = array_of(var->ty->base, words);
+    } else if (given < words) {
+        error_tok(tok, "embedded file \"%s\" is %d words, too big for an array of %d (it would be cut off)", fname, words, given);
+        return;
     }
     var->is_embedded = 1;
     var->is_const_data = 1;
     var->is_definition = 1;
     var->embed_path = fname;
     var->embed_resolved = path;
-    var->embed_words = (int)((sz + 3) / 4);
-    *rest = tok->next;
+    var->embed_words = words;
 }
 
 static void global_variable(Token **rest, Token *tok, Type *basety, VarAttr *attr)
@@ -1128,6 +1237,8 @@ static void global_variable(Token **rest, Token *tok, Type *basety, VarAttr *att
                 continue;
             }
         }
+        if (var->has_fixed_addr && tok_equal(tok, "="))
+            error_tok(tok, "'%s' is at a fixed address and cannot have an initializer", var->name);
         if (tok_equal(tok, "=")) {
             if (var->is_definition && !var->is_tentative)
                 error_tok(name, "redefinition of '%s'", var->name);
@@ -1186,6 +1297,54 @@ void register_label(Node *l)
 {
     l->goto_next = pending_labels;
     pending_labels = l;
+}
+
+/* The declarations of a K&R definition:  int a; char *b, c;  up to the '{'.  Parameters that are not declared stay int. */
+static void knr_declarations(Token **rest, Token *tok, Type *fty)
+{
+    while (!tok_equal(tok, "{") && tok->kind != TK_EOF) {
+        VarAttr a;
+        Type *basety;
+        int first = 1;
+        if (!is_typename(tok)) {
+            error_tok(tok, "expected a declaration of a parameter, or the function body");
+            break;
+        }
+        memset(&a, 0, sizeof a);
+        basety = declspec(&tok, tok, &a);
+        while (!tok_equal(tok, ";") && tok->kind != TK_EOF) {
+            Type *t, *p;
+            Token *pname;
+            if (!first)
+                tok = tok_skip(tok, ",");
+            first = 0;
+            t = type_prefix(&tok, tok, basety);
+            t = declarator(&tok, tok, t, &pname);
+            skip_attributes(&tok, tok);
+            if (!pname) {
+                error_tok(tok, "parameter name omitted");
+                break;
+            }
+            if (t->kind == TY_ARRAY)
+                t = pointer_to(t->base);
+            else if (t->kind == TY_FUNC)
+                t = pointer_to(t);
+            for (p = fty->params; p; p = p->next)
+                if (p->name && p->name->len == pname->len && !strncmp(p->name->loc, pname->loc, (size_t)pname->len))
+                    break;
+            if (!p) {
+                error_tok(pname, "'%.*s' is declared as a parameter but is not in the parameter list", pname->len, pname->loc);
+            } else {
+                Type *np = copy_type(t), *nx = p->next;
+                Token *nm = p->name;
+                *p = *np;
+                p->name = nm;
+                p->next = nx;
+            }
+        }
+        tok = tok_skip(tok, ";");
+    }
+    *rest = tok;
 }
 
 static void function_definition(Token **rest, Token *tok, Type *ty, Token *name, VarAttr *attr)
@@ -1291,6 +1450,7 @@ static void function_definition(Token **rest, Token *tok, Type *ty, Token *name,
                 warn_kind(name, "unused-argument", "argument \"%s\" is not used", po->name);
     }
     resolve_gotos();
+    lint_function(fn);
     leave_scope();
     current_fn = NULL;
 }
@@ -1385,6 +1545,7 @@ Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr)
             ty = ty_int;
         }
         var = new_lvar(tok_str(name), ty);
+        var->tok = name;
         if (tok_equal(tok, "=")) {
             Node *init = lvar_initializer(&tok, tok->next, var);
             cur = cur->next = new_unary(ND_EXPR_STMT, init, tok);
@@ -1481,7 +1642,9 @@ Program *parse_program(Token *tok, int file_no)
 
         memset(&attr, 0, sizeof attr);
         memset(&pend_attr, 0, sizeof pend_attr);
+        implicit_int_ok = 1;
         basety = declspec(&tok, tok, &attr);
+        implicit_int_ok = 0;
 
         /* a lone struct / enum declaration */
         if (tok_equal(tok, ";")) {
@@ -1519,6 +1682,13 @@ Program *parse_program(Token *tok, int file_no)
             ty = declarator(&probe, probe, ty, &name);
             skip_attributes(&probe, probe);
             if (ty->kind == TY_FUNC && name) {
+                if (ty->is_knr && !tok_equal(probe, "{") && !tok_equal(probe, ";") && !tok_equal(probe, ",")) {
+                    knr_declarations(&probe, probe, ty);
+                    if (tok_equal(probe, "{")) {
+                        function_definition(&tok, probe, ty, name, &attr);
+                        continue;
+                    }
+                }
                 if (tok_equal(probe, "{")) {
                     function_definition(&tok, probe, ty, name, &attr);
                     continue;
@@ -1567,6 +1737,7 @@ Program *parse_program(Token *tok, int file_no)
 
     prog->globals = tu_head;
     prog->main_file = NULL;
+    lint_unit(tu_head);
     return prog;
 }
 

@@ -21,9 +21,12 @@
 
 int opt_debug_info;
 int opt_yield_points;
+int opt_yield_loops;       /* --yield-points=loops */
 const char *opt_yield_fn = "yield";
 const char *opt_yield_deadline = "v32_yield_deadline";
 Obj *yield_fn_obj, *yield_deadline_obj, *yield_count_obj;
+int opt_embed_paths;       /* 0 auto, 1 absolute, 2 relative, 3 name (as written) */
+static const char *gen_out_path;   /* the -o file: embedded paths are written relative to its directory */
 int opt_asm_standard;      /* --standard: only what the stock `assemble` reads (no .local labels) */
 long opt_data_base;
 int opt_no_crt;
@@ -1537,7 +1540,18 @@ void gen_function_text(Obj *fn)
     reg_base = 0;
     need_udivmod = 0;
     out = &body;
-    if (fn->yield_pts)
+    if (fn->yield_pts && opt_yield_loops && !fn->yield_decided) {
+        /* compiled on its own (-c): the rest of the program is not known, so only a leaf function (it calls nothing,
+         * so no call cycle passes through it) can do without the entry check */
+        int k, leaf = !fn->makes_indirect_call;
+        for (k = 0; leaf && k < fn->refs.len; k++) {
+            Obj *r = fn->refs.data[k];
+            if (r->is_function)
+                leaf = 0;
+        }
+        fn->yield_entry = !leaf;
+    }
+    if (fn->yield_pts && (!opt_yield_loops || fn->yield_entry))
         gen_yield_point();
     gen_stmt(fn->body, 1);
     if (fn->main_args && max_out < 2)
@@ -1604,7 +1618,7 @@ static int ref_with_addend(InitCell *c, char *buf)
     if (!c->addend)
         return 0;
     if (!obj_in_rom(t) && !t->is_function) {
-        sprintf(buf, "%ld", t->addr + c->addend);
+        strcpy(buf, ram_operand(t, c->addend));
         return 0;
     }
     if (!opt_asm_standard) {
@@ -1612,6 +1626,17 @@ static int ref_with_addend(InitCell *c, char *buf)
         return 0;
     }
     return 1;
+}
+
+/* The operand for the RAM word OFF words after variable O.  In the enhanced syntax it stays an expression over the
+ * variable's %define, so that `v32as -D global_NAME=ADDR` moves the whole variable. */
+char *ram_operand(Obj *o, long off)
+{
+    if (opt_asm_standard)
+        return xformat("%ld", o->addr + off);
+    if (!off)
+        return xstrdup(o->label);
+    return xformat("%%eval(%s%+ld)", o->label, off);
 }
 
 static void gen_global_init(Obj *o, Buf *text)
@@ -1653,7 +1678,7 @@ static void gen_global_init(Obj *o, Buf *text)
             }
         }
         emit("mov SR, %s", lbl);
-        emit("mov DR, %ld", o->addr);
+        emit("mov DR, %s", ram_operand(o, 0));
         emit("mov CR, %d", last);
         emit("movs");
         for (c = d->cells; c; c = c->next) {
@@ -1663,7 +1688,7 @@ static void gen_global_init(Obj *o, Buf *text)
                 emit("mov R0, %s", t);
                 if (add)
                     emit("iadd R0, %d", c->addend);
-                emit("mov [%ld], R0", o->addr + c->offset);
+                emit("mov [%s], R0", ram_operand(o, c->offset));
             }
         }
         return;
@@ -1688,7 +1713,7 @@ static void gen_global_init(Obj *o, Buf *text)
         if (c->offset == 0)
             emit("mov [%s], R0", o->label);
         else
-            emit("mov [%ld], R0", o->addr + c->offset);
+            emit("mov [%s], R0", ram_operand(o, c->offset));
     }
 }
 
@@ -1699,6 +1724,23 @@ static int is_plain_ascii(int *d, int n)
         if (d[i] < 32 || d[i] > 126 || d[i] == '"' || d[i] == '\\')
             return 0;
     return 1;
+}
+
+/* The name the assembler is given for an embedded file: it has to work from wherever the .asm ends up, so it is made
+ * relative to the .asm's own directory (or absolute), never to the compiler's current directory. */
+static char *embed_asm_path(Obj *o)
+{
+    char *abs, *odir, *rel;
+    if (opt_embed_paths == 3 || !o->embed_resolved)
+        return o->embed_path;
+    abs = path_absolute(o->embed_resolved);
+    if (opt_embed_paths == 1 || !gen_out_path)
+        return abs;
+    odir = path_absolute(path_dir(gen_out_path));
+    rel = path_relative_to(odir, abs);
+    if (rel)
+        return rel;
+    return abs;
 }
 
 static void gen_rom_object(Obj *o)
@@ -1733,13 +1775,30 @@ static void gen_rom_object(Obj *o)
         buf_puts(&rodata, "  datafile \"");
         {
             const char *p;
-            for (p = o->embed_path; *p; p++) {
+            for (p = embed_asm_path(o); *p; p++) {
                 if (*p == '"' || *p == '\\')
                     buf_putc(&rodata, '\\');
                 buf_putc(&rodata, *p);
             }
         }
         buf_puts(&rodata, "\"\n");
+        {
+            /* `embedded T name[N] = "file"` with N larger than the file: the rest is zero */
+            int pad = o->ty->size - o->embed_words, col = 0;
+            while (pad > 0) {
+                if (col == 0)
+                    buf_puts(&rodata, "  integer ");
+                buf_puts(&rodata, "0");
+                pad--;
+                col++;
+                if (col == 12 || pad == 0) {
+                    buf_putc(&rodata, '\n');
+                    col = 0;
+                } else {
+                    buf_puts(&rodata, ", ");
+                }
+            }
+        }
         return;
     }
     {
@@ -1840,6 +1899,46 @@ static const char *udivmod_routine =
 
 /* -------------------------------------------------------------- the image */
 
+/* -g also writes NAME.asm.sym, one line per function, RAM variable and read-only datum:
+ *     kind,name,address,words,cfile,cline         kind F function, V RAM variable, R ROM data
+ * A RAM variable's address is final (unless the assembler is given -D global_NAME=ADDR); a function's or ROM datum's
+ * address is not known before assembly, so it is the assembly label with a leading '@' and tools/v32sym.py turns it
+ * into a number using v32as's -g output.  A function's size is 0 here for the same reason. */
+static void write_symbols(Image *im, const char *asm_path)
+{
+    char *path = xformat("%s.sym", asm_path);
+    FILE *fp = fopen(path, "w");
+    int i;
+    if (!fp)
+        fatal("cannot open symbol file \"%s\"", path);
+    long rodata_total = 0;
+    fputs("# v32cc symbols v1: kind,name,address,words,cfile,cline\n", fp);
+    for (i = 0; i < im->funcs.len; i++) {
+        Obj *o = im->funcs.data[i];
+        fprintf(fp, "F,%s,@%s,0,%s,%d\n", o->name, o->label, o->src_file ? o->src_file : "", o->line);
+    }
+    for (i = 0; i < im->ram.len; i++) {
+        Obj *o = im->ram.data[i];
+        fprintf(fp, "V,%s,%ld,%d,%s,%d\n", o->name, o->addr, o->ty->size > 0 ? o->ty->size : 1,
+                o->src_file ? o->src_file : "", o->line);
+    }
+    {
+        long off = 0;
+        for (i = 0; i < im->rom.len; i++) {
+            Obj *o = im->rom.data[i];
+            long words = o->is_string ? o->slen + 1
+                       : o->is_embedded ? (o->ty->size > o->embed_words ? o->ty->size : o->embed_words)
+                       : (o->ty->size > 0 ? o->ty->size : 1);
+            if (!o->is_string && o->name[0])
+                fprintf(fp, "R,%s,@rodata+%ld,%ld,%s,%d\n", o->name, off, words, o->src_file ? o->src_file : "", o->line);
+            off += words;
+        }
+        rodata_total = off;
+    }
+    fprintf(fp, "# rodata-words %ld\n", rodata_total);
+    fclose(fp);
+}
+
 /* Strip the @@ markers from the assembly text and write the .debug CSV
  * (stock format: asmfile,asmline,cfile,cline[,function]). */
 static void write_with_debug(char *s, FILE *fp, const char *asm_path)
@@ -1906,6 +2005,7 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
     int i, any_init = 0, stream = !opt_debug_info;
     char *s;
     img = im;
+    gen_out_path = asm_path;
     memset(&init_fn, 0, sizeof init_fn);
     memset(&text, 0, sizeof text);
     memset(&pre, 0, sizeof pre);
@@ -1948,10 +2048,28 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
         buf_printf(&pre, "  call %s\n  push R0\n  call %s\n  hlt\n\n", im->entry->label, img_exit_hook->label);
     else
         buf_printf(&pre, "  call %s\n  hlt\n\n", im->entry->label);
+    if (opt_asm_objects) {
+        /* the labels another module (assembled with v32as -C and linked by v32ld) may use */
+        buf_puts(&pre, "; symbols shared with other modules\n");
+        for (i = 0; i < im->funcs.len; i++) {
+            Obj *o = im->funcs.data[i];
+            if (!o->is_static)
+                buf_printf(&pre, "  global %s\n", o->label);
+        }
+        for (i = 0; i < im->rom.len; i++) {
+            Obj *o = im->rom.data[i];
+            if (!o->is_string && !o->is_static && o->name[0])
+                buf_printf(&pre, "  global %s\n", o->label);
+        }
+        buf_putc(&pre, '\n');
+    }
     buf_puts(&pre, "; location of global variables\n");
     for (i = 0; i < im->ram.len; i++) {
         Obj *o = im->ram.data[i];
-        buf_printf(&pre, "  %%define %s %ld\n", o->label, o->addr);
+        if (opt_asm_standard)
+            buf_printf(&pre, "  %%define %s %ld\n", o->label, o->addr);
+        else            /* v32as -D global_NAME=ADDR places a variable (the first definition wins) */
+            buf_printf(&pre, "  %%ifndef %s\n  %%define %s %ld\n  %%endif\n", o->label, o->label, o->addr);
     }
     buf_putc(&pre, '\n');
 
@@ -1995,6 +2113,12 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
     for (i = 0; i < im->rom.len; i++)
         gen_rom_object(im->rom.data[i]);
 
+    if (opt_asm_objects && asm_externs.len) {
+        buf_puts(&rodata, "; defined by other modules\n");
+        for (i = 0; i < asm_externs.len; i++)
+            buf_printf(&rodata, "  extern %s\n", (char *)asm_externs.data[i]);
+    }
+
     if (rodata.len) {
         if (stream) {
             fputs("; read-only data\n", fp);
@@ -2009,4 +2133,5 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
     buf_puts(&pre, text.data ? text.data : "");
     s = buf_take(&pre);
     write_with_debug(s, fp, asm_path);
+    write_symbols(im, asm_path);
 }

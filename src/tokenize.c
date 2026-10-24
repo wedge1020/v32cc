@@ -354,6 +354,7 @@ Token *tokenize_file(const char *path, File **out)
     File *f;
     if (!contents)
         return NULL;
+    dep_add(path);
     f = new_file(path, contents);
     if (out)
         *out = f;

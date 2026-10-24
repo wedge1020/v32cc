@@ -80,7 +80,7 @@ CS       ?=
 # ---- sources -------------------------------------------------------------------------
 
 SRCS     = util tokenize preprocess type parse_expr parse_grammar parse_decl parse_init \
-           parse_stmt parse_atomic link gen objfile main
+           parse_stmt parse_atomic lint buildscript link gen objfile main
 OBJS     = $(addprefix $(BUILD)/obj/,$(addsuffix .o,$(SRCS)))
 HDRS     = $(SRC)/v32cc.h $(SRC)/parse.h
 DEPS     = $(OBJS:.o=.d)

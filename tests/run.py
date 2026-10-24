@@ -7,6 +7,7 @@ The stock `assemble` gets `--standard` output; with V32_AS set to a v32as binary
 is built again with the default (enhanced) syntax and assembled by v32as ("name.enh",
 "name.sep.enh").
 
+A test whose first lines contain WHOLE-ONLY is not built separately.
 A test whose first lines contain HOSTED is built with --hosted (the ISO C library), one with YIELD with --yield-points.
 
 With V32_SIM, V32_PACKROM and V32_BIOS set in the environment, each test is also
@@ -145,6 +146,8 @@ def main():
             if not libs:
                 asm = os.path.join(work, name + tag + '.asm')
                 check(name + tag, run([v32cc, *syntax, *link, *inc, *srcs, '-o', asm]), asm, assembler)
+            if any('WHOLE-ONLY' in open(x).read(300) for x in srcs):
+                return                          # counts that depend on seeing the whole program
             vname = name + '.sep' + tag
             asm = os.path.join(work, vname + '.asm')
             objs, lobjs, r = [], [], None
@@ -168,7 +171,7 @@ def main():
 
         enhanced_only = any('ENHANCED-ONLY' in open(x).read(300) for x in srcs)
         hosted = ['--hosted'] if any('HOSTED' in open(x).read(200) for x in srcs) else []
-        ym = re.search(r'YIELD(=\d+)?', ''.join(open(x).read(120) for x in srcs))
+        ym = re.search(r'YIELD(=\w+)?', ''.join(open(x).read(120) for x in srcs))
         hosted = hosted + (['--yield-points' + (ym.group(1) or '')] if ym else [])
         if not enhanced_only:
             build('', ['--standard', *hosted], None)

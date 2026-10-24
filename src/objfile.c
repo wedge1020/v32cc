@@ -48,7 +48,7 @@ static void write_ref_lines(FILE *fp, Obj *o)
 
 static void write_func(FILE *fp, Obj *fn)
 {
-    char flags[16];
+    char flags[24];
     char *f = flags;
     size_t n;
     if (!fn->asm_text)
@@ -83,6 +83,7 @@ static void write_var(FILE *fp, Obj *o)
     if (o->is_header) *f++ = 'h';
     if (o->is_embedded) *f++ = 'm';
     if (o->is_used) *f++ = 'k';
+    if (o->has_fixed_addr) *f++ = 'x';
     *f = 0;
     if (o->init)
         for (c = o->init->cells; c; c = c->next)
@@ -109,6 +110,8 @@ static void write_var(FILE *fp, Obj *o)
         fprintf(fp, "path %s\n", o->embed_path);
         fprintf(fp, "resolved %s\n", o->embed_resolved ? o->embed_resolved : o->embed_path);
     }
+    if (o->has_fixed_addr)
+        fprintf(fp, "at %ld\n", o->fixed_addr);
 }
 
 static void write_string(FILE *fp, Obj *o)
@@ -233,6 +236,7 @@ Program *read_object(char *data, const char *name)
             break;
         if (!strcmp(cmd, "texture") || !strcmp(cmd, "sound")) {
             vec_push(cmd[0] == 't' ? &rom_textures : &rom_sounds, xstrdup(line ? line : ""));
+            vec_push(cmd[0] == 't' ? &rom_texture_src : &rom_sound_src, NULL);
             continue;
         }
         pd = xalloc(sizeof(Pending));
@@ -276,6 +280,7 @@ Program *read_object(char *data, const char *name)
                 case 't': o->is_tentative = 1; break;
                 case 'c': o->is_const_data = 1; break;
                 case 'm': o->is_embedded = 1; break;
+                case 'x': o->has_fixed_addr = 1; break;
                 }
             }
             if (!is_func)
@@ -359,6 +364,12 @@ Program *read_object(char *data, const char *name)
                     if (!l1 || strncmp(l1, "resolved ", 9))
                         bad(&rd, "embedded file path");
                     o->embed_resolved = xstrdup(l1 + 9);
+                }
+                if (o->has_fixed_addr) {
+                    char *l2 = rd_line(&rd);
+                    if (!l2 || strncmp(l2, "at ", 3))
+                        bad(&rd, "fixed address");
+                    o->fixed_addr = strtol(l2 + 3, NULL, 10);
                 }
             }
             map_put(&local, key, o);

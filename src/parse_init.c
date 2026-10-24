@@ -126,6 +126,9 @@ static int count_array_init_elements(Token *tok, Type *ty)
             tok = tok_skip(tok, ",");
         if (tok_equal(tok, "[")) {
             i = (int)const_expr(&tok, tok->next);
+            if (tok_equal(tok, "...")) {
+                i = (int)const_expr(&tok, tok->next);       /* the range ends here; the element below is its last */
+            }
             tok = tok_skip(tok, "]");
             if (tok_equal(tok, "="))
                 tok = tok->next;
@@ -140,6 +143,43 @@ static int count_array_init_elements(Token *tok, Type *ty)
 
 static void designation(Token **rest, Token *tok, Initializer *init);
 
+/* GNU `[lo ... hi] = v`: the elements lo+1 .. hi get the same tree as element lo */
+static void copy_initializer(Initializer *dst, Initializer *src)
+{
+    int i, n = 0;
+    dst->expr = src->expr;
+    dst->mem = src->mem;
+    dst->tok = src->tok;
+    if (!src->children || !dst->children)
+        return;
+    if (src->ty->kind == TY_ARRAY)
+        n = src->ty->array_len;
+    else if (is_aggregate(src->ty))
+        n = member_count(src->ty);
+    for (i = 0; i < n; i++)
+        copy_initializer(dst->children[i], src->children[i]);
+}
+
+/* After `[`: reads `lo ]` or `lo ... hi ]`.  Returns 0 and reports when the range is outside the array. */
+static int index_or_range(Token **rest, Token *tok, Initializer *init, long long *lo, long long *hi)
+{
+    *lo = const_expr(&tok, tok);
+    *hi = *lo;
+    if (tok_equal(tok, "...")) {
+        *hi = const_expr(&tok, tok->next);
+        if (*hi < *lo) {
+            error_tok(tok, "empty range specified");
+            *hi = *lo;
+        }
+    }
+    *rest = tok_skip(tok, "]");
+    if (*lo < 0 || *hi >= init->ty->array_len) {
+        error_tok(*rest, "array designator index (%lld) exceeds array bounds", *lo < 0 ? *lo : *hi);
+        return 0;
+    }
+    return 1;
+}
+
 static void array_initializer1(Token **rest, Token *tok, Initializer *init)
 {
     int i = 0;
@@ -153,19 +193,16 @@ static void array_initializer1(Token **rest, Token *tok, Initializer *init)
         if (i > 0)
             tok = tok_skip(tok, ",");
         if (tok_equal(tok, "[")) {
-            long long idx = const_expr(&tok, tok->next);
-            if (tok_equal(tok, "..."))
-                error_tok(tok, "range designators are not supported");
-            tok = tok_skip(tok, "]");
-            if (idx < 0 || idx >= init->ty->array_len) {
-                error_tok(tok, "array designator index (%lld) exceeds array bounds", idx);
+            long long lo, hi, k;
+            if (!index_or_range(&tok, tok->next, init, &lo, &hi)) {
                 skip_excess_element(&tok, tok_equal(tok, "=") ? tok->next : tok);
                 i++;
                 continue;
             }
-            i = (int)idx;
-            designation(&tok, tok, init->children[i]);
-            i++;
+            designation(&tok, tok, init->children[lo]);
+            for (k = lo + 1; k <= hi; k++)
+                copy_initializer(init->children[k], init->children[lo]);
+            i = (int)hi + 1;
             continue;
         }
         if (i < init->ty->array_len) {
@@ -291,14 +328,16 @@ static void designation(Token **rest, Token *tok, Initializer *init)
             skip_excess_element(rest, tok);
             return;
         }
-        idx = const_expr(&tok, tok->next);
-        tok = tok_skip(tok, "]");
-        if (idx < 0 || idx >= init->ty->array_len) {
-            error_tok(tok, "array designator index (%lld) exceeds array bounds", idx);
-            skip_excess_element(rest, tok_equal(tok, "=") ? tok->next : tok);
-            return;
+        {
+            long long hi, k;
+            if (!index_or_range(&tok, tok->next, init, &idx, &hi)) {
+                skip_excess_element(rest, tok_equal(tok, "=") ? tok->next : tok);
+                return;
+            }
+            designation(rest, tok, init->children[idx]);
+            for (k = idx + 1; k <= hi; k++)
+                copy_initializer(init->children[k], init->children[idx]);
         }
-        designation(rest, tok, init->children[idx]);
         return;
     }
     if (tok_equal(tok, ".")) {

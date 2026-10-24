@@ -793,6 +793,69 @@ static char *search_include(const char *name_in, int quoted, File *from, int *fo
     return NULL;
 }
 
+/* Where `embedded` and `#embed` find their file (docs/TOOLS.md): an absolute name as given; the directory of the file holding
+ * the directive; each -I directory; the compiler's current directory last.  `#embed <f>` looks in the -I directories only.
+ * Returns an absolute normalized path, or NULL after listing every directory tried in *searched (a Vec of char *). */
+char *cpp_find_data_file(const char *name_in, int quoted, const char *from, Vec *searched)
+{
+    char *name = fix_slashes(name_in);
+    int i;
+    if (name[0] == '/') {
+        vec_push(searched, xstrdup("/"));
+        return file_exists(name) ? path_normalize(name) : NULL;
+    }
+    if (quoted && from) {
+        char *dir = path_dir(from);
+        char *p = path_join(dir, name);
+        vec_push(searched, dir);
+        if (file_exists(p))
+            return path_absolute(p);
+    }
+    for (i = 0; i < user_paths.len; i++) {
+        char *p = path_join((char *)user_paths.data[i], name);
+        vec_push(searched, user_paths.data[i]);
+        if (file_exists(p))
+            return path_absolute(p);
+    }
+    if (!quoted)
+        return NULL;
+    for (i = 0; i < sys_paths.len; i++) {
+        char *p = path_join((char *)sys_paths.data[i], name);
+        vec_push(searched, sys_paths.data[i]);
+        if (file_exists(p))
+            return path_absolute(p);
+    }
+    vec_push(searched, xstrdup("."));
+    return file_exists(name) ? path_absolute(name) : NULL;
+}
+
+int cpp_in_system_dir(const char *path)
+{
+    char *abs = path_absolute(path);
+    int i;
+    for (i = 0; i < sys_paths.len; i++) {
+        char *d = path_absolute((char *)sys_paths.data[i]);
+        size_t n = strlen(d);
+        if (!strncmp(abs, d, n) && (abs[n] == '/' || !abs[n]))
+            return 1;
+    }
+    return 0;
+}
+
+/* "a, b and c" for the error that names the directories searched */
+char *cpp_dir_list(Vec *dirs)
+{
+    Buf b;
+    int i;
+    memset(&b, 0, sizeof b);
+    for (i = 0; i < dirs->len; i++) {
+        if (i)
+            buf_puts(&b, ", ");
+        buf_printf(&b, "'%s'", (char *)dirs->data[i]);
+    }
+    return buf_take(&b);
+}
+
 static int include_exists(const char *name, int quoted, File *from)
 {
     return search_include(name, quoted, from, NULL) != NULL;
@@ -1093,7 +1156,8 @@ static Token *preprocess2(Token *tok)
             int is_quoted;
             Token *fn = tok->next, *pt = fn;
             char *name = read_include_filename(&tok, fn, &is_quoted);   /* tok: the next line */
-            char *path = search_include(name, is_quoted, start->file, NULL);
+            Vec searched;
+            char *path;
             long limit = -1, n = 0;
             Token head, *cur = &head, *prefix = NULL, *suffix = NULL, *if_empty = NULL;
             Token *pend[3] = {NULL, NULL, NULL};
@@ -1101,6 +1165,8 @@ static Token *preprocess2(Token *tok)
             Buf nb;
             int c;
             memset(&head, 0, sizeof head);
+            memset(&searched, 0, sizeof searched);
+            path = cpp_find_data_file(name, is_quoted, start->file ? start->file->name : NULL, &searched);
             if (fn->kind == TK_STR) {
                 pt = fn->next;
             } else {
@@ -1109,7 +1175,7 @@ static Token *preprocess2(Token *tok)
                 pt = pt->next;
             }
             if (!path)
-                fatal_tok(start->next, "cannot open embed file \"%s\"", name);
+                fatal_tok(start->next, "cannot open embed file \"%s\" (searched %s)", name, cpp_dir_list(&searched));
             while (!pt->at_bol && pt->kind != TK_EOF) {
                 char *param = tok_str(pt);
                 Token *open = pt->next, *first, *last;
@@ -1152,6 +1218,7 @@ static Token *preprocess2(Token *tok)
                 n++;
             }
             fclose(fp);
+            dep_add(path);
             if (n) {
                 Token *num = tokenize(new_file(path, buf_take(&nb))), *t;
                 for (t = prefix; t; t = t->next)
@@ -1185,7 +1252,15 @@ static Token *preprocess2(Token *tok)
                 memset(&pb, 0, sizeof pb);
                 for (i = 0; i < t->slen; i++)
                     buf_putc(&pb, t->sdata[i]);
-                vec_push(list, buf_take(&pb));
+                {
+                    char *hint = buf_take(&pb);
+                    Vec searched;
+                    char *found;
+                    memset(&searched, 0, sizeof searched);
+                    found = cpp_find_data_file(hint, 1, start->file ? start->file->name : NULL, &searched);
+                    vec_push(list, hint);
+                    vec_push(list == &rom_textures ? &rom_texture_src : &rom_sound_src, found);
+                }
                 t = t->next;
             } else {
                 error_tok(tok, "#%s needs a file name string", tok_str(tok));
@@ -1280,6 +1355,18 @@ void cpp_init(void)
     cpp_define("__STDC_VERSION__", "199901L");
     cpp_define("__STDC_HOSTED__", opt_hosted ? "1" : "0");
     cpp_define("__WORD_SIZE__", "1");
+    cpp_define("__ATOMIC_RELAXED", "0");
+    cpp_define("__ATOMIC_CONSUME", "1");
+    cpp_define("__ATOMIC_ACQUIRE", "2");
+    cpp_define("__ATOMIC_RELEASE", "3");
+    cpp_define("__ATOMIC_ACQ_REL", "4");
+    cpp_define("__ATOMIC_SEQ_CST", "5");
+    cpp_define("__GCC_ATOMIC_BOOL_LOCK_FREE", "2");
+    cpp_define("__GCC_ATOMIC_CHAR_LOCK_FREE", "2");
+    cpp_define("__GCC_ATOMIC_SHORT_LOCK_FREE", "2");
+    cpp_define("__GCC_ATOMIC_INT_LOCK_FREE", "2");
+    cpp_define("__GCC_ATOMIC_LONG_LOCK_FREE", "2");
+    cpp_define("__GCC_ATOMIC_POINTER_LOCK_FREE", "2");
     cpp_define("true", "1");
     cpp_define("false", "0");
     snprintf(buf, sizeof buf, "((void *)(%d))", opt_null_value);

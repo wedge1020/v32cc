@@ -607,6 +607,8 @@ static Node *funcall(Token **rest, Token *tok, Node *fn)
         error_tok(start, "too few arguments to function");
     *rest = tok_skip(tok, ")");
 
+    if (current_fn && !(fn->kind == ND_VAR && fn->var && fn->var->is_function))
+        current_fn->makes_indirect_call = 1;
     n = new_node(ND_FUNCALL, start);
     n->lhs = fn;
     n->func_ty = fty;

@@ -1,0 +1,478 @@
+/*
+ * v32cc.h -- shared declarations for the v32cc C compiler for Vircon32.
+ *
+ * v32cc reads C (standard C plus the Vircon32 SDK dialect) and writes
+ * Vircon32 assembly.  It is plain C, with no flex/bison, so that it can
+ * eventually compile itself on v32nix.
+ *
+ * Target facts that shape everything here:
+ *   - memory is word addressed; char, short, int, long, pointers, float and
+ *     bool are all ONE 32-bit word, so every size below is in words;
+ *   - there are no condition flags: comparisons write 0/1 into a register.
+ */
+#ifndef V32CC_H
+#define V32CC_H
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdarg.h>
+
+#define V32CC_VERSION "20261024-dev"
+
+typedef struct Type Type;
+typedef struct Node Node;
+typedef struct Member Member;
+typedef struct Obj Obj;
+typedef struct Token Token;
+typedef struct File File;
+typedef struct Hideset Hideset;
+typedef struct Buf Buf;
+
+/* ------------------------------------------------------------------ util.c */
+
+struct Buf {
+    char *data;
+    int len;
+    int cap;
+};
+
+void *xalloc(size_t n);                 /* zeroed; never fails */
+char *xstrdup(const char *s);
+char *xstrndup(const char *s, int n);
+char *xformat(const char *fmt, ...);
+void buf_putc(Buf *b, int c);
+void buf_puts(Buf *b, const char *s);
+void buf_printf(Buf *b, const char *fmt, ...);
+char *buf_take(Buf *b);                 /* NUL-terminated copy, resets b */
+
+/* growable array of pointers */
+typedef struct {
+    void **data;
+    int len;
+    int cap;
+} Vec;
+void vec_push(Vec *v, void *p);
+
+/* string -> pointer hash map (open addressing, no delete needed beyond tombstone) */
+typedef struct {
+    char **keys;
+    void **vals;
+    int cap;
+    int used;
+} Map;
+void *map_get(Map *m, const char *key);
+void *map_get_n(Map *m, const char *key, int len);
+void map_put(Map *m, const char *key, void *val);
+void map_put_n(Map *m, const char *key, int len, void *val);
+void map_delete(Map *m, const char *key);
+
+extern const char *prog_name;           /* "v32cc" or "compile" */
+extern int opt_warn_disable;
+extern int opt_verbose;
+extern int error_count;
+extern int warning_count;
+
+void error_at(File *f, int line, int col, const char *fmt, ...);
+void error_tok(Token *t, const char *fmt, ...);
+void warn_kind(Token *t, const char *kind, const char *fmt, ...);   /* a warning of a named kind: see util.c */
+int warn_option(const char *what);          /* the part after -W; 0 if not recognised */
+int warn_error_list(const char *list);      /* --warn-error=LIST */
+void list_warnings(void);
+void fatal_tok(Token *t, const char *fmt, ...);   /* does not return */
+void fatal(const char *fmt, ...);                 /* does not return */
+char *read_file(const char *path);                /* NULL if unreadable */
+int file_exists(const char *path);
+char *path_dir(const char *path);                 /* dirname, "." if none */
+char *path_join(const char *dir, const char *name);
+char *path_normalize(const char *path);
+
+/* --------------------------------------------------------------- tokenize.c */
+
+typedef enum {
+    TK_IDENT,       /* identifiers (keywords too until convert_keywords) */
+    TK_PUNCT,
+    TK_KEYWORD,
+    TK_STR,         /* string literal: data in sdata/slen */
+    TK_NUM,
+    TK_PPNUM,       /* number before the parser has looked at it */
+    TK_EOF
+} TokenKind;
+
+struct File {
+    char *name;         /* path as given / found */
+    char *contents;
+    int file_no;
+    int is_header;      /* came from #include */
+    int once;           /* #pragma once seen */
+};
+
+struct Hideset {
+    Hideset *next;
+    char *name;
+};
+
+struct Token {
+    TokenKind kind;
+    Token *next;
+    long long ival;             /* TK_NUM integer value */
+    double fval;                /* TK_NUM float value */
+    Type *ty;                   /* TK_NUM type */
+    char *loc;                  /* start in file contents */
+    int len;
+    File *file;
+    int line;
+    int col;
+    int at_bol;
+    int has_space;
+    Hideset *hideset;
+    Token *origin;              /* for macro-expanded tokens */
+    int *sdata;                 /* TK_STR: decoded characters (one per word) */
+    int slen;                   /* TK_STR: number of words, excluding the final 0 */
+};
+
+Token *tokenize_file(const char *path, File **out);
+Token *tokenize(File *f);
+File *new_file(const char *name, char *contents);
+File **get_files(void);
+int tok_equal(Token *t, const char *op);
+Token *tok_skip(Token *t, const char *op);
+int tok_consume(Token **rest, Token *t, const char *op);
+char *tok_str(Token *t);                /* text of a token, newly allocated */
+Token *new_eof(Token *at);
+Token *copy_token(Token *t);
+
+/* ------------------------------------------------------------- preprocess.c */
+
+void cpp_init(void);
+void cpp_add_include_path(const char *dir, int system);
+void cpp_define(const char *name, const char *value);
+void cpp_undef(const char *name);
+Token *preprocess(Token *tok);
+void cpp_finish(void);
+extern int opt_null_value;      /* NULL expands to this (default -1) */
+extern int opt_freestanding;
+extern int opt_hosted;
+extern int opt_yield_points;       /* --yield-points[=N]: 0 off, 1 at every point, N at every Nth */
+extern const char *opt_yield_fn, *opt_yield_deadline;
+extern Obj *yield_fn_obj, *yield_deadline_obj, *yield_count_obj;             /* --hosted: the ISO C library (include/hosted, libc.v32a) */
+
+/* ------------------------------------------------------------------- type.c */
+
+typedef enum {
+    TY_VOID, TY_BOOL, TY_INT, TY_FLOAT, TY_ENUM,
+    TY_PTR, TY_ARRAY, TY_STRUCT, TY_UNION, TY_FUNC
+} TypeKind;
+
+struct Type {
+    TypeKind kind;
+    int size;           /* in words (arrays: len * base->size) */
+    int is_unsigned;
+    int bits;           /* 8 or 16 for __int8 / __int16 (stdint.h's int8_t .. uint16_t): the value is kept wrapped to that many bits; 0 = a whole word */
+    int is_const;
+    int is_volatile;
+    Type *base;         /* pointer target, array element, function return type */
+    int array_len;      /* arrays; -1 when incomplete */
+    int is_flexible;    /* array with no length at the end of a struct */
+    Token *name;        /* declarator name token (parameters, members) */
+    Token *name_pos;
+    /* struct / union */
+    Member *members;
+    char *tag;
+    int is_incomplete;
+    /* function */
+    Type *return_ty;
+    Type *params;       /* linked through ->next */
+    int is_variadic;
+    int is_oldstyle;    /* f() : unspecified parameters */
+    Type *next;
+    /* the struct/union definition this one is a copy of (qualified copies) */
+    Type *origin;
+};
+
+struct Member {
+    Member *next;
+    Type *ty;
+    Token *tok;
+    char *name;
+    int offset;         /* words from the start of the struct */
+};
+
+extern Type *ty_void, *ty_bool, *ty_int, *ty_uint, *ty_float;
+extern Type *ty_int8, *ty_uint8, *ty_int16, *ty_uint16;
+int int_type_fits(Type *from, Type *to);      /* every value of `from` is a value of `to` (integers) */
+
+int is_integer(Type *t);                /* bool, int, enum */
+int is_float(Type *t);
+int is_numeric(Type *t);
+int is_pointer(Type *t);                /* pointer or array */
+int is_scalar(Type *t);
+int is_aggregate(Type *t);              /* struct/union */
+int is_compatible(Type *a, Type *b);
+Type *copy_type(Type *t);
+Type *pointer_to(Type *base);
+Type *func_type(Type *ret);
+Type *array_of(Type *base, int len);
+Type *enum_type(void);
+Type *struct_type(void);
+Type *qualify(Type *t, int is_const, int is_volatile);
+int is_const_object(Type *ty);          /* const-qualified (or array of const) */
+Type *get_common_type(Type *a, Type *b);
+char *type_name(Type *t);               /* for diagnostics */
+int type_words(Type *t);                /* size, 1 for void */
+
+/* -------------------------------------------------------------------- AST */
+
+typedef enum {
+    ND_NULL_EXPR,
+    ND_ADD, ND_SUB, ND_MUL, ND_DIV, ND_MOD,
+    ND_BITAND, ND_BITOR, ND_BITXOR, ND_SHL, ND_SHR,
+    ND_EQ, ND_NE, ND_LT, ND_LE, ND_GT, ND_GE,
+    ND_ASSIGN,
+    ND_OPASSIGN,    /* lhs op= rhs ; val = ND_ADD..ND_SHR ; cty = type the op is done in */
+    ND_INCDEC,      /* lhs++ etc ; val = signed step (words for pointers) ; is_post */
+    ND_COND,
+    ND_COMMA,
+    ND_MEMBER,
+    ND_ADDR,
+    ND_DEREF,
+    ND_NOT,
+    ND_BITNOT,
+    ND_NEG,
+    ND_LOGAND, ND_LOGOR,
+    ND_RETURN,
+    ND_IF,
+    ND_FOR,         /* also while */
+    ND_DO,
+    ND_SWITCH,
+    ND_CASE,
+    ND_BLOCK,
+    ND_GOTO,
+    ND_LABEL,
+    ND_BREAK,
+    ND_CONTINUE,
+    ND_FUNCALL,
+    ND_EXPR_STMT,
+    ND_STMT_EXPR,
+    ND_VAR,
+    ND_NUM,
+    ND_FNUM,
+    ND_CAST,
+    ND_MEMZERO,     /* zero a local object: var */
+    ND_ASM,
+    ND_PREG,        /* value already in register val (used when a binary operation spills) */
+    ND_FRAME,       /* __builtin_frame_address (val 0) / __builtin_return_address (val 1) */
+    ND_VA_START_PLACEHOLDER
+} NodeKind;
+
+typedef struct AsmLine AsmLine;
+struct AsmLine {
+    Vec segs;                   /* AsmSeg* in order: literal text or a {var} / {&sym} reference */
+};
+typedef struct AsmSeg AsmSeg;
+struct AsmSeg {
+    char *text;                 /* literal text (when var is NULL) */
+    Obj *var;                   /* referenced object */
+    int want_addr;              /* {&sym}: the address (label) instead of the contents [..] */
+};
+
+struct Node {
+    NodeKind kind;
+    Node *next;
+    Type *ty;
+    Token *tok;
+
+    Node *lhs, *rhs;
+
+    /* if / for / do / switch / ternary */
+    Node *cond, *then, *els;
+    Node *init, *inc;
+    int id;                     /* unique id for labels */
+
+    /* block / statement expression */
+    Node *body;
+
+    /* break/continue/goto/case/label */
+    Node *target;               /* loop or switch node for break/continue */
+    char *label;                /* goto / label name */
+    Node *goto_next;
+    char *unique_label;
+    Node *case_next;            /* switch: chain of cases */
+    Node *default_case;
+    long long begin, end_;      /* case range */
+    long long case_val;
+
+    /* member */
+    Member *member;
+
+    /* function call */
+    Type *func_ty;
+    Node *args;
+    int ret_buf_off;            /* temp area offset for struct returns, 0 if none */
+
+    /* variables */
+    Obj *var;
+
+    /* constants */
+    long long val;
+    double fval;
+
+    int is_post;
+    Type *cty;                  /* computation type for OPASSIGN */
+
+    Vec asm_parts;              /* ND_ASM: AsmLine* entries */
+    int line;                   /* source line, for debug info */
+    int regs;                   /* registers an expression needs (gen.c's estimate, cached; 0 = not computed) */
+    int backward_target;        /* ND_LABEL: a goto after it jumps back here (a --yield-points site) */
+};
+
+struct Obj {
+    Obj *next;
+    char *name;
+    Type *ty;
+    Token *tok;
+    int is_local;
+    int is_function;
+    int is_definition;
+    int is_static;
+    int is_extern;              /* declared extern / prototype only */
+    int is_inline;
+    int is_naked;               /* no prologue/epilogue: body is hand-written asm */
+    int is_noinline, is_no_yield, is_used, is_noreturn;
+    int is_embedded;            /* `embedded` : data comes from a file */
+    int is_const_data;          /* lives in ROM */
+    int is_string;              /* string literal object */
+    int is_header;              /* defined in a header (linked once) */
+    int is_tentative;
+
+    /* locals / params */
+    int offset;                 /* words relative to BP (locals negative, params positive) */
+    int is_param;
+    int used;                   /* referenced somewhere (parameters: for -Wunused-argument) */
+
+    /* globals */
+    long addr;                  /* RAM address once laid out */
+    int placed;
+    char *label;                /* assembler label for functions and ROM data */
+    struct InitData *init;      /* constant initializer image */
+    int init_size;
+
+    /* functions */
+    Obj *params;
+    Node *body;
+    Obj *locals;                /* all locals (for layout) */
+    int stack_size;
+    int max_args;               /* words of outgoing argument area */
+    int has_asm;
+    int yield_pts;              /* --yield-points: this function gets scheduler checks */
+    int is_variadic;
+    int ret_in_mem;             /* struct return through hidden pointer */
+    int line;
+
+    /* reachability / linking */
+    Vec refs;                   /* Objs this one refers to */
+    int live;
+    Obj *def;                   /* canonical definition after linking */
+    int file_no;
+    char *src_file;
+    Obj *static_locals;         /* unused */
+    Obj *retbuf;                /* hidden struct-return pointer parameter */
+    int param_words;
+    int *sdata;                 /* string literal contents */
+    int slen;
+    char *embed_path;
+    char *embed_resolved;
+    int embed_words;
+
+    /* separate compilation */
+    char *skey;                 /* unit-local key of a string literal (its label as first assigned) */
+    char *asm_text;             /* generated code of a function, with relocation markers (see gen.c) */
+    int uses_udivmod;           /* the code calls the __v32cc_udivmod helper */
+    int main_args;              /* entry function with parameters: they are locals, filled in by v32_main_args */
+    int main_argc_off, main_argv_off;
+    int enhanced_asm;           /* the code uses v32as .local labels (not for the stock assembler) */
+};
+
+void error_obj(Obj *o, const char *fmt, ...);   /* error located at a definition, also for linked objects */
+
+/* An initializer image for a global: flat list of cells covering [0,size).
+ * Cells not listed are zero. */
+typedef struct InitCell InitCell;
+struct InitCell {
+    InitCell *next;
+    int offset;
+    enum { IC_INT, IC_FLOAT, IC_REF } kind;
+    long long ival;
+    double fval;
+    Obj *ref;                   /* IC_REF: address of this object */
+    int addend;                 /* IC_REF: plus this many words (needs a runtime add) */
+};
+struct InitData {
+    InitCell *cells;
+    int size;
+};
+
+/* ---------------------------------------------------------------- parse.c */
+
+typedef struct Program {
+    Obj *globals;               /* functions and variables in declaration order */
+    char *main_file;
+} Program;
+
+Program *parse_program(Token *tok, int file_no);
+long long const_expr_value(Node *n);       /* for diagnostics/inits */
+void parse_init(void);
+
+/* ---------------------------------------------------------------- link.c */
+
+typedef struct Image Image;
+struct Image {
+    Vec funcs;                  /* live functions (Obj*) in output order */
+    Vec ram;                    /* live RAM variables, laid out in order */
+    Vec rom;                    /* live ROM objects: const data, strings, embedded files */
+    Obj *entry;
+    Obj *error_handler;
+    Obj *exit_hook;             /* v32_main_exit(status), called with main's value instead of halting */
+    long ram_end;               /* first free RAM address after the globals */
+};
+
+Obj *obj_canon(Obj *o);         /* the linked definition of an object */
+int obj_in_rom(Obj *o);         /* const data, strings and embedded files live in ROM */
+extern const char *opt_entry;
+extern char *rom_title, *rom_version;   /* #title "text" / #version 1.2: for the ROM definition (NULL: not given) */
+extern Vec rom_textures, rom_sounds;   /* #texture / #sound: files for the ROM definition (packrom) */
+extern int opt_allow_undefined;
+extern int opt_bios;
+extern Vec opt_keep;
+extern int opt_keep_data;      /* keep all global variables even if unreferenced */
+
+Image *link_programs(Vec *programs);
+
+/* ----------------------------------------------------------------- gen.c */
+
+extern int opt_debug_info;
+extern int opt_asm_standard;
+extern long opt_data_base;
+extern int opt_no_crt;
+typedef struct { int asm_line; File *file; int src_line; char *func; } LineMapEntry;
+extern Vec line_map;
+void gen_image(Image *img, FILE *out, const char *asm_path);
+void gen_function_text(Obj *fn);        /* generate fn->asm_text (markers unresolved) */
+char *sym_key(Obj *o);                  /* key naming o inside its unit; "~..." when unit-local */
+
+/* --------------------------------------------------------------- objfile.c */
+
+#define V32O_MAGIC "V32O 1"
+#define V32A_MAGIC "V32A 1"
+int objfile_is_object(const char *data);
+int objfile_is_archive(const char *data);
+void write_object(Program *prog, FILE *fp);
+Program *read_object(char *data, const char *name);   /* takes the buffer: parses it in place and frees it */
+void write_archive(Vec *names, Vec *datas, FILE *fp);
+void read_archive(const char *data, Vec *names, Vec *datas);
+
+/* link.c: resolve a marker key as seen from unit `unit` (NULL when undefined) */
+Obj *link_lookup(int unit, const char *key);
+char *relocate_text(Obj *fn, const char *text);   /* resolve the markers of fn's code */
+
+#endif

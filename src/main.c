@@ -36,6 +36,24 @@ static void usage(void)
     puts("  --yield-points[=N]  Scheduler checks (if the cycle counter passed the deadline, call yield) at function entry, loop");
     puts("                  iterations and backward-goto targets, every Nth time with =N; skipped in no_yield functions and asm;");
     puts("                  --yield-fn=NAME (default yield) and --yield-deadline=NAME (default v32_yield_deadline) name the symbols");
+    puts("                  =loops: only functions on a call cycle or making indirect calls, and loop back-edges (--yield-points=all is the default)");
+    puts("  -MD -MMD -MF <file> -MT <target>  Write a Make dependency file (includes and #embed files)");
+    puts("  --asm-objects   Keep every non-static function so the output can be linked with hand-written v32as modules (not --standard)");
+    puts("  --build-scripts[=sh,bat,make]  Write Make.sh / Make.bat / Makefile next to the sources (never over foreign files); --no-build-scripts,");
+    puts("                  --build-script-dir=DIR, --assembler=PATH");
+    puts("  -Wall / -Wextra  Also enable unused-variable, unused-function, uninitialized, missing-return");
+    puts("  --embed-paths=<auto|absolute|relative|name>  How `embedded` files are named in the assembly: relative to the");
+    puts("                  output file's directory when possible, else absolute (auto); name = as written in the source");
+    puts("  -MD, -MMD       Also write a Makefile dependency file (the output name with .d): every file read (sources, headers,");
+    puts("                  `embedded` and #embed files); -MMD leaves out the compiler's own include directories");
+    puts("  -MF <file>, -MT <target>  Name of the dependency file, and of the target in it");
+    puts("  --asm-objects   Write `global`/`extern` lines so the output can be assembled with `v32as -C` and linked by `v32ld` with");
+    puts("                  hand-written assembly modules: every C function and constant table is global and kept; a function");
+    puts("                  declared but not defined is `extern` (its label is __function_NAME); implies --allow-undefined");
+    puts("  --build-scripts[=sh,bat,make]  Write Make.sh, Make.bat (and a Makefile with `make`) that rebuild the program: compile,");
+    puts("                  assemble, png2vircon / wav2vircon for each #texture / #sound .png / .wav, packrom. Written whenever");
+    puts("                  --rom-xml is, next to the first source (or in its parent for a src/ + obj/ layout); run them from there.");
+    puts("                  --no-build-scripts turns it off, --build-script-dir=DIR chooses the directory, --assembler=CMD the assembler");
     puts("  --hosted        ISO C library: its headers come before the stock Vircon32 ones, libc.v32a is linked");
     puts("  --freestanding  Neither the stock Vircon32 headers nor the ISO C library");
     puts("  --nostdinc      Do not search the compiler's include directory");
@@ -178,11 +196,47 @@ static void write_rom_xml(const char *xml_path, const char *output)
     fprintf(fp, "    <rom type=\"%s\" title=\"%s\" version=\"%s\" />\n", opt_bios ? "bios" : "cartridge", title, rom_version ? rom_version : "1.0");
     fprintf(fp, "    <binary path=\"%s\" />\n    <textures>\n", vbin);
     for (i = 0; i < rom_textures.len; i++)
-        fprintf(fp, "        <texture path=\"%s\" />\n", (char *)rom_textures.data[i]);
+        fprintf(fp, "        <texture path=\"%s\" />\n", resource_xml_name(1, i));
     fprintf(fp, "    </textures>\n    <sounds>\n");
     for (i = 0; i < rom_sounds.len; i++)
-        fprintf(fp, "        <sound path=\"%s\" />\n", (char *)rom_sounds.data[i]);
+        fprintf(fp, "        <sound path=\"%s\" />\n", resource_xml_name(0, i));
     fprintf(fp, "    </sounds>\n</rom-definition>\n");
+    fclose(fp);
+}
+
+/* -MD / -MF: a Makefile rule `target: every file that was read` (like gcc -MD; paths as the compiler opened them). */
+static void write_deps(const char *dep_path, const char *target, int skip_system, Vec *extra)
+{
+    FILE *fp = fopen(dep_path, "w");
+    char *cwd = path_cwd();
+    int i, col;
+    if (!fp) {
+        fatal("cannot open dependency file \"%s\"", dep_path);
+        return;
+    }
+    col = fprintf(fp, "%s:", target);
+    for (i = 0; i < dep_count() + (extra ? extra->len : 0); i++) {
+        const char *d = i < dep_count() ? dep_get(i) : extra->data[i - dep_count()];
+        const char *c;
+        if (skip_system && cpp_in_system_dir(d))
+            continue;
+        if (cwd && d[0] == '/' && !strncmp(d, cwd, strlen(cwd)) && d[strlen(cwd)] == '/')
+            d += strlen(cwd) + 1;               /* under the current directory: as the Makefile writes it */
+        if (col > 70) {
+            fputs(" \\\n ", fp);
+            col = 1;
+        }
+        fputc(' ', fp);
+        col++;
+        for (c = d; *c; c++, col++) {
+            if (*c == ' ' || *c == '#')
+                fputc('\\', fp);
+            else if (*c == '$')
+                fputc('$', fp);
+            fputc(*c, fp);
+        }
+    }
+    fputc('\n', fp);
     fclose(fp);
 }
 
@@ -194,6 +248,10 @@ int main(int argc, char **argv)
     int compile_only = 0, make_archive = 0;
     const char *rom_xml = NULL;
     int null_given = 0;
+    int build_scripts = 0;              /* 1: write them (also without --rom-xml); -1: never */
+    const char *script_formats = "sh,bat", *script_dir_opt = NULL;
+    int dep_mode = 0;                   /* -MD: every file read; -MMD: not the system headers */
+    const char *dep_file = NULL, *dep_target = NULL;
     Vec archives;                       /* Program* members not yet pulled in */
     Vec progs;
     Image *img;
@@ -230,6 +288,8 @@ int main(int argc, char **argv)
         if (!strcmp(a, "--freestanding")) { opt_freestanding = 1; continue; }
         if (!strcmp(a, "--hosted")) { opt_hosted = 1; continue; }
         if (!strcmp(a, "--yield-points")) { opt_yield_points = 1; continue; }
+        if (!strcmp(a, "--yield-points=all")) { opt_yield_points = 1; opt_yield_loops = 0; continue; }
+        if (!strcmp(a, "--yield-points=loops")) { opt_yield_points = 1; opt_yield_loops = 1; continue; }
         if (!strncmp(a, "--yield-points=", 15)) {
             opt_yield_points = atoi(a + 15);
             if (opt_yield_points < 1)
@@ -238,6 +298,28 @@ int main(int argc, char **argv)
         }
         if (!strncmp(a, "--yield-fn=", 11)) { opt_yield_fn = a + 11; continue; }
         if (!strncmp(a, "--yield-deadline=", 17)) { opt_yield_deadline = a + 17; continue; }
+        if (!strncmp(a, "--embed-paths=", 14)) {
+            const char *v = a + 14;
+            if (!strcmp(v, "auto")) opt_embed_paths = 0;
+            else if (!strcmp(v, "absolute")) opt_embed_paths = 1;
+            else if (!strcmp(v, "relative")) opt_embed_paths = 2;
+            else if (!strcmp(v, "name")) opt_embed_paths = 3;
+            else fatal("--embed-paths takes absolute, relative, name or auto");
+            continue;
+        }
+        if (!strcmp(a, "-MD") || !strcmp(a, "-MMD")) { dep_mode = a[2] == 'M' ? 2 : 1; continue; }
+        if (!strcmp(a, "-MF") || !strcmp(a, "-MT")) {
+            if (i + 1 >= argc)
+                fatal("missing argument after '%s'", a);
+            if (a[2] == 'F') dep_file = argv[++i]; else dep_target = argv[++i];
+            continue;
+        }
+        if (!strcmp(a, "--asm-objects")) { opt_asm_objects = 1; opt_allow_undefined = 1; continue; }
+        if (!strcmp(a, "--build-scripts")) { build_scripts = 1; continue; }
+        if (!strncmp(a, "--build-scripts=", 16)) { build_scripts = 1; script_formats = a + 16; continue; }
+        if (!strcmp(a, "--no-build-scripts")) { build_scripts = -1; continue; }
+        if (!strncmp(a, "--build-script-dir=", 19)) { script_dir_opt = a + 19; continue; }
+        if (!strncmp(a, "--assembler=", 12)) { opt_assembler = a + 12; continue; }
         if (!strcmp(a, "--nostdinc")) { nostdinc = 1; continue; }
         if (!strcmp(a, "--rom-xml") && i + 1 < argc) { rom_xml = argv[++i]; continue; }
         if (!strcmp(a, "--keep-data")) { opt_keep_data = 1; continue; }
@@ -245,7 +327,7 @@ int main(int argc, char **argv)
         if (!strcmp(a, "-c")) { compile_only = 1; continue; }
         if (!strcmp(a, "--archive")) { make_archive = 1; continue; }
         if (!strcmp(a, "-s") || !strcmp(a, "-S") || !strcmp(a, "-O0") || !strcmp(a, "-O1") ||
-            !strcmp(a, "-O2") || !strcmp(a, "-O3") || !strcmp(a, "-Wall") || !strcmp(a, "--debugmode"))
+            !strcmp(a, "-O2") || !strcmp(a, "-O3") || !strcmp(a, "--debugmode"))
             continue;
         if (!strcmp(a, "-o") || !strcmp(a, "-e") || !strcmp(a, "-k") || !strcmp(a, "-I") || !strcmp(a, "-D") ||
             !strcmp(a, "-U") || !strcmp(a, "--null") || !strcmp(a, "--data-base")) {
@@ -296,6 +378,8 @@ int main(int argc, char **argv)
         fclose(fp);
         return 0;
     }
+    if (opt_asm_objects && opt_asm_standard)
+        fatal("--asm-objects needs the enhanced assembly syntax (global/extern are v32as extensions)");
     if (compile_only && inputs.len > 1 && output)
         fatal("-o cannot be used with -c and several input files");
     if (!output && !compile_only)
@@ -425,6 +509,10 @@ int main(int argc, char **argv)
                     remove(oname);
                     fatal("code generation finished with errors");
                 }
+                if (dep_mode) {
+                    write_deps(dep_file ? dep_file : replace_ext(oname, "d"), dep_target ? dep_target : oname, dep_mode == 2, NULL);
+                    dep_reset();
+                }
             } else {
                 vec_push(&progs, prog);
             }
@@ -444,8 +532,58 @@ int main(int argc, char **argv)
     gen_image(img, fp, output);
     if (ferror(fp) || fclose(fp))
         fatal("error writing \"%s\"", output);
+    if (build_scripts > 0 && !rom_xml)
+        rom_xml = replace_ext(output, "xml");
     if (rom_xml)
         write_rom_xml(rom_xml, output);
+    if (rom_xml && build_scripts >= 0) {
+        Vec sargs, spath;
+        const char *tool = strrchr(argv[0], '/') ? strrchr(argv[0], '/') + 1 : argv[0];
+        char *tname = xstrdup(tool);
+        int k;
+        memset(&sargs, 0, sizeof sargs);
+        memset(&spath, 0, sizeof spath);
+        if (strlen(tname) > 4 && !strcmp(tname + strlen(tname) - 4, ".exe"))
+            tname[strlen(tname) - 4] = 0;
+        for (k = 1; k < argc; k++) {
+            const char *a = argv[k];
+            if (!strcmp(a, "-o") || !strcmp(a, "--rom-xml") || !strcmp(a, "-MF") || !strcmp(a, "-MT")) { k++; continue; }
+            if (!strcmp(a, "-MD") || !strcmp(a, "-MMD") || !strncmp(a, "--build-scripts", 15) ||
+                !strcmp(a, "--no-build-scripts") || !strncmp(a, "--build-script-dir=", 19) || !strncmp(a, "--assembler=", 12))
+                continue;
+            if (!strcmp(a, "-I") && k + 1 < argc) {
+                vec_push(&sargs, (void *)a); vec_push(&spath, (void *)0);
+                vec_push(&sargs, (void *)argv[++k]); vec_push(&spath, (void *)1);
+                continue;
+            }
+            if (!strncmp(a, "-I", 2) && a[2]) {
+                vec_push(&sargs, "-I"); vec_push(&spath, (void *)0);
+                vec_push(&sargs, (void *)(a + 2)); vec_push(&spath, (void *)1);
+                continue;
+            }
+            if ((!strcmp(a, "-D") || !strcmp(a, "-U") || !strcmp(a, "-e") || !strcmp(a, "-k") || !strcmp(a, "--null") ||
+                 !strcmp(a, "--data-base")) && k + 1 < argc) {
+                vec_push(&sargs, (void *)a); vec_push(&spath, (void *)0);
+                vec_push(&sargs, (void *)argv[++k]); vec_push(&spath, (void *)0);
+                continue;
+            }
+            vec_push(&sargs, (void *)a);
+            vec_push(&spath, (a[0] == '-' && a[1]) ? (void *)0 : (void *)1);
+        }
+        emit_build_scripts(tname, output, rom_xml, inputs.data[0], opt_bios, opt_asm_standard, opt_debug_info,
+                           &sargs, &spath, script_dir_opt, script_formats);
+    }
+    if (dep_mode) {
+        Vec objs;
+        memset(&objs, 0, sizeof objs);
+        for (i = 0; i < inputs.len; i++) {
+            const char *in = inputs.data[i];
+            size_t n = strlen(in);
+            if ((n > 4 && !strcmp(in + n - 4, ".v32o")) || (n > 4 && !strcmp(in + n - 4, ".v32a")))
+                vec_push(&objs, (void *)in);
+        }
+        write_deps(dep_file ? dep_file : replace_ext(output, "d"), dep_target ? dep_target : output, dep_mode == 2, &objs);
+    }
     if (error_count) {
         remove(output);
         fatal("code generation finished with errors");

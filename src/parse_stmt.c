@@ -46,10 +46,14 @@ static int blank(const char *t)
     return *t == 0;
 }
 
+static int asm_tmp_counter;
+
 static Node *asm_block(Token **rest, Token *tok)
 {
     Node *n = new_node(ND_ASM, tok);
+    Node pre_head, *pre = &pre_head;    /* statements that run before the block: the hidden copies for {*p} */
     int paren = 0;
+    memset(&pre_head, 0, sizeof pre_head);
     tok = tok->next;                   /* consume asm */
     if (tok_equal(tok, "volatile") || tok_equal(tok, "__volatile__"))
         tok = tok->next;
@@ -118,6 +122,29 @@ static Node *asm_block(Token **rest, Token *tok)
                         while (*name == ' ')
                             name++;
                     }
+                    if (*name == '*') {
+                        /* {*p}: the word p points to, copied into a hidden local before the block */
+                        VarScope *pv;
+                        name++;
+                        while (*name == ' ')
+                            name++;
+                        pv = find_var_name(name);
+                        if (!pv || !pv->var) {
+                            error_tok(tok, "unknown symbol '%s' in assembly braces", name);
+                        } else if (!pv->var->ty->base || pv->var->ty->kind == TY_ARRAY || type_words(pv->var->ty->base) != 1) {
+                            error_tok(tok, "'%s' in {*%s} must be a pointer to a one-word type", name, name);
+                        } else {
+                            Obj *tmp = new_lvar(xformat("__asm_d%d", asm_tmp_counter++), pv->var->ty->base);
+                            Node *d = new_unary(ND_DEREF, new_var_node(pv->var, tok), tok);
+                            d->ty = pv->var->ty->base;
+                            pre = pre->next = new_unary(ND_EXPR_STMT, new_assign(new_var_node(tmp, tok), d, tok), tok);
+                            pv->var->used = 1;
+                            rs->var = tmp;
+                        }
+                        vec_push(&ln->segs, rs);
+                        p = close + 1;
+                        continue;
+                    }
                     vs = find_var_name(name);
                     if (vs && vs->var)
                         vs->var->used = 1;
@@ -159,6 +186,12 @@ static Node *asm_block(Token **rest, Token *tok)
         tok = tok->next;
     }
     *rest = tok;
+    if (pre_head.next) {
+        Node *blk = new_node(ND_BLOCK, n->tok);
+        pre->next = n;
+        blk->body = pre_head.next;
+        return blk;
+    }
     return n;
 }
 
