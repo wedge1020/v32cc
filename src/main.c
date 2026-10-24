@@ -400,7 +400,8 @@ int main(int argc, char **argv)
                 if (!fp)
                     fatal("cannot open output file \"%s\"", oname);
                 write_object(prog, fp);
-                fclose(fp);
+                if (ferror(fp) || fclose(fp))
+                    fatal("error writing \"%s\"", oname);
                 if (error_count) {
                     remove(oname);
                     fatal("code generation finished with errors");
@@ -422,7 +423,8 @@ int main(int argc, char **argv)
     if (!fp)
         fatal("cannot open output file \"%s\"", output);
     gen_image(img, fp, output);
-    fclose(fp);
+    if (ferror(fp) || fclose(fp))
+        fatal("error writing \"%s\"", output);
     if (rom_xml)
         write_rom_xml(rom_xml, output);
     if (error_count) {
