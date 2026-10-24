@@ -101,7 +101,7 @@ static void string_initializer(Token **rest, Token *tok, Initializer *init)
     }
     len = init->ty->array_len;
     if (len < tok->slen + 1 && len != tok->slen)
-        warn_tok(tok, "initializer-string for array of %d is too long", len);
+        warn_kind(tok, "excess-initializer", "initializer-string for array of %d is too long", len);
     for (i = 0; i < len && i <= tok->slen; i++)
         init->children[i]->expr = new_num(i < tok->slen ? tok->sdata[i] : 0, tok);
     *rest = tok->next;
@@ -161,7 +161,7 @@ static void array_initializer1(Token **rest, Token *tok, Initializer *init)
         if (i < init->ty->array_len) {
             initializer2(&tok, tok, init->children[i]);
         } else {
-            warn_tok(tok, "excess elements in array initializer");
+            warn_kind(tok, "excess-initializer", "excess elements in array initializer");
             skip_excess_element(&tok, tok);
         }
         i++;
@@ -215,7 +215,7 @@ static void struct_initializer1(Token **rest, Token *tok, Initializer *init)
             initializer2(&tok, tok, init->children[member_index(init->ty, mem)]);
             mem = mem->next;
         } else {
-            warn_tok(tok, "excess elements in struct initializer");
+            warn_kind(tok, "excess-initializer", "excess elements in struct initializer");
             skip_excess_element(&tok, tok);
         }
     }

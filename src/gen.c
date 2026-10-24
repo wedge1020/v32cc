@@ -20,6 +20,10 @@
 #include "v32cc.h"
 
 int opt_debug_info;
+int opt_yield_points;
+const char *opt_yield_fn = "yield";
+const char *opt_yield_deadline = "v32_yield_deadline";
+Obj *yield_fn_obj, *yield_deadline_obj, *yield_count_obj;
 int opt_asm_standard;      /* --standard: only what the stock `assemble` reads (no .local labels) */
 long opt_data_base;
 int opt_no_crt;
@@ -161,6 +165,7 @@ static int is_agg_like(Type *t)
 static int need_udivmod;
 static void gen_expr(Node *n, int r);
 static void gen_stmt(Node *n, int is_tail);
+static void gen_yield_point(void);
 static void gen_branch(Node *n, int r, const char *label, int jump_if);
 
 static void check_reg(int r, Node *n)
@@ -1217,6 +1222,46 @@ static int gen_switch_table(Node *n, int b, const char *end_label)
     return 1;
 }
 
+/* --yield-points: if the cycle counter has passed the deadline the scheduler left in memory, call the yield function.
+ *     in Rs, TIM_CycleCounter / mov Rt, [deadline] / igt Rs, Rt / jf Rs, skip / call yield / skip:
+ * With =N the whole check is only done every Nth time, counted in a variable of the compiler's.  The registers of an
+ * enclosing statement expression are saved around the call, as for any call. */
+static void gen_yield_point(void)
+{
+    int s = reg_base, t0 = temp_cur, i;
+    int saved[LAST_REG + 2];
+    char *skip = new_label("yield_skip"), *skip_n = NULL;
+    check_reg(s + 1, NULL);
+    if (opt_yield_points > 1) {
+        skip_n = new_label("yield_count");
+    }
+    if (skip_n) {
+        char *var = mark('M', yield_count_obj, 0);
+        emit("mov R%d, [%s]", s, var);
+        emit("iadd R%d, 1", s);
+        emit("mov [%s], R%d", var, s);
+        emit("ilt R%d, %d", s, opt_yield_points);
+        emit("jt R%d, %s", s, skip_n);
+        emit("mov R%d, 0", s);
+        emit("mov [%s], R%d", var, s);
+    }
+    emit("in R%d, TIM_CycleCounter", s);
+    emit("mov R%d, [%s]", s + 1, mark('M', yield_deadline_obj, 0));
+    emit("igt R%d, R%d", s, s + 1);
+    emit("jf R%d, %s", s, skip);
+    for (i = 0; i < s; i++) {
+        saved[i] = alloc_temp(1);
+        emit("mov [BP%+d], R%d", saved[i], i);
+    }
+    emit("call %s", mark('F', yield_fn_obj, 0));
+    for (i = 0; i < s; i++)
+        emit("mov R%d, [BP%+d]", i, saved[i]);
+    temp_cur = t0;
+    emit_label(skip);
+    if (skip_n)
+        emit_label(skip_n);
+}
+
 static void gen_stmt(Node *n, int is_tail)
 {
     char l1[96], l2[96], l3[96];
@@ -1267,6 +1312,8 @@ static void gen_stmt(Node *n, int is_tail)
         emit_label(l2);
         if (n->inc)
             gen_expr(n->inc, reg_base);
+        if (cur_fn->yield_pts)              /* the back-edge: once per completed iteration */
+            gen_yield_point();
         emit("jmp %s", l1);
         emit_label(l3);
         return;
@@ -1278,6 +1325,8 @@ static void gen_stmt(Node *n, int is_tail)
         emit_label(l1);
         gen_stmt(n->then, 0);
         emit_label(l2);
+        if (cur_fn->yield_pts)              /* before the test that may jump back */
+            gen_yield_point();
         gen_branch(n->cond, reg_base, l1, 1);
         emit_label(l3);
         return;
@@ -1330,6 +1379,8 @@ static void gen_stmt(Node *n, int is_tail)
 
     case ND_LABEL:
         emit_label(local_label(n->unique_label + 2));
+        if (n->backward_target && cur_fn->yield_pts)
+            gen_yield_point();
         gen_stmt(n->lhs, is_tail);
         return;
 
@@ -1397,6 +1448,8 @@ void gen_function_text(Obj *fn)
     reg_base = 0;
     need_udivmod = 0;
     out = &body;
+    if (fn->yield_pts)
+        gen_yield_point();
     gen_stmt(fn->body, 1);
     if (fn->main_args && max_out < 2)
         max_out = 2;                    /* outgoing arguments of the v32_main_args call */

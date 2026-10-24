@@ -18,7 +18,7 @@ typedef struct blk {
 #define HDR 3
 
 static int *heap_start = (int *)(1 * 1024 * 1024);
-static int *heap_end = (int *)(3 * 1024 * 1024 - 1);
+static int *heap_end = (int *)(4 * 1024 * 1024 - 256 * 1024 - 1);        /* the last 256K words are the stack */
 static blk *first;
 static blk *rover;          /* where the last search ended: next-fit, so allocating many small blocks stays linear */
 

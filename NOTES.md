@@ -3,7 +3,8 @@
 Done: the full C front end (stock Vircon dialect + standard C + GNU bits + #embed), whole-program linking
 and separate compilation (`-c`, .v32o, `--archive` .v32a; docs/OBJECT-FORMAT.md), stock-ABI codegen,
 `--asm-syntax` (default enhanced: v32as .local labels and label+N; `--standard`: stock `assemble`),
-link errors with file:line, attributes (naked/used/noreturn take effect; noinline/no_yield are accepted),
+link errors with file:line, warning kinds (--warn-error=kind, -Wkind, -Wno-kind, --list-warnings), --yield-points[=N],
+attributes (naked/used/no_yield/noreturn take effect; noinline is accepted),
 asm {sym}/{&sym}/mov Rn,{&local} (several per line), __builtin_frame/return_address(0), -g (.debug CSV;
 `v32as --map` makes the C-line file for v32sim), #texture/#sound + --rom-xml, __atomic_*/__sync_*/
 <stdatomic.h>, jump tables, unsigned<->float, register spilling for binary operations, main(argc,argv) via
@@ -20,7 +21,7 @@ stock-dialect differential tests (tests/stock) and the stock compiler's own Test
 differences), tests/linkerr.py, tools/nixcheck.py (v32nix: kernel, user programs, 14 tests + tests/bios).
 
 TODO (in rough order of value):
-  * --warn-error=kind, --yield-points, --origin: semantics to be settled (questions at the end of docs/TOOLS.md)
+  * (v32nix's proposals P-C9 --warn-error=kind and P-C1 --yield-points are done; P-C5 --origin was declined upstream)
   * register spilling beyond binary operations (assignments, calls, ?: still stop at 11 registers)
   * link on the console too (the self-hosted compile is done; a console `v32cc` link needs a bigger heap than 2M words)
   * peephole optimisation belongs in the separate `v32opt` tool

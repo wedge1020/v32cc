@@ -69,7 +69,7 @@ static Token *skip_line(Token *tok)
 {
     if (tok->at_bol)
         return tok;
-    warn_tok(tok, "extra token");
+    warn_kind(tok, "extra-token", "extra token");
     while (!tok->at_bol && tok->kind != TK_EOF)
         tok = tok->next;
     return tok;
@@ -1082,7 +1082,7 @@ static Token *preprocess2(Token *tok)
                     buf_putc(&b, ' ');
                 buf_puts(&b, tok_str(msg));
             }
-            warn_tok(start->next, "#warning %s", b.data ? b.data : "");
+            warn_kind(start->next, "warning-directive", "#warning %s", b.data ? b.data : "");
             tok = msg;
             continue;
         }

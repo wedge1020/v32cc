@@ -21,7 +21,10 @@ static void usage(void)
     puts("  -v              Displays additional information (verbose)");
     puts("  -g              Outputs an additional file with debug info");
     puts("  -w              Inhibit all warnings");
-    puts("  -Werror         Treat warnings as errors");
+    puts("  -Werror         Treat warnings as errors (same as --warn-error)");
+    puts("  --warn-error[=list]  Make warnings errors: all of them, or the listed kinds (comma separated; -kind removes one:");
+    puts("                  --warn-error=all,-long-long); -Werror=kind is the same for one kind");
+    puts("  -Wkind, -Wno-kind  Switch one warning kind on or off;  --list-warnings shows the kinds");
     puts("  -I <dir>        Add a directory to the include search path");
     puts("  -D name[=val]   Define a macro");
     puts("  -U name         Undefine a macro");
@@ -30,6 +33,9 @@ static void usage(void)
     puts("  --standard      Write only what the stock `assemble` accepts (same as --asm-syntax=standard)");
     puts("  --asm-syntax=<enhanced|standard>  Assembly dialect; default enhanced (needs v32as)");
     puts("  --rom-xml <file>  Write a packrom definition (#texture / #sound files, <output>.vbin as the binary)");
+    puts("  --yield-points[=N]  Scheduler checks (if the cycle counter passed the deadline, call yield) at function entry, loop");
+    puts("                  iterations and backward-goto targets, every Nth time with =N; skipped in no_yield functions and asm;");
+    puts("                  --yield-fn=NAME (default yield) and --yield-deadline=NAME (default v32_yield_deadline) name the symbols");
     puts("  --hosted        ISO C library: its headers come before the stock Vircon32 ones, libc.v32a is linked");
     puts("  --freestanding  Neither the stock Vircon32 headers nor the ISO C library");
     puts("  --nostdinc      Do not search the compiler's include directory");
@@ -212,13 +218,24 @@ int main(int argc, char **argv)
         }
         if (!strcmp(a, "-v")) { opt_verbose = 1; continue; }
         if (!strcmp(a, "-w")) { opt_warn_disable = 1; continue; }
-        if (!strcmp(a, "-Werror")) { opt_werror = 1; continue; }
+        if (!strcmp(a, "-Werror") || !strcmp(a, "--warn-error")) { warn_error_list("all"); continue; }
+        if (!strncmp(a, "--warn-error=", 13)) { warn_error_list(a + 13); continue; }
+        if (!strcmp(a, "--list-warnings")) { puts("Warning kinds (-Wkind, -Wno-kind, --warn-error=kind):"); list_warnings(); return 0; }
         if (!strcmp(a, "-b")) { opt_bios = 1; continue; }
         if (!strcmp(a, "-g")) { opt_debug_info = 1; continue; }
         if (!strcmp(a, "--standard") || !strcmp(a, "--asm-syntax=standard")) { opt_asm_standard = 1; continue; }
         if (!strcmp(a, "--asm-syntax=enhanced")) { opt_asm_standard = 0; continue; }
         if (!strcmp(a, "--freestanding")) { opt_freestanding = 1; continue; }
         if (!strcmp(a, "--hosted")) { opt_hosted = 1; continue; }
+        if (!strcmp(a, "--yield-points")) { opt_yield_points = 1; continue; }
+        if (!strncmp(a, "--yield-points=", 15)) {
+            opt_yield_points = atoi(a + 15);
+            if (opt_yield_points < 1)
+                fatal("--yield-points needs a count of 1 or more");
+            continue;
+        }
+        if (!strncmp(a, "--yield-fn=", 11)) { opt_yield_fn = a + 11; continue; }
+        if (!strncmp(a, "--yield-deadline=", 17)) { opt_yield_deadline = a + 17; continue; }
         if (!strcmp(a, "--nostdinc")) { nostdinc = 1; continue; }
         if (!strcmp(a, "--rom-xml") && i + 1 < argc) { rom_xml = argv[++i]; continue; }
         if (!strcmp(a, "--keep-data")) { opt_keep_data = 1; continue; }
@@ -247,6 +264,8 @@ int main(int argc, char **argv)
         if (!strncmp(a, "-D", 2) && a[2]) { vec_push(&defines, xformat("D%s", a + 2)); continue; }
         if (!strncmp(a, "-U", 2) && a[2]) { vec_push(&defines, xformat("U%s", a + 2)); continue; }
         if (!strncmp(a, "-e", 2) && a[2]) { opt_entry = a + 2; continue; }
+        if (!strncmp(a, "-W", 2) && warn_option(a + 2))
+            continue;
         if (a[0] == '-' && a[1])
             fatal("unrecognized command line option '%s'", a);
         vec_push(&inputs, (void *)a);

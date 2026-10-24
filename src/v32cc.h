@@ -69,15 +69,16 @@ void map_delete(Map *m, const char *key);
 
 extern const char *prog_name;           /* "v32cc" or "compile" */
 extern int opt_warn_disable;
-extern int opt_werror;
 extern int opt_verbose;
 extern int error_count;
 extern int warning_count;
 
 void error_at(File *f, int line, int col, const char *fmt, ...);
-void warn_at(File *f, int line, int col, const char *fmt, ...);
 void error_tok(Token *t, const char *fmt, ...);
-void warn_tok(Token *t, const char *fmt, ...);
+void warn_kind(Token *t, const char *kind, const char *fmt, ...);   /* a warning of a named kind: see util.c */
+int warn_option(const char *what);          /* the part after -W; 0 if not recognised */
+int warn_error_list(const char *list);      /* --warn-error=LIST */
+void list_warnings(void);
 void fatal_tok(Token *t, const char *fmt, ...);   /* does not return */
 void fatal(const char *fmt, ...);                 /* does not return */
 char *read_file(const char *path);                /* NULL if unreadable */
@@ -151,7 +152,10 @@ Token *preprocess(Token *tok);
 void cpp_finish(void);
 extern int opt_null_value;      /* NULL expands to this (default -1) */
 extern int opt_freestanding;
-extern int opt_hosted;             /* --hosted: the ISO C library (include/hosted, libc.v32a) */
+extern int opt_hosted;
+extern int opt_yield_points;       /* --yield-points[=N]: 0 off, 1 at every point, N at every Nth */
+extern const char *opt_yield_fn, *opt_yield_deadline;
+extern Obj *yield_fn_obj, *yield_deadline_obj, *yield_count_obj;             /* --hosted: the ISO C library (include/hosted, libc.v32a) */
 
 /* ------------------------------------------------------------------- type.c */
 
@@ -315,6 +319,7 @@ struct Node {
 
     Vec asm_parts;              /* ND_ASM: AsmLine* entries */
     int line;                   /* source line, for debug info */
+    int backward_target;        /* ND_LABEL: a goto after it jumps back here (a --yield-points site) */
 };
 
 struct Obj {
@@ -339,6 +344,7 @@ struct Obj {
     /* locals / params */
     int offset;                 /* words relative to BP (locals negative, params positive) */
     int is_param;
+    int used;                   /* referenced somewhere (parameters: for -Wunused-argument) */
 
     /* globals */
     long addr;                  /* RAM address once laid out */
@@ -354,6 +360,7 @@ struct Obj {
     int stack_size;
     int max_args;               /* words of outgoing argument area */
     int has_asm;
+    int yield_pts;              /* --yield-points: this function gets scheduler checks */
     int is_variadic;
     int ret_in_mem;             /* struct return through hidden pointer */
     int line;

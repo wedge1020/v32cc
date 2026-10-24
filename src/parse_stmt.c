@@ -119,6 +119,8 @@ static Node *asm_block(Token **rest, Token *tok)
                             name++;
                     }
                     vs = find_var_name(name);
+                    if (vs && vs->var)
+                        vs->var->used = 1;
                     if (!vs || !vs->var) {
                         error_tok(tok, "unknown symbol '%s' in assembly braces", name);
                     } else if (rs->want_addr) {
@@ -189,7 +191,7 @@ Node *stmt(Token **rest, Token *tok)
         n->ty = rt;
         if (tok_consume(&tok, tok->next, ";")) {
             if (rt->kind != TY_VOID)
-                warn_tok(start, "non-void function should return a value");
+                warn_kind(start, "return-type", "non-void function should return a value");
             *rest = tok;
             return n;
         }
@@ -198,7 +200,7 @@ Node *stmt(Token **rest, Token *tok)
             tok = tok_skip(tok, ";");
             if (rt->kind == TY_VOID) {
                 if (e->ty && e->ty->kind != TY_VOID)
-                    warn_tok(start, "void function should not return a value");
+                    warn_kind(start, "return-type", "void function should not return a value");
             } else if (is_aggregate(rt)) {
                 if (!e->ty || !is_aggregate(e->ty) || !is_compatible(e->ty, rt))
                     error_tok(start, "returning %s from a function returning %s",

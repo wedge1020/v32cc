@@ -46,6 +46,23 @@ def main():
     else:
         print('FAIL  rom xml\n      ' + r.stderr + r2.stderr + text)
         bad += 1
+    # warning kinds: (flags, exit status, text that must be in the messages, text that must not be)
+    warn_cases = [
+        ('default', [], 0, '[-Wlong-long]', 'unused-argument'),
+        ('kind on', ['-Wunused-argument'], 0, 'argument "b" is not used [-Wunused-argument]', None),
+        ('kind off', ['-Wno-long-long'], 0, None, 'long-long'),
+        ('all errors', ['--warn-error'], 1, '[-Werror=long-long]', None),
+        ('one error', ['--warn-error=long-long'], 1, '[-Werror=long-long]', None),
+        ('error list', ['-Wunused-argument', '--warn-error=all,-long-long'], 1, '[-Werror=unused-argument]', '[-Werror=long-long]'),
+        ('-Werror=kind', ['-Werror=unused-argument'], 1, 'error: argument "b" is not used', 'Werror=long-long'),
+        ('no warnings', ['-w', '--warn-error'], 0, None, 'warning'),
+    ]
+    for name, flags, rc_want, has, hasnt in warn_cases:
+        r = subprocess.run([v32cc, '--standard', *flags, '-c', 'warn.c', '-o', os.path.join(work, 'le_warn.v32o')],
+                           cwd=here, capture_output=True, text=True)
+        ok = (r.returncode != 0) == bool(rc_want) and (has is None or has in r.stderr) and (hasnt is None or hasnt not in r.stderr)
+        print(('PASS  ' if ok else 'FAIL  ') + 'warning kinds: ' + name + ('' if ok else '\n      rc=%d %s' % (r.returncode, r.stderr)))
+        bad += not ok
     return 1 if bad else 0
 
 sys.exit(main())

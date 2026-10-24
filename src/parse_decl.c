@@ -26,12 +26,13 @@ static Map warned;
 static int string_counter;
 static Node *pending_gotos, *pending_labels;
 
+/* a warning of kind `key`, once per translation unit */
 void warn_once(Token *tok, const char *key, const char *msg)
 {
     if (map_get(&warned, key))
         return;
     map_put(&warned, key, (void *)1);
-    warn_tok(tok, "%s", msg);
+    warn_kind(tok, key, "%s", msg);
 }
 
 /* ---------------------------------------------------------------- scopes */
@@ -470,7 +471,7 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr)
             break;
         }
         if ((counter & ~(SIGNED | UNSIGNED)) == (LONG + LONG) || (counter & ~(SIGNED | UNSIGNED)) == (LONG + LONG + INT))
-            warn_once(tok, "longlong", "'long long' is a 32-bit word on Vircon32");
+            warn_once(tok, "long-long", "'long long' is a 32-bit word on Vircon32");
         tok = tok->next;
     }
 
@@ -963,17 +964,39 @@ static void merge_decl(Obj *old, Type *ty, VarAttr *attr, Token *tok)
         if (old->ty->is_oldstyle && !ty->is_oldstyle)
             old->ty = ty;
         else if (!is_compatible(old->ty, ty))
-            warn_tok(tok, "conflicting types for '%s'", old->name);
+            warn_kind(tok, "conflicting-types", "conflicting types for '%s'", old->name);
         else if (old->ty->params == NULL && ty->params)
             old->ty = ty;
     } else if (!is_compatible(old->ty, ty)) {
         if (!(old->ty->kind == TY_ARRAY && ty->kind == TY_ARRAY && is_compatible(old->ty->base, ty->base)))
-            warn_tok(tok, "conflicting types for '%s'", old->name);
+            warn_kind(tok, "conflicting-types", "conflicting types for '%s'", old->name);
     }
     if (attr->is_static)
         old->is_static = 1;
     if (attr->is_inline)
         old->is_inline = 1;
+}
+
+/* The function (kind 1), the variable the deadline lives in (0) or the compiler's own counter (2) of --yield-points:
+ * found by name, or declared here (a counter is a tentative definition, which the link merges). */
+static Obj *yield_symbol(const char *name, int kind)
+{
+    VarScope *vs = map_get(&file_scope->vars, (char *)name);
+    Scope *saved = scope;
+    Obj *o;
+    if (vs && vs->var && !vs->var->is_local)
+        return vs->var;
+    scope = file_scope;
+    o = new_gvar(name, kind == 1 ? func_type(ty_void) : ty_int, 0);
+    scope = saved;
+    o->is_function = kind == 1;
+    if (kind == 2) {
+        o->is_definition = o->is_tentative = 1;
+    } else {
+        o->is_extern = 1;
+    }
+    o->line = 0;
+    return o;
 }
 
 /* Declares (or re-declares) a file-scope function or variable. */
@@ -1127,6 +1150,9 @@ static void resolve_gotos(void)
         for (l = pending_labels; l; l = l->goto_next) {
             if (!strcmp(g->label, l->label)) {
                 g->unique_label = l->unique_label;
+                /* a goto written after its label jumps backwards: that label is a place to yield */
+                if (g->tok->line > l->tok->line || (g->tok->line == l->tok->line && g->tok->col > l->tok->col))
+                    l->backward_target = 1;
                 break;
             }
         }
@@ -1176,6 +1202,18 @@ static void function_definition(Token **rest, Token *tok, Type *ty, Token *name,
     cur_off = max_off = 0;
     pending_gotos = pending_labels = NULL;
     fn->refs.len = 0;
+    if (opt_yield_points && !fn->is_naked && !fn->is_no_yield && strcmp(fn->name, opt_yield_fn)) {
+        /* --yield-points: the function refers to the scheduler hook and to the deadline it checks against */
+        fn->yield_pts = 1;
+        yield_fn_obj = yield_symbol(opt_yield_fn, 1);
+        yield_deadline_obj = yield_symbol(opt_yield_deadline, 0);
+        note_ref(yield_fn_obj);
+        note_ref(yield_deadline_obj);
+        if (opt_yield_points > 1) {
+            yield_count_obj = yield_symbol("__v32_yield_count", 2);
+            note_ref(yield_count_obj);
+        }
+    }
 
     enter_scope();
 
@@ -1232,6 +1270,12 @@ static void function_definition(Token **rest, Token *tok, Type *ty, Token *name,
     body = compound_stmt(rest, tok->next);
     fn->body = body;
     fn->stack_size = max_off;
+    {
+        Obj *po;
+        for (po = fn->params; po; po = po->next)
+            if (po->name[0] && strncmp(po->name, "__", 2) && !po->used)
+                warn_kind(name, "unused-argument", "argument \"%s\" is not used", po->name);
+    }
     resolve_gotos();
     leave_scope();
     current_fn = NULL;

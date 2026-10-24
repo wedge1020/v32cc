@@ -4,7 +4,6 @@
 
 const char *prog_name = "v32cc";
 int opt_warn_disable;
-int opt_werror;
 int opt_verbose;
 int error_count;
 int warning_count;
@@ -240,20 +239,6 @@ void error_at(File *f, int line, int col, const char *fmt, ...)
     error_count++;
 }
 
-void warn_at(File *f, int line, int col, const char *fmt, ...)
-{
-    va_list ap;
-    if (opt_warn_disable)
-        return;
-    va_start(ap, fmt);
-    print_diag(f, line, col, opt_werror ? "error" : "warning", fmt, ap);
-    va_end(ap);
-    if (opt_werror)
-        error_count++;
-    else
-        warning_count++;
-}
-
 void error_tok(Token *t, const char *fmt, ...)
 {
     va_list ap;
@@ -283,19 +268,122 @@ void error_obj(Obj *o, const char *fmt, ...)
     error_count++;
 }
 
-void warn_tok(Token *t, const char *fmt, ...)
+/* ---------------------------------------------------------------- warnings
+ * Every warning has a kind.  A kind can be switched on or off (-Wkind, -Wno-kind) and made an error on its own
+ * (--warn-error=kind, -Werror=kind); --warn-error / -Werror makes every warning that is on an error. */
+
+typedef struct {
+    const char *name;
+    const char *what;
+    int on;                     /* reported by default */
+    int is_error;
+} WarnKind;
+
+static WarnKind warn_kinds[] = {
+    { "long-long", "'long long' is a 32-bit word on Vircon32", 1, 0 },
+    { "bitfield", "bit-fields are stored as whole words, their widths are not enforced", 1, 0 },
+    { "conflicting-types", "a declaration disagrees with an earlier one", 1, 0 },
+    { "constant-range", "an integer constant does not fit in a 32-bit word or in 'int'", 1, 0 },
+    { "implicit-function", "a function is called before it is declared", 1, 0 },
+    { "excess-initializer", "more initializers than the object has elements", 1, 0 },
+    { "return-type", "return with or without a value that does not match the function's type", 1, 0 },
+    { "extra-token", "extra tokens at the end of a preprocessor directive", 1, 0 },
+    { "warning-directive", "a #warning directive", 1, 0 },
+    { "unused-argument", "a function argument that is never used (off by default, as the stock compiler's note is)", 0, 0 },
+    { NULL, NULL, 0, 0 }
+};
+
+static WarnKind *find_warn_kind(const char *name, int len)
+{
+    WarnKind *k;
+    for (k = warn_kinds; k->name; k++)
+        if ((int)strlen(k->name) == len && !strncmp(k->name, name, (size_t)len))
+            return k;
+    return NULL;
+}
+
+void warn_kind(Token *t, const char *kind, const char *fmt, ...)
 {
     va_list ap;
-    if (opt_warn_disable)
+    WarnKind *k = find_warn_kind(kind, (int)strlen(kind));
+    int err;
+    char tag[96];
+    if (!k)
+        fatal("internal error: unknown warning kind '%s'", kind);
+    if (opt_warn_disable || !k->on)
         return;
+    err = k->is_error;
+    snprintf(tag, sizeof tag, err ? " [-Werror=%s]" : " [-W%s]", kind);
+    fflush(stdout);
+    if (t && t->file)
+        fprintf(stderr, "%s:%d:%d: %s: ", t->file->name, t->line, t->col, err ? "error" : "warning");
+    else
+        fprintf(stderr, "%s: %s: ", prog_name, err ? "error" : "warning");
     va_start(ap, fmt);
-    print_diag(t ? t->file : NULL, t ? t->line : 0, t ? t->col : 0,
-               opt_werror ? "error" : "warning", fmt, ap);
+    vfprintf(stderr, fmt, ap);
     va_end(ap);
-    if (opt_werror)
+    fputs(tag, stderr);
+    fputc('\n', stderr);
+    if (err)
         error_count++;
     else
         warning_count++;
+}
+
+/* -W<what>: kind, no-kind, error, error=kind, and the usual -Wall / -Wextra (accepted, no effect) */
+int warn_option(const char *what)
+{
+    WarnKind *k;
+    if (!strcmp(what, "all") || !strcmp(what, "extra"))
+        return 1;
+    if (!strcmp(what, "error"))
+        return warn_error_list("all");
+    if (!strncmp(what, "error=", 6))
+        return warn_error_list(what + 6);
+    if (!strncmp(what, "no-", 3) && (k = find_warn_kind(what + 3, (int)strlen(what + 3)))) {
+        k->on = 0;
+        return 1;
+    }
+    if ((k = find_warn_kind(what, (int)strlen(what)))) {
+        k->on = 1;
+        return 1;
+    }
+    return 0;
+}
+
+/* --warn-error=LIST: kinds separated by commas; "all" means every warning, "-kind" takes a kind out again */
+int warn_error_list(const char *list)
+{
+    while (*list) {
+        const char *end = strchr(list, ',');
+        int len = end ? (int)(end - list) : (int)strlen(list), neg = 0;
+        const char *name = list;
+        WarnKind *k;
+        if (*name == '-') {
+            neg = 1;
+            name++;
+            len--;
+        }
+        if (len == 3 && !strncmp(name, "all", 3)) {
+            for (k = warn_kinds; k->name; k++)
+                k->is_error = !neg;
+        } else if ((k = find_warn_kind(name, len))) {
+            k->is_error = !neg;
+            if (!neg)
+                k->on = 1;
+        } else {
+            fatal("unknown warning kind '%.*s' (see --list-warnings)", len, name);
+        }
+        list = end ? end + 1 : list + strlen(list);
+    }
+    return 1;
+}
+
+void list_warnings(void)
+{
+    WarnKind *k;
+    for (k = warn_kinds; k->name; k++)
+        printf("  %-20s %s%s\n", k->name, k->on ? "" : "(off) ", k->what);
 }
 
 void fatal_tok(Token *t, const char *fmt, ...)

@@ -53,6 +53,7 @@ Node *new_var_node(Obj *var, Token *tok)
     Node *n = new_node(ND_VAR, tok);
     n->var = var;
     n->ty = var->ty;
+    var->used = 1;
     if (!var->is_local)
         note_ref(var);
     return n;
@@ -809,15 +810,15 @@ Node *convert_number(Token *tok)
             p++;
         }
         if (overflow || v > 0xFFFFFFFFull) {
-            warn_tok(tok, "integer constant '%s' is too large for a 32-bit word; truncated", s);
+            warn_kind(tok, "constant-range", "integer constant '%s' is too large for a 32-bit word; truncated", s);
             v &= 0xFFFFFFFFull;
         }
         if (l_count > 1)
-            warn_once(tok, "longlong", "'long long' is 32 bits on Vircon32");
+            warn_once(tok, "long-long", "'long long' is 32 bits on Vircon32");
         if (u_suffix || v > 0x7FFFFFFFull) {
             Type *ty = ty_uint;
             if (!u_suffix && base == 10)
-                warn_tok(tok, "integer constant '%s' does not fit in 'int'; treated as unsigned", s);
+                warn_kind(tok, "constant-range", "integer constant '%s' does not fit in 'int'; treated as unsigned", s);
             n = new_node(ND_NUM, tok);
             n->val = (long long)(unsigned)v;
             n->ty = ty;

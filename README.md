@@ -33,6 +33,8 @@ v32as game.asm                           # -> game.vbin
   files live in memory (see [include/hosted/README.md](include/hosted/README.md)).
 * **Self-hosting**: v32cc compiled by v32cc runs on the console (in the emulator) and compiles C files to the same objects
   as the host build (`tests/selfhost.py`).
+* Warnings have kinds (`--list-warnings`): `--warn-error` or `--warn-error=kind,-kind`, `-Wkind`, `-Wno-kind`. `--yield-points[=N]` inserts
+  preemption checks for a scheduler (function entry, loop back-edges; `no_yield` opts out).
 * Conventions for operating-system code: `main(argc, argv)` filled in by a `v32_main_args` hook,
   `v32_main_exit(status)`, `-e` entry function, `-k` keep symbols, `--data-base`, `#texture` / `#sound` with
   `--rom-xml` for `packrom`.

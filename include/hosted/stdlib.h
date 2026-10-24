@@ -13,7 +13,7 @@ void *malloc(size_t n);
 void *calloc(size_t count, size_t size);
 void *realloc(void *p, size_t n);
 void free(void *p);
-/* the memory malloc hands out: [start, end] in words; changeable before the first call (default 1M .. 3M-1, as misc.h) */
+/* the memory malloc hands out: [start, end] in words; changeable before the first call (default 1M .. 3.75M-1: the first MWord is for globals, the last quarter for the stack) */
 void v32_set_heap(void *start, void *end);
 
 int abs(int v);

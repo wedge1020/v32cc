@@ -79,15 +79,40 @@ All pass. What `v32cc` does natively that `tools/mkuser.sh` and the sources work
   ignores those directives so far), `make simtest` (needs `v32dev.py`), and a run of the kernel itself.
 - `vrun --memc FILE` (new) keeps a memory card between runs, like `tools/peek.sh` does with `CART.memc`.
 
-## Open questions about v32cc options (NOTES.md to-do)
+## v32nix's requests to the compiler (docs/PROPOSALS.md there) and what v32cc does
 
-These three were on the list from the start and I do not know what they were meant to do. A line each is enough.
+| proposal | v32cc |
+|---|---|
+| **P-C9** `--warn-error[=kind]` | done: every warning has a kind (`--list-warnings`). `--warn-error` makes all of them errors; `--warn-error=a,b` only those; `all,-a` all but one; `-Werror=kind`; `-Wkind` / `-Wno-kind` switch a kind on/off. Messages end in `[-Wkind]` / `[-Werror=kind]`. v32c++'s G7 (multiple evaluation) and `-Wunsigned` (unsigned is signed-only there) do not exist here: unsigned is implemented, and v32cc has no lowering that evaluates twice. `unused-argument` (off by default, like the stock compiler's note) is the kind v32nix greps for |
+| **P-C1** `--yield-points[=N]` | done: see below |
+| **P-C4** `__builtin_frame_address` / `__builtin_return_address` | done (level 0) |
+| **P-C3** `{&var}`, `{&func}` in asm | done (`mov Rn, {&local}` too) |
+| **P-C8** `__atomic_*`, `__sync_*` | done, plus `<stdatomic.h>` |
+| **P-C10** ROM data / `#embed` | done: `const` initialised data is ROM, `#embed`, `embedded` |
+| **P-C6** extern / object files | done: `.v32o` / `.v32a` (docs/OBJECT-FORMAT.md) |
+| **P-C2** `naked` | done (`__attribute__((naked))`) |
+| **P-C5** `--origin` | declined upstream (the assembler's job: `v32as -O`); v32cc has no such option, its output does not depend on the load address |
+| **P-C7** proper `unsigned` | done |
 
-- **`--warn-error=KIND`**: v32cc has `-Werror` (all warnings are errors) and `-w`. Warnings have no kinds yet. Which kinds do you
-  want to be able to pick (for example `unsigned`, `implicit-function`, `conflicting-types`, `unused`)? The `v32nix` build uses
-  `v32c++ --warn-error`, which may be the model.
-- **`--yield-points`**: should the compiler insert a call to a yield function (cooperative scheduling) at loop back-edges and
-  function entries, and if so what is it called and how are the points limited (`-k`-style list, or an attribute such as `no_yield`,
-  which is already accepted and ignored)?
-- **`--origin ADDR`**: the assembler takes the load address (`v32as -O`); the compiler's output does not depend on it. Is this meant to
-  emit something into the `.asm` (a `%define`/`__BASE__`-style constant), or to make `-g` addresses absolute?
+### `--yield-points[=N]`
+
+Preemption without interrupts: the compiler inserts a check at every function entry, at each loop back-edge (once per completed
+iteration, `for`, `while` and `do`) and at the target of every backward `goto`:
+
+```
+in   Rs, TIM_CycleCounter
+mov  Rt, [v32_yield_deadline]
+igt  Rs, Rt
+jf   Rs, skip
+call yield                     ; registers of an enclosing statement expression are saved around it
+skip:
+```
+
+`--yield-fn=NAME` and `--yield-deadline=NAME` name the function (`yield`) and the variable (`v32_yield_deadline`, an `int`) that the
+scheduler owns; neither has to be declared by the program. With `=N` only every Nth point does the check: a counter of the
+compiler's own (`__v32_yield_count`, a tentative definition merged at link time) is incremented at each point, so a point costs
+about 4 instructions and the full check one in N. Not instrumented: functions marked `__attribute__((no_yield))` or `naked`, the
+yield function itself, and anything inside `asm` blocks. Objects built with the option carry the checks; a program needs a
+`yield` and a `v32_yield_deadline` at link time. Cost per check: 5 to 6 instructions (the maintainer's estimate of 8 to 10 cycles
+holds). Critical sections (v32nix's spinlocks) still need a no-preempt guard on the scheduler's side: the compiler does not know about
+them (mark the code in between `no_yield`, or have `yield` return at once while the guard is set).

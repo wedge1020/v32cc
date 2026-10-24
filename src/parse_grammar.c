@@ -842,7 +842,7 @@ Node *primary(Token **rest, Token *tok)
             Obj *fn;
             char *name = tok_str(tok);
             fty->is_oldstyle = 1;
-            warn_tok(tok, "implicit declaration of function '%s'", name);
+            warn_kind(tok, "implicit-function", "implicit declaration of function '%s'", name);
             fn = new_gvar(name, fty, 0);
             fn->is_function = 1;
             fn->is_extern = 1;

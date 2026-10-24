@@ -162,8 +162,8 @@ declarations agree.
 * `include/hosted/` and `libc/`: an **ISO C library** for `--hosted`. It is written in C and compiled by v32cc into an archive
   (`lib/libc.v32a`, and `libc-std.v32a` for `--standard`), so only what a program uses is linked. The environment is what a
   console has: no terminal and no files. `stdout` goes through a hook (`v32_set_stdout`), files are in memory (`fopen`,
-  plus `v32_file_add`/`v32_file_data` for the host side), `malloc` manages a region of RAM (1 M to 3 M words by default,
-  as the stock `misc.h`), `printf` converts floats exactly (a small decimal bignum), and the math functions use the console's
+  plus `v32_file_add`/`v32_file_data` for the host side), `malloc` manages a region of RAM (1 M to 3.75 M words by default;
+  the stock `misc.h` stops at 3 M), `printf` converts floats exactly (a small decimal bignum), and the math functions use the console's
   instructions (`sin`, `acos`, `atan2`, `pow`, `log`, `flr`, ...).
 * `--hosted` also means `--null 0`, headers before the stock ones, `libc.v32a` linked, and `v32_main_exit` kept.
 
@@ -188,4 +188,6 @@ declarations agree.
   visible in the tree.
 * Optimisation is not done here: peephole work on the generated assembly belongs in `v32opt`. The code generator aims at
   simple, correct and fairly compact code (immediates, jump tables, `label+N` operands).
-* Warnings have no kinds yet; `-w` and `-Werror` are all-or-nothing.
+* Warnings have kinds (`util.c`): each can be on or off and an error or not, so a build can fail on the dangerous ones only.
+* `--yield-points` is done in the code generator (`gen_yield_point`), from facts the parser records (`fn->yield_pts`, the label
+  nodes that backward `goto`s jump to), so the checks are in the objects and a link needs nothing special but the two symbols.
