@@ -307,13 +307,19 @@ int main(int argc, char **argv)
          * from main is exit() through the library's v32_main_exit */
         char *lib = NULL;
         const char *name = opt_asm_standard ? "libc-std.v32a" : "libc.v32a";
-        char *cand[2];
+        char *cand[3];
         int c;
         if (!null_given)
             opt_null_value = 0;
         cand[0] = xformat("%s/lib/%s", dir, name);
         cand[1] = xformat("%s/../lib/%s", dir, name);
-        for (c = 0; c < 2 && !lib; c++) {
+        cand[2] = NULL;
+#ifdef V32CC_LIBDIR
+        cand[2] = xformat("%s/%s", V32CC_LIBDIR, name);   /* installed apart from the binary */
+#endif
+        for (c = 0; c < 3 && !lib; c++) {
+            if (!cand[c])
+                continue;
             FILE *t = fopen(cand[c], "r");
             if (t) {
                 fclose(t);
@@ -332,14 +338,23 @@ int main(int argc, char **argv)
     if (!nostdinc) {
         cpp_add_include_path(xformat("%s/include", dir), 1);
         cpp_add_include_path(xformat("%s/../include", dir), 1);
+#ifdef V32CC_INCDIR
+        cpp_add_include_path(V32CC_INCDIR, 1);
+#endif
         if (opt_hosted) {
             cpp_add_include_path(xformat("%s/include/hosted", dir), 1);
             cpp_add_include_path(xformat("%s/../include/hosted", dir), 1);
+#ifdef V32CC_INCDIR
+            cpp_add_include_path(V32CC_INCDIR "/hosted", 1);
+#endif
         }
         if (!opt_freestanding) {
             /* the headers of the stock Vircon32 tools, as `compile` has them */
             cpp_add_include_path(xformat("%s/include/vircon32", dir), 1);
             cpp_add_include_path(xformat("%s/../include/vircon32", dir), 1);
+#ifdef V32CC_INCDIR
+            cpp_add_include_path(V32CC_INCDIR "/vircon32", 1);
+#endif
         }
     }
 

@@ -59,3 +59,7 @@ dkms.conf
 
 # the C library built by `make -C src`
 /lib/
+
+# make (top-level Makefile)
+/build/
+/bin/
