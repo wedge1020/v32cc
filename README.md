@@ -39,8 +39,7 @@ v32as game.asm                           # -> game.vbin
   `v32_main_exit(status)`, `-e` entry function, `-k` keep symbols, `--data-base`, `#texture` / `#sound` with
   `--rom-xml` for `packrom`.
 
-`v32cc --help` lists every option. Known limits: `uint8_t` and friends are not truncated, `long long` is 32
-bits, RAM is assumed zeroed at start-up. The ISO library has no real console or file system behind it unless the environment supplies one.
+`v32cc --help` lists every option. Known limits: `long long` is 32 bits, a plain `char`/`short` is a whole word (only `int8_t`..`uint16_t` wrap), RAM is assumed zeroed at start-up. The ISO library has no real console or file system behind it unless the environment supplies one.
 
 ## Tests
 

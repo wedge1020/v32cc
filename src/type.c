@@ -7,11 +7,32 @@ static Type t_int   = { TY_INT,   1 };
 static Type t_uint  = { TY_INT,   1, 1 };
 static Type t_float = { TY_FLOAT, 1 };
 
+static Type t_int8   = { TY_INT, 1, 0, 8 };
+static Type t_uint8  = { TY_INT, 1, 1, 8 };
+static Type t_int16  = { TY_INT, 1, 0, 16 };
+static Type t_uint16 = { TY_INT, 1, 1, 16 };
+
 Type *ty_void  = &t_void;
 Type *ty_bool  = &t_bool;
 Type *ty_int   = &t_int;
 Type *ty_uint  = &t_uint;
 Type *ty_float = &t_float;
+Type *ty_int8 = &t_int8, *ty_uint8 = &t_uint8, *ty_int16 = &t_int16, *ty_uint16 = &t_uint16;
+
+/* Does every value of integer type `from` also belong to `to`?  (No conversion code is needed then.) */
+int int_type_fits(Type *from, Type *to)
+{
+    int fb, tb;
+    if (from == to)
+        return 1;
+    if (from->kind != TY_INT || to->kind != TY_INT)
+        return 0;
+    fb = from->bits ? from->bits : 32;
+    tb = to->bits ? to->bits : 32;
+    if (from->is_unsigned)
+        return to->is_unsigned ? tb >= fb : tb > fb;
+    return !to->is_unsigned && tb >= fb;
+}
 
 static Type *new_type(TypeKind kind, int size)
 {
@@ -115,6 +136,10 @@ Type *struct_type(void)
 /* the type both operands are converted to for arithmetic */
 Type *get_common_type(Type *a, Type *b)
 {
+    if (a->bits)                    /* integer promotion: the narrow types become int */
+        a = ty_int;
+    if (b->bits)
+        b = ty_int;
     if (is_float(a) || is_float(b))
         return ty_float;
     if ((a->kind == TY_INT && a->is_unsigned) || (b->kind == TY_INT && b->is_unsigned))

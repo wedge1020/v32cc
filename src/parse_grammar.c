@@ -359,7 +359,7 @@ static Node *new_cond_neg(Node *e, Token *tok)
         error_tok(tok, "invalid operand to unary '-' (%s)", type_name(e->ty));
         return e;
     }
-    if (e->ty->kind == TY_BOOL || e->ty->kind == TY_ENUM)
+    if (e->ty->kind == TY_BOOL || e->ty->kind == TY_ENUM || e->ty->bits)
         e = new_cast(e, ty_int);
     if (e->kind == ND_NUM)
         return new_num_typed(-e->val, e->ty, tok);
@@ -443,7 +443,7 @@ static Node *unary_impl(Token **rest, Token *tok)
             error_tok(start, "invalid operand to '~' (%s)", type_name(e->ty));
             return e;
         }
-        if (e->ty->kind == TY_BOOL || e->ty->kind == TY_ENUM)
+        if (e->ty->kind == TY_BOOL || e->ty->kind == TY_ENUM || e->ty->bits)
             e = new_cast(e, ty_int);
         if (e->kind == ND_NUM)
             return new_num_typed(~e->val, e->ty, start);

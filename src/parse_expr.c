@@ -17,6 +17,12 @@ Node *new_node(NodeKind kind, Token *tok)
 
 static long long wrap(Type *ty, long long v)
 {
+    if (ty && ty->kind == TY_INT && ty->bits) {
+        unsigned m = (1u << ty->bits) - 1u, u = (unsigned)v & m;
+        if (!ty->is_unsigned && (u & (1u << (ty->bits - 1))))
+            return (long long)(int)(u | ~m);
+        return (long long)u;
+    }
     if (ty && ty->kind == TY_INT && ty->is_unsigned)
         return (long long)(unsigned)v;
     if (ty && ty->kind == TY_BOOL)

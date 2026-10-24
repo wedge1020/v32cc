@@ -25,8 +25,8 @@ TODO (in rough order of value):
   * register spilling beyond binary operations (assignments, calls, ?: still stop at 11 registers)
   * link on the console too (the self-hosted compile is done; a console `v32cc` link needs a bigger heap than 2M words)
   * peephole optimisation belongs in the separate `v32opt` tool
-  * uint8_t etc. truncation; real 64-bit long long
-Known limits: uint8_t etc. not truncated; long long is 32-bit; RAM assumed zeroed at start-up; division by zero
+  * real 64-bit long long; truncating plain char/short (they are whole words on purpose)
+Known limits: int8_t..uint16_t wrap but still take a word; plain char/short do not wrap; long long is 32-bit; RAM assumed zeroed at start-up; division by zero
 traps on the CPU (infinity and NaN are made from bits).
 
 Build: make -C src (compiler and C library).  Tests: tests/run.py <assemble> <vrun> <v32cc> <workdir>  (see README.md).

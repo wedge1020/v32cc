@@ -381,6 +381,17 @@ static void copy_words(int dst, int src, int words, int tmp)
 
 /* ------------------------------------------------------------ conversions */
 
+/* wrap Rr to the bits of a narrow integer type (stdint.h's int8_t .. uint16_t) */
+static void narrow(int r, Type *to)
+{
+    unsigned mask = (1u << to->bits) - 1u, sign = 1u << (to->bits - 1);
+    emit("and R%d, 0x%X", r, mask);
+    if (!to->is_unsigned) {
+        emit("xor R%d, 0x%X", r, sign);
+        emit("isub R%d, 0x%X", r, sign);
+    }
+}
+
 static void convert(int r, Type *from, Type *to)
 {
     if (to->kind == TY_VOID)
@@ -413,6 +424,15 @@ static void convert(int r, Type *from, Type *to)
             emit("fadd R%d, R%d", r, r + 1);
             emit_label(done);
         }
+        return;
+    }
+    if (to->kind == TY_INT && to->bits && !is_float(from) && !(from->kind == TY_INT && int_type_fits(from, to))) {
+        narrow(r, to);
+        return;
+    }
+    if (to->kind == TY_INT && to->bits && is_float(from)) {
+        emit("cfi R%d", r);
+        narrow(r, to);
         return;
     }
     if (is_float(from) && is_unsigned_int(to)) {
@@ -968,6 +988,8 @@ static void gen_expr(Node *n, int r)
                 emit("iadd R%d, %d", v + 1, step);
             else
                 emit("isub R%d, %d", v + 1, -step);
+            if (lt->kind == TY_INT && lt->bits)
+                narrow(v + 1, lt);
             store(&m, v + 1);
         } else {
             if (is_float(lt)) {
@@ -977,6 +999,8 @@ static void gen_expr(Node *n, int r)
                 emit("iadd R%d, %d", v, step);
             else
                 emit("isub R%d, %d", v, -step);
+            if (lt->kind == TY_INT && lt->bits)
+                narrow(v, lt);
             store(&m, v);
         }
         if (v != r)

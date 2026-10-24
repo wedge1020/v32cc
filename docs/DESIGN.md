@@ -60,8 +60,11 @@ The compiler writes assembly. It does not assemble or pack: that is `v32as` (or 
 
 * **Everything is a word.** `char`, `short`, `int`, `long`, `long long`, pointers and `float`/`double` are all one
   32-bit word. `sizeof` counts words, so `sizeof(int) == 1` and a pointer difference is a word difference. Arrays of
-  `char` are arrays of words, which is why strings are `int*` in the stock headers. Types narrower than a word are not
-  truncated on assignment (a documented limit).
+  `char` are arrays of words, which is why strings are `int*` in the stock headers. A plain `char` or `short` is a whole word (as in the stock compiler and as the
+  libraries assume), but the fixed-width `int8_t`, `uint8_t`, `int16_t`, `uint16_t` of `<stdint.h>` keep their range: they are
+  types with a `bits` field (`__int8`, `__int16` in the source), values stored in them are wrapped (`and`, and for the
+  signed ones `xor`/`isub` to sign-extend), constants wrap when folded, and in expressions they promote to `int`, so
+  `uint8_t a=1; a-2` is -1. They still occupy a whole word each.
 * **Types** (`Type`): a kind, a size in words, a base/array length/members/parameters as the kind needs, and `const`/
   `volatile`/`unsigned` flags. Struct and union layouts are plain word offsets.
 * **Objects** (`Obj`) are functions and variables, global or local, and also string literals and `embedded` files. A

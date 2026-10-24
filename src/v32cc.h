@@ -168,6 +168,7 @@ struct Type {
     TypeKind kind;
     int size;           /* in words (arrays: len * base->size) */
     int is_unsigned;
+    int bits;           /* 8 or 16 for __int8 / __int16 (stdint.h's int8_t .. uint16_t): the value is kept wrapped to that many bits; 0 = a whole word */
     int is_const;
     int is_volatile;
     Type *base;         /* pointer target, array element, function return type */
@@ -198,6 +199,8 @@ struct Member {
 };
 
 extern Type *ty_void, *ty_bool, *ty_int, *ty_uint, *ty_float;
+extern Type *ty_int8, *ty_uint8, *ty_int16, *ty_uint16;
+int int_type_fits(Type *from, Type *to);      /* every value of `from` is a value of `to` (integers) */
 
 int is_integer(Type *t);                /* bool, int, enum */
 int is_float(Type *t);

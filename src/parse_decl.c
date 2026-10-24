@@ -247,7 +247,7 @@ static const char *keywords[] = {
     "continue", "goto", "return", "sizeof", "_Alignof", "asm", "__asm__", "__asm", "embedded",
     "_Static_assert", "__attribute__", "__attribute", "__extension__", "__inline", "__inline__",
     "__volatile__", "__const", "__const__", "__signed__", "_Thread_local", "__thread", "_Atomic",
-    "__alignof__", "__alignof", NULL
+    "__alignof__", "__alignof", "__int8", "__int16", NULL
 };
 
 static Map keyword_map;
@@ -328,7 +328,7 @@ int is_typename(Token *tok)
         "const", "volatile", "auto", "register", "restrict", "__restrict", "__restrict__",
         "_Noreturn", "inline", "__inline", "__inline__", "_Thread_local", "__thread", "_Atomic",
         "embedded", "__attribute__", "__attribute", "__extension__", "__const", "__const__",
-        "__volatile__", "__signed__", NULL
+        "__volatile__", "__signed__", "__int8", "__int16", NULL
     };
     int i;
     if (tok->kind == TK_KEYWORD || tok->kind == TK_IDENT) {
@@ -348,7 +348,7 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr)
     enum {
         VOID = 1 << 0, BOOL = 1 << 2, CHAR = 1 << 4, SHORT = 1 << 6, INT = 1 << 8,
         LONG = 1 << 10, FLOAT = 1 << 12, DOUBLE = 1 << 14, OTHER = 1 << 16,
-        SIGNED = 1 << 17, UNSIGNED = 1 << 18
+        SIGNED = 1 << 17, UNSIGNED = 1 << 18, INT8 = 1 << 19, INT16 = 1 << 20
     };
     Type *ty = ty_int;
     int counter = 0;
@@ -434,6 +434,8 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr)
         else if (tok_equal(tok, "long")) counter += LONG;
         else if (tok_equal(tok, "float")) counter += FLOAT;
         else if (tok_equal(tok, "double")) counter += DOUBLE;
+        else if (tok_equal(tok, "__int8")) counter += INT8;
+        else if (tok_equal(tok, "__int16")) counter += INT16;
         else if (tok_equal(tok, "signed")) counter |= SIGNED;
         else if (tok_equal(tok, "unsigned")) counter |= UNSIGNED;
         else {
@@ -459,6 +461,18 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr)
         case UNSIGNED + INT: case UNSIGNED + LONG: case UNSIGNED + LONG + INT:
         case UNSIGNED + LONG + LONG: case UNSIGNED + LONG + LONG + INT:
             ty = ty_uint;
+            break;
+        case INT8: case SIGNED + INT8:
+            ty = ty_int8;
+            break;
+        case UNSIGNED + INT8:
+            ty = ty_uint8;
+            break;
+        case INT16: case SIGNED + INT16:
+            ty = ty_int16;
+            break;
+        case UNSIGNED + INT16:
+            ty = ty_uint16;
             break;
         case FLOAT: case DOUBLE: case LONG + DOUBLE:
             ty = ty_float;
