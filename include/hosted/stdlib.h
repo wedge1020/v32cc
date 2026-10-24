@@ -5,6 +5,7 @@
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
 #define RAND_MAX 32767
+#define MB_CUR_MAX 1
 
 typedef struct { int quot; int rem; } div_t;
 typedef struct { long quot; long rem; } ldiv_t;
@@ -43,6 +44,19 @@ void _Exit(int status);
 void abort(void);
 int atexit(void (*fn)(void));
 char *getenv(const char *name);
+int setenv(const char *name, const char *value, int overwrite);
+int putenv(char *string);
+int unsetenv(const char *name);
+int clearenv(void);
+void v32_set_environ(char **envp);           /* where the kernel's environment block is handed over before main runs */
+
+long random(void);
+void srandom(unsigned seed);
+int rand_r(unsigned *seed);
+double drand48(void);
+long lrand48(void);
+void srand48(long seed);
+int mkstemp(char *tmpl);
 int system(const char *cmd);
 
 #endif

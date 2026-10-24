@@ -40,8 +40,8 @@ int selfhost_out[OUT_WORDS];
 
 /* the link's output is about a million words: it is not kept in the heap (growing a buffer to that size would need the old
  * and the new one at once) but streamed into this block of RAM, above the heap */
-#define SINK_BASE 0x2E0000
-#define SINK_END  0x3F0000
+#define SINK_BASE 0x304000
+#define SINK_END  0x3F8000
 static int sink_len;
 static void sink_put(int c)
 {

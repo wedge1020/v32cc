@@ -229,22 +229,112 @@ static int scan(struct src *in, const char *fmt, va_list ap)
                 assigned++;
             }
             break;
-        case 'f': case 'e': case 'g': case 'E': case 'G': case 'a': {
+        case 'f': case 'e': case 'g': case 'E': case 'G': case 'a': case 'A': case 'F': {
             int len = 0, seen_dot = 0, seen_e = 0, last_e = 0;
-            while ((c = next(in)) != EOF && len < 79 && (!width || len < width)) {
-                if ((c == '+' || c == '-') && (len == 0 || last_e)) {
+            num[0] = 0;
+            c = next(in);
+            if (c == '+' || c == '-') {
+                num[len++] = c;
+                c = next(in);
+            }
+            if (c == 'i' || c == 'I' || c == 'n' || c == 'N') {         /* inf, infinity, nan */
+                unsigned bits = 0;
+                int is_inf = c == 'i' || c == 'I', want = is_inf ? 3 : 3, got = 1;
+                const char *word = is_inf ? "inf" : "nan";
+                while (got < want && (c = next(in)) != EOF && (c | 32) == word[got])
+                    got++;
+                if (got < want)
+                    return assigned;
+                if (is_inf) {                                           /* the rest of "infinity" is optional */
+                    const char *rest = "inity";
+                    int r = 0;
+                    while (rest[r] && (c = next(in)) != EOF && (c | 32) == rest[r])
+                        r++;
+                    if (r < 5 && r > 0 && rest[r])
+                        ;                                               /* leave a partial "infin" consumed */
+                    else if (r == 0)
+                        back(in, c);
+                }
+                bits = is_inf ? 0x7F800000u : 0x7FC00000u;
+                if (num[0] == '-')
+                    bits |= 0x80000000u;
+                if (!suppress) {
+                    *va_arg(ap, unsigned *) = bits;
+                    assigned++;
+                }
+                break;
+            }
+            if (c == '0') {
+                int c2 = next(in);
+                if (c2 == 'x' || c2 == 'X') {                           /* %a input: 0x1.8p+1 */
+                    unsigned mant = 0;
+                    int exp2 = 0, nd = 0, dotseen = 0, any = 0, esign = 1, ev = 0;
+                    while ((c = next(in)) != EOF) {
+                        if (c == '.' && !dotseen) {
+                            dotseen = 1;
+                        } else if (digit_value(c) < 16) {
+                            any = 1;
+                            if (nd < 7) {                               /* 28 bits is enough for a float */
+                                mant = mant * 16 + digit_value(c);
+                                if (nd || mant)
+                                    nd++;
+                                if (dotseen)
+                                    exp2 -= 4;
+                            } else if (!dotseen) {
+                                exp2 += 4;
+                            }
+                        } else {
+                            break;
+                        }
+                    }
+                    if (!any)
+                        return assigned;
+                    if (c == 'p' || c == 'P') {
+                        c = next(in);
+                        if (c == '-' || c == '+') {
+                            esign = c == '-' ? -1 : 1;
+                            c = next(in);
+                        }
+                        while (c >= '0' && c <= '9') {
+                            ev = ev * 10 + (c - '0');
+                            c = next(in);
+                        }
+                        exp2 += esign * ev;
+                    }
+                    back(in, c);
+                    if (!suppress) {
+                        float f = (float)mant;
+                        while (exp2 > 0 && f < 3.0e38f) {
+                            f *= 2;
+                            exp2--;
+                        }
+                        while (exp2 < 0 && exp2 > -300) {
+                            f *= 0.5f;
+                            exp2++;
+                        }
+                        *va_arg(ap, float *) = num[0] == '-' ? -f : f;
+                        assigned++;
+                    }
+                    break;
+                }
+                num[len++] = '0';                                       /* a plain decimal number starting with 0 */
+                c = c2;
+            }
+            while (c != EOF && len < 79 && (!width || len < width)) {
+                if ((c == '+' || c == '-') && last_e) {
                     ;
                 } else if (c >= '0' && c <= '9') {
                     ;
                 } else if (c == '.' && !seen_dot && !seen_e) {
                     seen_dot = 1;
-                } else if ((c == 'e' || c == 'E') && !seen_e && len > 0) {
+                } else if ((c == 'e' || c == 'E') && !seen_e && len > 0 && num[len - 1] != '+' && num[len - 1] != '-') {
                     seen_e = 1;
                 } else {
                     break;
                 }
                 last_e = c == 'e' || c == 'E';
                 num[len++] = c;
+                c = next(in);
             }
             back(in, c);
             num[len] = 0;

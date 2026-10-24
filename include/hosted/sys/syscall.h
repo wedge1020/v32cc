@@ -1,0 +1,81 @@
+#ifndef _V32CC_HOSTED_SYS_SYSCALL_H
+#define _V32CC_HOSTED_SYS_SYSCALL_H
+/* The system calls the C library makes when it runs under an operating system (v32nix).  They go through the kernel's gate
+ * (see libc/kernel.c): up to three arguments, every argument and result one word; a call that needs more arguments takes a
+ * pointer to a block of them.  A negative result means failure: -1, or -errno (a small negative number, see <errno.h>).
+ *
+ * 1..23 are v32nix's numbers today (inc/syscall.h there); 24 and up are what the C library would like to find (see
+ * docs/POSIX.md for what each one does).  A kernel that numbers them differently only has to change this file. */
+
+#define SYS_fork       1
+#define SYS_exit       2
+#define SYS_wait       3                /* wait(int *status) */
+#define SYS_pipe       4
+#define SYS_read       5
+#define SYS_kill       6                /* kill(pid, sig): the signal is the second argument (xv6 ignores it) */
+#define SYS_exec       7                /* exec(path, argv, envp) */
+#define SYS_fstat      8
+#define SYS_chdir      9
+#define SYS_dup       10
+#define SYS_getpid    11
+#define SYS_sbrk      12
+#define SYS_sleep     13                /* in ticks, 1/60 s */
+#define SYS_uptime    14
+#define SYS_open      15                /* open(path, flags, mode) */
+#define SYS_write     16
+#define SYS_mknod     17
+#define SYS_unlink    18
+#define SYS_link      19
+#define SYS_mkdir     20                /* mkdir(path, mode) */
+#define SYS_close     21
+#define SYS_halt      22
+#define SYS_mount     23
+
+#define SYS_lseek     24                /* lseek(fd, offset, whence): offsets are in words */
+#define SYS_dup2      25
+#define SYS_waitpid   26                /* waitpid(pid, int *status, options) */
+#define SYS_getppid   27
+#define SYS_stat      28                /* stat(path, struct stat *), in the layout of <sys/stat.h> */
+#define SYS_lstat     29
+#define SYS_chmod     30
+#define SYS_chown     31                /* chown(path, uid, gid) */
+#define SYS_umask     32
+#define SYS_rename    33
+#define SYS_rmdir     34
+#define SYS_getcwd    35                /* getcwd(buf, size) */
+#define SYS_fcntl     36                /* fcntl(fd, cmd, arg) */
+#define SYS_ioctl     37                /* ioctl(fd, request, arg): termios, window size */
+#define SYS_time      38                /* seconds since 1970 */
+#define SYS_gettimeofday 39             /* gettimeofday(struct timeval *) */
+#define SYS_alarm     40                /* alarm(seconds): returns the seconds that were left */
+#define SYS_pause     41
+#define SYS_sigaction 42                /* sigaction(sig, const struct sigaction *, struct sigaction *) */
+#define SYS_sigprocmask 43              /* sigprocmask(how, const sigset_t *, sigset_t *) */
+#define SYS_sigreturn 44                /* leaves a signal handler (the handler returns to sa_restorer, which calls this) */
+#define SYS_sigpending 45
+#define SYS_sigsuspend 46
+#define SYS_setitimer 47                /* setitimer(which, const struct itimerval *, struct itimerval *) */
+#define SYS_getitimer 48
+#define SYS_select    49                /* select(int *block): nfds, readfds, writefds, exceptfds, timeout */
+#define SYS_poll      50                /* poll(struct pollfd *, nfds, timeout in ms) */
+#define SYS_getuid    51
+#define SYS_geteuid   52
+#define SYS_getgid    53
+#define SYS_getegid   54
+#define SYS_setuid    55
+#define SYS_setgid    56
+#define SYS_utime     57                /* utime(path, const struct utimbuf *) */
+#define SYS_symlink   58
+#define SYS_readlink  59                /* readlink(path, buf, size) */
+#define SYS_access    60
+#define SYS_truncate  61                /* truncate(path, length) */
+#define SYS_ftruncate 62
+#define SYS_fsync     63
+#define SYS_uname     64                /* uname(struct utsname *) */
+#define SYS_times     65                /* times(struct tms *): ticks */
+#define SYS_getpgrp   66
+#define SYS_setpgid   67
+#define SYS_setsid    68
+#define SYS_nice      69
+
+#endif

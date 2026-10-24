@@ -19,5 +19,18 @@
 #define LLONG_MIN (-2147483647 - 1)
 #define LLONG_MAX 2147483647
 #define ULLONG_MAX 4294967295u
+#define MB_LEN_MAX 1
+
+/* POSIX */
+#define SSIZE_MAX INT_MAX
+#define PATH_MAX 256
+#define NAME_MAX 30             /* v32nix: DIRSIZ */
+#define PIPE_BUF 256
+#define OPEN_MAX 16
+#define ARG_MAX 2048
+#define LINE_MAX 1024
+#define CHILD_MAX 16
+#define NGROUPS_MAX 8
+#define _POSIX_PATH_MAX 256
 
 #endif

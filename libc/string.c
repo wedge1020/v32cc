@@ -1,5 +1,6 @@
 /* string.c -- <string.h>.  Characters are words. */
 #include <string.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <errno.h>
 
@@ -227,20 +228,58 @@ char *strdup(const char *s)
 
 char *strerror(int e)
 {
+    static char other[32];
     switch (e) {
     case 0: return "no error";
     case EPERM: return "operation not permitted";
-    case ENOENT: return "no such file";
+    case ENOENT: return "no such file or directory";
+    case ESRCH: return "no such process";
+    case EINTR: return "interrupted system call";
     case EIO: return "input/output error";
-    case EBADF: return "bad file";
+    case ENXIO: return "no such device or address";
+    case E2BIG: return "argument list too long";
+    case ENOEXEC: return "exec format error";
+    case EBADF: return "bad file descriptor";
+    case ECHILD: return "no child processes";
+    case EAGAIN: return "resource temporarily unavailable";
     case ENOMEM: return "out of memory";
     case EACCES: return "permission denied";
+    case EFAULT: return "bad address";
+    case EBUSY: return "device or resource busy";
     case EEXIST: return "file exists";
+    case EXDEV: return "invalid cross-device link";
+    case ENODEV: return "no such device";
+    case ENOTDIR: return "not a directory";
+    case EISDIR: return "is a directory";
     case EINVAL: return "invalid argument";
+    case ENFILE: return "too many open files in system";
     case EMFILE: return "too many open files";
-    case ENOSPC: return "no space left";
-    case EDOM: return "argument out of domain";
-    case ERANGE: return "result out of range";
+    case ENOTTY: return "inappropriate ioctl for device";
+    case EFBIG: return "file too large";
+    case ENOSPC: return "no space left on device";
+    case ESPIPE: return "illegal seek";
+    case EROFS: return "read-only file system";
+    case EMLINK: return "too many links";
+    case EPIPE: return "broken pipe";
+    case EDOM: return "numerical argument out of domain";
+    case ERANGE: return "numerical result out of range";
+    case EDEADLK: return "resource deadlock avoided";
+    case ENAMETOOLONG: return "file name too long";
+    case ENOLCK: return "no locks available";
+    case ENOSYS: return "function not implemented";
+    case ENOTEMPTY: return "directory not empty";
+    case ELOOP: return "too many levels of symbolic links";
+    case EOVERFLOW: return "value too large for defined data type";
+    case EILSEQ: return "invalid or incomplete multibyte or wide character";
+    case ENOTSOCK: return "socket operation on non-socket";
+    case EAFNOSUPPORT: return "address family not supported by protocol";
+    case EADDRINUSE: return "address already in use";
+    case ENETUNREACH: return "network is unreachable";
+    case ECONNRESET: return "connection reset by peer";
+    case ENOTCONN: return "transport endpoint is not connected";
+    case ETIMEDOUT: return "connection timed out";
+    case ECONNREFUSED: return "connection refused";
     }
-    return "unknown error";
+    snprintf(other, sizeof other, "unknown error %d", e);
+    return other;
 }

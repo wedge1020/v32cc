@@ -1,5 +1,7 @@
 /* time.c -- <time.h>.  The console clock gives the year, the day of the year and the second of the day. */
 #include <time.h>
+#include <stdio.h>
+#include <string.h>
 
 static int port_date(void)
 {
@@ -52,10 +54,20 @@ static void civil_from_days(int z, int *y, int *m, int *d)
     *y += *m <= 2;
 }
 
+int __v32_have_kernel(void);
+int __v32_syscall(int n, int a, int b, int c);
+
 time_t time(time_t *t)
 {
-    int date = port_date();
-    time_t v = (days_from_civil(date >> 16, 1, 1) + (date & 0xFFFF)) * 86400 + port_time();
+    int date;
+    time_t v;
+    if (__v32_have_kernel() && (v = __v32_syscall(38, 0, 0, 0)) >= 0) {       /* SYS_time */
+        if (t)
+            *t = v;
+        return v;
+    }
+    date = port_date();
+    v = (days_from_civil(date >> 16, 1, 1) + (date & 0xFFFF)) * 86400 + port_time();
     if (t)
         *t = v;
     return v;
@@ -106,4 +118,157 @@ time_t mktime(struct tm *tm)
         y--;
     }
     return (days_from_civil(y, m + 1, 1) + tm->tm_mday - 1) * 86400 + tm->tm_hour * 3600 + tm->tm_min * 60 + tm->tm_sec;
+}
+
+struct tm *gmtime_r(const time_t *t, struct tm *out)
+{
+    *out = *gmtime(t);
+    return out;
+}
+
+struct tm *localtime_r(const time_t *t, struct tm *out) { return gmtime_r(t, out); }
+time_t timegm(struct tm *tm) { return mktime(tm); }
+void tzset(void) {}
+int daylight;
+long timezone;
+char *tzname[2] = { "UTC", "UTC" };
+
+static const char *day_name[7] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+static const char *month_name[12] = { "January", "February", "March", "April", "May", "June", "July", "August",
+                                      "September", "October", "November", "December" };
+
+char *asctime_r(const struct tm *tm, char *buf)
+{
+    /* "Sun Sep 16 01:03:52 1973\n" */
+    snprintf(buf, 26, "%.3s %.3s%3d %02d:%02d:%02d %d\n", day_name[(tm->tm_wday % 7 + 7) % 7], month_name[(tm->tm_mon % 12 + 12) % 12],
+             tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec, 1900 + tm->tm_year);
+    return buf;
+}
+
+char *asctime(const struct tm *tm)
+{
+    static char buf[32];
+    return asctime_r(tm, buf);
+}
+
+char *ctime_r(const time_t *t, char *buf)
+{
+    struct tm tm;
+    localtime_r(t, &tm);
+    return asctime_r(&tm, buf);
+}
+
+char *ctime(const time_t *t)
+{
+    static char buf[32];
+    return ctime_r(t, buf);
+}
+
+static size_t put(char *s, size_t max, size_t n, const char *text)
+{
+    while (*text && n + 1 < max)
+        s[n++] = *text++;
+    return n;
+}
+
+size_t strftime(char *s, size_t max, const char *fmt, const struct tm *tm)
+{
+    size_t n = 0;
+    char tmp[64];
+    const char *p;
+    if (max == 0)
+        return 0;
+    for (p = fmt; *p; p++) {
+        const char *text = tmp;
+        if (*p != '%') {
+            if (n + 1 >= max)
+                return 0;
+            s[n++] = *p;
+            continue;
+        }
+        p++;
+        if (*p == 'E' || *p == 'O')
+            p++;
+        switch (*p) {
+        case 'a': snprintf(tmp, sizeof tmp, "%.3s", day_name[tm->tm_wday % 7]); break;
+        case 'A': text = day_name[tm->tm_wday % 7]; break;
+        case 'b': case 'h': snprintf(tmp, sizeof tmp, "%.3s", month_name[tm->tm_mon % 12]); break;
+        case 'B': text = month_name[tm->tm_mon % 12]; break;
+        case 'c': snprintf(tmp, sizeof tmp, "%.3s %.3s%3d %02d:%02d:%02d %d", day_name[tm->tm_wday % 7], month_name[tm->tm_mon % 12],
+                           tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec, 1900 + tm->tm_year); break;
+        case 'C': snprintf(tmp, sizeof tmp, "%02d", (1900 + tm->tm_year) / 100); break;
+        case 'd': snprintf(tmp, sizeof tmp, "%02d", tm->tm_mday); break;
+        case 'D': snprintf(tmp, sizeof tmp, "%02d/%02d/%02d", tm->tm_mon + 1, tm->tm_mday, tm->tm_year % 100); break;
+        case 'e': snprintf(tmp, sizeof tmp, "%2d", tm->tm_mday); break;
+        case 'F': snprintf(tmp, sizeof tmp, "%d-%02d-%02d", 1900 + tm->tm_year, tm->tm_mon + 1, tm->tm_mday); break;
+        case 'H': snprintf(tmp, sizeof tmp, "%02d", tm->tm_hour); break;
+        case 'I': snprintf(tmp, sizeof tmp, "%02d", tm->tm_hour % 12 ? tm->tm_hour % 12 : 12); break;
+        case 'j': snprintf(tmp, sizeof tmp, "%03d", tm->tm_yday + 1); break;
+        case 'k': snprintf(tmp, sizeof tmp, "%2d", tm->tm_hour); break;
+        case 'l': snprintf(tmp, sizeof tmp, "%2d", tm->tm_hour % 12 ? tm->tm_hour % 12 : 12); break;
+        case 'm': snprintf(tmp, sizeof tmp, "%02d", tm->tm_mon + 1); break;
+        case 'M': snprintf(tmp, sizeof tmp, "%02d", tm->tm_min); break;
+        case 'n': text = "\n"; break;
+        case 'p': text = tm->tm_hour < 12 ? "AM" : "PM"; break;
+        case 'P': text = tm->tm_hour < 12 ? "am" : "pm"; break;
+        case 'r': snprintf(tmp, sizeof tmp, "%02d:%02d:%02d %s", tm->tm_hour % 12 ? tm->tm_hour % 12 : 12, tm->tm_min, tm->tm_sec,
+                           tm->tm_hour < 12 ? "AM" : "PM"); break;
+        case 'R': snprintf(tmp, sizeof tmp, "%02d:%02d", tm->tm_hour, tm->tm_min); break;
+        case 's': snprintf(tmp, sizeof tmp, "%d", (int)mktime((struct tm *)tm)); break;
+        case 'S': snprintf(tmp, sizeof tmp, "%02d", tm->tm_sec); break;
+        case 't': text = "\t"; break;
+        case 'T': case 'X': snprintf(tmp, sizeof tmp, "%02d:%02d:%02d", tm->tm_hour, tm->tm_min, tm->tm_sec); break;
+        case 'u': snprintf(tmp, sizeof tmp, "%d", tm->tm_wday ? tm->tm_wday : 7); break;
+        case 'w': snprintf(tmp, sizeof tmp, "%d", tm->tm_wday); break;
+        case 'x': snprintf(tmp, sizeof tmp, "%02d/%02d/%02d", tm->tm_mon + 1, tm->tm_mday, tm->tm_year % 100); break;
+        case 'y': snprintf(tmp, sizeof tmp, "%02d", tm->tm_year % 100); break;
+        case 'Y': snprintf(tmp, sizeof tmp, "%d", 1900 + tm->tm_year); break;
+        case 'z': text = "+0000"; break;
+        case 'Z': text = "UTC"; break;
+        case '%': text = "%"; break;
+        case 0: s[n] = 0; return n;
+        default: snprintf(tmp, sizeof tmp, "%%%c", *p); break;
+        }
+        {
+            size_t before = n;
+            n = put(s, max, n, text);
+            if (n - before < strlen(text))
+                return 0;
+        }
+    }
+    s[n] = 0;
+    return n;
+}
+
+int clock_gettime(int clock_id, struct timespec *ts)
+{
+    (void)clock_id;
+    ts->tv_sec = time(NULL);
+    ts->tv_nsec = (clock() % 60) * (1000000000 / 60);
+    return 0;
+}
+
+int nanosleep(const struct timespec *req, struct timespec *rem)
+{
+    extern int usleep(int);
+    if (rem) {
+        rem->tv_sec = 0;
+        rem->tv_nsec = 0;
+    }
+    return usleep((int)(req->tv_sec * 1000000 + req->tv_nsec / 1000));
+}
+
+/* the stock Vircon32 timing functions */
+int get_cycle_counter(void)
+{
+    asm { "in R0, TIM_CycleCounter" }
+}
+
+int get_frame_counter(void) { return port_frames(); }
+int get_date(void) { return port_date(); }
+int get_time(void) { return port_time(); }
+
+void end_frame(void)
+{
+    asm { "wait" }
 }

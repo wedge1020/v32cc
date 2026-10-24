@@ -457,14 +457,4 @@ void abort(void)
     _Exit(134);
 }
 
-char *getenv(const char *name)
-{
-    (void)name;
-    return NULL;
-}
 
-int system(const char *cmd)
-{
-    (void)cmd;
-    return 0;
-}

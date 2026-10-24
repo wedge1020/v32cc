@@ -15,7 +15,7 @@ the stock null convention (NULL is -1, a pointer is true when not NULL; `--null 
 stdlib (next-fit malloc, strtod, qsort), stdio (memory files, stdout/stdin hooks, exact float printf), math, time,
 setjmp, assert, errno, scanf; and, for programs on the console, the v32term terminal + gamepad + on-screen keyboard
 (`v32_stdio_terminal()`), curses, memory-card files behind stdio (`v32_card_use`, via the `v32_set_store` hook), stat/unistd/signal
-stubs, `#title`/`#version` (tests: t_libc_curses/scanf/store, tests/card.py; tests/rogue.py builds and plays v32cxx's Rogue demo).
+stubs (now a full POSIX layer for Molay's programs: docs/POSIX.md, examples/molay, tests/molay.py, `%a`), `#title`/`#version` (tests: t_libc_curses/scanf/store, tests/card.py; tests/rogue.py builds and plays v32cxx's Rogue demo).
 Self-hosting: v32cc built by v32cc runs on the console and compiles its own sources to byte-identical objects, and links them with the C library (`tests/selfhost.py --link`; ~954K words of assembly, streamed through `v32_file_sink` into RAM above the heap) -- also byte-identical. The console is run by
 (tests/selfhost.py, 14 files in ~10 s). docs/DESIGN.md describes the compiler.
 Tests: self-check programs (+ sep_link/multi_link, libc) each whole/separate/enhanced/cartridge (118 builds),

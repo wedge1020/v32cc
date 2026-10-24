@@ -116,3 +116,13 @@ yield function itself, and anything inside `asm` blocks. Objects built with the 
 `yield` and a `v32_yield_deadline` at link time. Cost per check: 5 to 6 instructions (the maintainer's estimate of 8 to 10 cycles
 holds). Critical sections (v32nix's spinlocks) still need a no-preempt guard on the scheduler's side: the compiler does not know about
 them (mark the code in between `no_yield`, or have `yield` return at once while the guard is set).
+
+## What v32nix is asked for by the C library (docs/POSIX.md)
+
+The POSIX layer of the C library (`libc/posix.c`, `kernel.c`) is written against the numbers in `include/hosted/sys/syscall.h`;
+`docs/POSIX.md` section 2 lists what each new call takes and gives.  In short: `-errno` results; `open(path, flags, mode)`
+with Linux flags; a full `struct stat`; `lseek dup2 waitpid getppid rename rmdir getcwd fcntl ioctl time gettimeofday alarm
+pause sigaction sigprocmask sigreturn setitimer select poll getuid... access utime symlink readlink truncate uname times`;
+termios in the console driver (`TCGETS`/`TCSETS`, canonical mode, `VMIN`/`VTIME`, `O_NONBLOCK` reads); signals with a
+delivery frame; `/etc/passwd`, `/etc/group` and `/var/run/utmp` on the root volume; the environment block passed by `exec`.
+The library falls back gracefully (and says `ENOSYS`) for everything the kernel does not have yet.

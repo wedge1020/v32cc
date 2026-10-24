@@ -26,5 +26,16 @@ char *strpbrk(const char *s, const char *accept);
 char *strtok(char *s, const char *delim);
 char *strdup(const char *s);
 char *strerror(int errnum);
+int strerror_r(int errnum, char *buf, size_t n);
+char *strtok_r(char *s, const char *delim, char **save);
+char *strsep(char **sp, const char *delim);
+char *strndup(const char *s, size_t n);
+char *stpcpy(char *dst, const char *src);
+size_t strlcpy(char *dst, const char *src, size_t size);
+size_t strlcat(char *dst, const char *src, size_t size);
+void *memccpy(void *dst, const void *src, int c, size_t n);
+int strcasecmp(const char *a, const char *b);
+int strncasecmp(const char *a, const char *b, size_t n);
+char *strsignal(int sig);
 
 #endif

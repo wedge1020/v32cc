@@ -2,10 +2,11 @@
  * include/hosted/v32term.h.  Linked only by programs that use it. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 #include <video.h>
 #include <input.h>
-#include <vircon32/time.h>      /* the console's own (the hosted <time.h> is the ISO one) */
 #include <v32term.h>
+
 
 /* ---- the screen ----------------------------------------------------------- */
 

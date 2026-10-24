@@ -89,7 +89,13 @@ def selftest(job):
     words = [int(x) for x in r.stdout.split()[:total]]
     get = lambda k: words[addr[k] - base]
     if get('trap') or not get('done') or get('status') != 0 or get('len') <= 0:
-        return False, f'FAIL  {name}: on the console: done={get("done")} status={get("status")} len={get("len")} trap={get("trap")}'
+        msg = f'FAIL  {name}: on the console: done={get("done")} status={get("status")} len={get("len")} trap={get("trap")}'
+        if 'log' in addr:
+            r = run([vrun, vbin, '-f', '20000000', '-a', str(addr['log']), '-d', '400'])
+            log = ''.join(chr(int(x)) for x in r.stdout.split()[:400] if 0 < int(x) < 128)
+            if log.strip():
+                msg += '\n      what the compiler said: ' + log.strip()[:400].replace('\n', '\n      ')
+        return False, msg
     n = get('len')
     first = addr['out'] - base
     out = ''.join(chr(c) for c in words[first:first + n])
@@ -124,11 +130,11 @@ def linktest(v32cc, v32as, vrun, work):
                 return 1
             objs.append(o)
             files['obj/' + f[:-2] + '.v32o'] = open(o).read()
-    # the compiler needs only the core of the C library (the terminal, curses, memory card and scanf members would just
-    # be more text for the console to read, and its heap is small)
+    # the compiler needs only the core of the C library (every other member would just be more text for the console to
+    # read, and its heap is small)
     core = os.path.join(work, 'libc-core.v32a')
     members = [os.path.join(ROOT, 'lib', 'obj', m + '.v32o') for m in
-               ('assert', 'ctype', 'errno', 'mainexit', 'math', 'setjmp', 'stdio', 'stdlib', 'string', 'time')]
+               ('ctype', 'errno', 'kernel', 'mainexit', 'stdio', 'stdlib', 'string', 'time')]
     r = run([v32cc, '--archive', *members, '-o', core])
     if r.returncode:
         print('FAIL  building the core C library:\n' + (r.stdout + r.stderr)[:500])
@@ -209,7 +215,7 @@ def main():
     os.makedirs(stage, exist_ok=True)
     # the files a compile may read, under the same relative names on the host and on the console
     tree = {}
-    for d, sub in (('include', 'inc'), ('include/hosted', 'inc/hosted'), ('src', 'src')):
+    for d, sub in (('include', 'inc'), ('include/hosted', 'inc/hosted'), ('include/hosted/sys', 'inc/hosted/sys'), ('src', 'src')):
         for f in os.listdir(os.path.join(ROOT, d)):
             if f.endswith('.h'):
                 tree[sub + '/' + f] = open(os.path.join(ROOT, d, f)).read()

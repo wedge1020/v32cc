@@ -18,7 +18,7 @@ struct __v32_vfile {
 };
 
 #define NFILES 16
-#define NVFILES 48
+#define NVFILES 160
 
 FILE __v32_stdio[3] = { { 4, 1 }, { 2, 2 }, { 3, 2 } };
 static FILE files[NFILES];
@@ -27,9 +27,22 @@ static void (*out_hook)(int);
 static int (*in_hook)(void);
 static void (*flush_hook)(void);
 static const struct v32_store *store;
+static int fd_checked;                  /* has it been decided whether stdin/stdout/stderr are descriptors? */
 
-void v32_set_stdout(void (*put)(int c)) { out_hook = put; }
-void v32_set_stdin(int (*get)(void)) { in_hook = get; }
+void v32_set_stdout(void (*put)(int c))
+{
+    out_hook = put;
+    fd_checked = 1;
+    __v32_stdio[1].kind = 2;
+    __v32_stdio[2].kind = 3;
+}
+
+void v32_set_stdin(int (*get)(void))
+{
+    in_hook = get;
+    fd_checked = 1;
+    __v32_stdio[0].kind = 4;
+}
 void v32_set_flush(void (*flush)(void)) { flush_hook = flush; }
 void v32_set_store(const struct v32_store *s) { store = s; }
 
@@ -137,6 +150,216 @@ static int vf_reserve(struct __v32_vfile *vf, int n)
     return 1;
 }
 
+
+/* -------------------------------------------------------- file descriptors */
+
+/* With an operating system (libc/kernel.c) a file opened with fopen is a descriptor, read and written through a buffer; so
+ * are stdin, stdout and stderr unless the program connected them to hooks.  Without one, files are the memory files. */
+#include <sys/syscall.h>
+#include <fcntl.h>
+
+int __v32_have_kernel(void);
+int __v32_syscall(int n, int a, int b, int c);
+int __v32_result(int r, int def);
+
+#define FDBUF 256
+static int fd_exit_registered;
+
+static int fd_is_tty(int fd)
+{
+    int t[64];
+    return __v32_syscall(SYS_ioctl, fd, 0x5401, (int)t) >= 0;     /* TCGETS */
+}
+
+static void fd_init(void)
+{
+    fd_checked = 1;
+    if (out_hook || in_hook || !__v32_have_kernel())
+        return;
+    __v32_stdio[0].kind = 5;
+    __v32_stdio[0].fd = 0;
+    __v32_stdio[0].bmode = _IOFBF;
+    __v32_stdio[1].kind = 5;
+    __v32_stdio[1].fd = 1;
+    __v32_stdio[1].bmode = fd_is_tty(1) ? _IOLBF : _IOFBF;
+    __v32_stdio[2].kind = 5;
+    __v32_stdio[2].fd = 2;
+    __v32_stdio[2].bmode = _IONBF;
+}
+
+static int fd_write_all(int fd, const int *p, int n)
+{
+    int r;
+    while (n > 0) {
+        r = __v32_result(__v32_syscall(SYS_write, fd, (int)p, n), EIO);
+        if (r <= 0)
+            return -1;
+        p += r;
+        n -= r;
+    }
+    return 0;
+}
+
+static int fd_flush(FILE *f)
+{
+    int r = 0;
+    if (f->wlen > 0) {
+        r = fd_write_all(f->fd, f->buf, f->wlen);
+        f->wlen = 0;
+        if (r < 0)
+            f->err = 1;
+    }
+    return r;
+}
+
+static void fd_flush_all(void)
+{
+    int i;
+    for (i = 0; i < 3; i++)
+        if (__v32_stdio[i].kind == 5)
+            fd_flush(&__v32_stdio[i]);
+    for (i = 0; i < NFILES; i++)
+        if (files[i].kind == 5)
+            fd_flush(&files[i]);
+}
+
+static int fd_buffer(FILE *f)
+{
+    if (f->buf)
+        return 1;
+    if (f->bmode == _IONBF)
+        return 0;
+    f->buf = (int *)malloc(FDBUF);
+    if (!f->buf)
+        return 0;
+    f->bcap = FDBUF;
+    if (!fd_exit_registered) {
+        fd_exit_registered = 1;
+        atexit(fd_flush_all);
+    }
+    return 1;
+}
+
+/* takes back what was read ahead and not used, so the descriptor's position is the stream's */
+static void fd_unread(FILE *f)
+{
+    if (f->rlen > f->rpos)
+        __v32_syscall(SYS_lseek, f->fd, f->rpos - f->rlen, SEEK_CUR);
+    f->rpos = f->rlen = 0;
+}
+
+static int fd_putc(int c, FILE *f)
+{
+    int one;
+    if (!(f->mode & 2)) {
+        f->err = 1;
+        errno = EBADF;
+        return EOF;
+    }
+    fd_unread(f);
+    if (!fd_buffer(f)) {
+        one = c;
+        if (fd_write_all(f->fd, &one, 1) < 0) {
+            f->err = 1;
+            return EOF;
+        }
+        return c;
+    }
+    f->buf[f->wlen++] = c;
+    if (f->wlen == f->bcap || (f->bmode == _IOLBF && c == '\n') || f->bmode == _IONBF)
+        if (fd_flush(f) < 0)
+            return EOF;
+    return c;
+}
+
+static int fd_getc(FILE *f)
+{
+    int n;
+    if (!(f->mode & 1)) {
+        f->err = 1;
+        errno = EBADF;
+        return EOF;
+    }
+    if (f->wlen)
+        fd_flush(f);
+    if (f->rpos >= f->rlen) {
+        if (f->fd == 0 && __v32_stdio[1].kind == 5)
+            fd_flush(&__v32_stdio[1]);              /* a prompt must be seen before the answer is waited for */
+        if (!f->buf) {
+            f->bmode = f->bmode == _IONBF ? _IONBF : _IOFBF;
+            f->buf = (int *)malloc(FDBUF);
+            f->bcap = f->buf ? FDBUF : 0;
+        }
+        if (!f->buf) {
+            int one;
+            n = __v32_result(__v32_syscall(SYS_read, f->fd, (int)&one, 1), EIO);
+            if (n <= 0) {
+                f->eof = n == 0;
+                f->err = n < 0;
+                return EOF;
+            }
+            return one;
+        }
+        n = __v32_result(__v32_syscall(SYS_read, f->fd, (int)f->buf, f->bcap), EIO);
+        if (n <= 0) {
+            f->eof = n == 0;
+            f->err = n < 0;
+            return EOF;
+        }
+        f->rpos = 0;
+        f->rlen = n;
+    }
+    return f->buf[f->rpos++];
+}
+
+static FILE *fd_stream(int fd, int rd, int wr, int app)
+{
+    int i;
+    FILE *f = NULL;
+    for (i = 0; i < NFILES; i++)
+        if (!files[i].kind) {
+            f = &files[i];
+            break;
+        }
+    if (!f) {
+        errno = EMFILE;
+        return NULL;
+    }
+    memset(f, 0, sizeof *f);
+    f->kind = 5;
+    f->mode = (rd ? 1 : 0) | (wr ? 2 : 0) | (app ? 4 : 0);
+    f->fd = fd;
+    f->bmode = _IOFBF;
+    return f;
+}
+
+int fileno(FILE *f)
+{
+    if (f->kind == 5)
+        return f->fd;
+    if (f->kind == 4)
+        return 0;
+    if (f->kind == 2)
+        return 1;
+    if (f->kind == 3)
+        return 2;
+    errno = EBADF;
+    return -1;
+}
+
+FILE *fdopen(int fd, const char *mode)
+{
+    int i, plus = 0;
+    for (i = 1; mode[i]; i++)
+        if (mode[i] == '+')
+            plus = 1;
+    if (fd < 0) {
+        errno = EBADF;
+        return NULL;
+    }
+    return fd_stream(fd, mode[0] == 'r' || plus, mode[0] != 'r' || plus, mode[0] == 'a');
+}
+
 FILE *fopen(const char *path, const char *mode)
 {
     int i, rd = 0, wr = 0, app = 0, plus = 0;
@@ -157,7 +380,18 @@ FILE *fopen(const char *path, const char *mode)
             break;
         }
     if (!f) { errno = EMFILE; return NULL; }
+    if (!fd_checked)
+        fd_init();
     vf = vf_find(path);
+    if (!vf && !store && __v32_have_kernel()) {
+        int flags = plus ? O_RDWR : (m == 'r' ? O_RDONLY : O_WRONLY), fd;
+        if (m == 'w') flags |= O_CREAT | O_TRUNC;
+        if (m == 'a') flags |= O_CREAT | O_APPEND;
+        fd = __v32_result(__v32_syscall(SYS_open, (int)path, flags, 0666), ENOENT);
+        if (fd < 0)
+            return NULL;
+        return fd_stream(fd, rd, wr, app);
+    }
     if (!vf && store) {
         /* not in memory: the backing store may have it (or, for writing, will get it) */
         int *data = NULL, len = 0, found = 0;
@@ -202,6 +436,22 @@ FILE *fopen(const char *path, const char *mode)
 int fclose(FILE *f)
 {
     int r = 0, i, others = 0;
+    if (f->kind == 5) {
+        int status = 0;
+        r = fd_flush(f);
+        if (__v32_result(__v32_syscall(SYS_close, f->fd, 0, 0), EBADF) < 0)
+            r = -1;
+        free(f->buf);
+        if (f->pid > 0)                         /* popen: the child's status is what pclose returns */
+            __v32_syscall(SYS_waitpid, f->pid, (int)&status, 0);
+        i = f->pid;
+        f->pid = status;
+        if (f >= files && f < files + NFILES)
+            f->kind = 0;
+        else
+            f->kind = 2;                        /* stdin/stdout/stderr closed: later output is dropped */
+        return i > 0 ? status : (r ? EOF : 0);
+    }
     if (f->kind == 1) {
         struct __v32_vfile *vf = f->vf;
         r = vf_sync(vf);
@@ -222,6 +472,10 @@ int fflush(FILE *f)
     int i, r = 0;
     if ((!f || f->kind == 2 || f->kind == 3) && flush_hook)
         flush_hook();
+    if (f && f->kind == 5)
+        return fd_flush(f) < 0 ? EOF : 0;
+    if (!f)
+        fd_flush_all();
     if (f && f->kind == 1)
         r = vf_sync(f->vf);
     else if (!f)
@@ -233,6 +487,10 @@ int fflush(FILE *f)
 
 int fputc(int c, FILE *f)
 {
+    if (!fd_checked)
+        fd_init();
+    if (f->kind == 5)
+        return fd_putc(c, f);
     if (f->kind == 2 || f->kind == 3) {
         if (out_hook)
             out_hook(c);
@@ -289,6 +547,10 @@ int fgetc(FILE *f)
         f->ungot = 0;
         return c;
     }
+    if (!fd_checked)
+        fd_init();
+    if (f->kind == 5)
+        return fd_getc(f);
     if (f->kind == 4) {
         c = in_hook ? in_hook() : EOF;
         if (c == EOF)
@@ -364,6 +626,16 @@ size_t fwrite(const void *buf, size_t size, size_t count, FILE *f)
 int fseek(FILE *f, long off, int whence)
 {
     long base;
+    if (f->kind == 5) {
+        if (fd_flush(f) < 0)
+            return -1;
+        if (whence == SEEK_CUR)
+            off -= f->rlen - f->rpos;
+        f->rpos = f->rlen = 0;
+        f->eof = 0;
+        f->ungot = 0;
+        return __v32_result(__v32_syscall(SYS_lseek, f->fd, (int)off, whence), ESPIPE) < 0 ? -1 : 0;
+    }
     if (f->kind != 1)
         return -1;
     base = whence == SEEK_CUR ? f->pos : whence == SEEK_END ? f->vf->len : 0;
@@ -375,7 +647,14 @@ int fseek(FILE *f, long off, int whence)
     return 0;
 }
 
-long ftell(FILE *f) { return f->kind == 1 ? f->pos - (f->ungot != 0) : -1; }
+long ftell(FILE *f)
+{
+    if (f->kind == 5) {
+        int at = __v32_result(__v32_syscall(SYS_lseek, f->fd, 0, SEEK_CUR), ESPIPE);
+        return at < 0 ? -1 : at - (f->rlen - f->rpos) + f->wlen - (f->ungot != 0);
+    }
+    return f->kind == 1 ? f->pos - (f->ungot != 0) : -1;
+}
 void rewind(FILE *f)
 {
     if (f->kind == 1)
@@ -388,12 +667,25 @@ int fsetpos(FILE *f, const fpos_t *pos) { return fseek(f, *pos, SEEK_SET); }
 int feof(FILE *f) { return f->eof; }
 int ferror(FILE *f) { return f->err; }
 void clearerr(FILE *f) { f->eof = f->err = 0; }
-int setvbuf(FILE *f, char *buf, int mode, size_t size) { (void)f; (void)buf; (void)mode; (void)size; return 0; }
+int setvbuf(FILE *f, char *buf, int mode, size_t size)
+{
+    (void)buf;
+    (void)size;
+    if (f->kind == 5 || f->kind == 2 || f->kind == 3) {
+        if (f->kind == 5) {
+            fd_flush(f);
+            f->bmode = mode;
+        }
+    }
+    return 0;
+}
 
 int remove(const char *path)
 {
     struct __v32_vfile *vf = vf_find(path);
     int r = -1;
+    if (!vf && !store && __v32_have_kernel())
+        return __v32_result(__v32_syscall(SYS_unlink, (int)path, 0, 0), ENOENT);
     if (vf && !vf->persist) {
         vf_drop(vf);
         return 0;
@@ -410,6 +702,8 @@ int rename(const char *from, const char *to)
 {
     struct __v32_vfile *vf = vf_find(from), *old;
     char *name;
+    if (!vf && !store && __v32_have_kernel())
+        return __v32_result(__v32_syscall(SYS_rename, (int)from, (int)to, 0), ENOENT);
     if (store && (!vf || vf->persist)) {
         int r;
         if (vf && vf_sync(vf) < 0)
@@ -656,10 +950,87 @@ static int strip_zeros(char *body, int n)
     return m + (n - e);
 }
 
+/* %a: hexadecimal floating point, 0x1.8p+1.  Like glibc, a float is shown as the double it converts to (a normalised
+ * value with at most 6 hexadecimal digits); a denormal float is normalised.  A precision rounds half to even. */
+static void format_hex_float(out_t *o, unsigned bits, int prec, int plus, int space, int alt, int width, int left, int zero_pad, int upper)
+{
+    char prefix[4];
+    char body[48 + 64];
+    int np = 0, n = 0, e, lead;
+    unsigned m = bits & 0x7FFFFF, frac;
+    static const char lo[] = "0123456789abcdef", up[] = "0123456789ABCDEF";
+    const char *hex = upper ? up : lo;
+
+    if (bits >> 31)
+        prefix[np++] = '-';
+    else if (plus)
+        prefix[np++] = '+';
+    else if (space)
+        prefix[np++] = ' ';
+    prefix[np++] = '0';
+    prefix[np++] = upper ? 'X' : 'x';
+    if (prec > 80)
+        prec = 80;
+    e = (int)((bits >> 23) & 0xFF);
+    if (e == 0 && m == 0) {
+        lead = 0;
+        frac = 0;
+        e = 0;
+    } else {
+        if (e == 0) {                       /* denormal: normalise */
+            e = -126;
+            while (!(m & 0x800000)) {
+                m <<= 1;
+                e--;
+            }
+            m &= 0x7FFFFF;
+        } else {
+            e -= 127;
+        }
+        lead = 1;
+        frac = m << 1;                      /* 24 bits: six hexadecimal digits */
+    }
+    if (prec >= 0 && prec < 6) {
+        unsigned drop = 24 - 4 * (unsigned)prec, rest = frac & ((1u << drop) - 1), half = 1u << (drop - 1);
+        unsigned kept = frac >> drop;
+        if (rest > half || (rest == half && ((prec ? kept : (unsigned)lead) & 1))) {
+            kept++;
+            if (prec == 0 || (kept >> (4 * prec))) {       /* carried out of the fraction into the leading digit */
+                kept = prec ? kept & ((1u << (4 * prec)) - 1) : 0;
+                lead++;
+            }
+        }
+        frac = kept << drop;
+    }
+    {
+        int ndig = prec < 0 ? 6 : prec, k, digits[6];
+        for (k = 0; k < 6; k++)
+            digits[k] = (int)((frac >> (20 - 4 * k)) & 15);
+        if (prec < 0)
+            while (ndig > 0 && digits[ndig - 1] == 0)      /* the shortest exact form */
+                ndig--;
+        body[n++] = (char)('0' + lead);
+        if (ndig > 0 || alt)
+            body[n++] = '.';
+        for (k = 0; k < ndig; k++)
+            body[n++] = k < 6 ? hex[digits[k]] : '0';
+    }
+    body[n++] = upper ? 'P' : 'p';
+    body[n++] = e < 0 ? '-' : '+';
+    if (e < 0)
+        e = -e;
+    if (e >= 100)
+        body[n++] = (char)('0' + e / 100);
+    if (e >= 10)
+        body[n++] = (char)('0' + (e / 10) % 10);
+    body[n++] = (char)('0' + e % 10);
+    field(o, prefix, np, body, n, 0, width, left, zero_pad);
+}
+
 static void format_float(out_t *o, float v, int conv, int prec, int plus, int space, int alt, int width, int left, int zero_pad)
 {
     char sign[2];
-    int nsign = 0, k, len, n, upper = conv == 'F' || conv == 'E' || conv == 'G';
+    int nsign = 0, k, len, n, upper = conv == 'F' || conv == 'E' || conv == 'G' || conv == 'A';
     char d[NLIMB * 4 + 8];
     char body[NLIMB * 4 + 40];
     unsigned bits = *(unsigned *)&v;
@@ -674,6 +1045,10 @@ static void format_float(out_t *o, float v, int conv, int prec, int plus, int sp
     if (((bits >> 23) & 0xFF) == 0xFF) {
         const char *t = (bits & 0x7FFFFF) ? (upper ? "NAN" : "nan") : (upper ? "INF" : "inf");
         field(o, sign, nsign, t, 3, 0, width, left, 0);
+        return;
+    }
+    if (conv == 'a' || conv == 'A') {
+        format_hex_float(o, bits, prec, plus, space, alt, width, left, zero_pad, conv == 'A');
         return;
     }
     if (prec < 0)
@@ -831,7 +1206,7 @@ static void vformat(out_t *o, const char *fmt, va_list ap)
             field(o, "", 0, s, n, 0, width, left, 0);
             break;
         }
-        case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': {
+        case 'f': case 'F': case 'e': case 'E': case 'g': case 'G': case 'a': case 'A': {
             float v = va_arg(ap, double);
             format_float(o, v, conv, prec, plus, space, alt, width, left, zero && !left);
             break;
@@ -949,3 +1324,93 @@ int snprintf(char *buf, size_t size, const char *fmt, ...)
 }
 
 void setbuf(FILE *f, char *buf) { (void)f; (void)buf; }
+
+/* ------------------------------------------------------------- extras */
+
+ssize_t getdelim(char **line, size_t *n, int delim, FILE *f)
+{
+    size_t len = 0;
+    int c;
+    if (!line || !n) {
+        errno = EINVAL;
+        return -1;
+    }
+    if (!*line || *n == 0) {
+        *n = 120;
+        *line = (char *)malloc(*n);
+        if (!*line)
+            return -1;
+    }
+    while ((c = fgetc(f)) != EOF) {
+        if (len + 2 > *n) {
+            char *p = (char *)realloc(*line, *n * 2);
+            if (!p)
+                return -1;
+            *line = p;
+            *n *= 2;
+        }
+        (*line)[len++] = (char)c;
+        if (c == delim)
+            break;
+    }
+    if (len == 0)
+        return -1;
+    (*line)[len] = 0;
+    return (ssize_t)len;
+}
+
+ssize_t getline(char **line, size_t *n, FILE *f) { return getdelim(line, n, '\n', f); }
+
+int vdprintf(int fd, const char *fmt, va_list ap)
+{
+    va_list ap2;
+    int n;
+    char *buf;
+    va_copy(ap2, ap);
+    n = vsnprintf(NULL, 0, fmt, ap2);
+    va_end(ap2);
+    buf = (char *)malloc((size_t)n + 1);
+    if (!buf)
+        return -1;
+    vsnprintf(buf, (size_t)n + 1, fmt, ap);
+    n = n > 0 && __v32_result(__v32_syscall(SYS_write, fd, (int)buf, n), EIO) < 0 ? -1 : n;
+    free(buf);
+    return n;
+}
+
+int dprintf(int fd, const char *fmt, ...)
+{
+    va_list ap;
+    int r;
+    va_start(ap, fmt);
+    r = vdprintf(fd, fmt, ap);
+    va_end(ap);
+    return r;
+}
+
+int fseeko(FILE *f, off_t off, int whence) { return fseek(f, off, whence); }
+off_t ftello(FILE *f) { return (off_t)ftell(f); }
+int getc_unlocked(FILE *f) { return fgetc(f); }
+int putc_unlocked(int c, FILE *f) { return fputc(c, f); }
+int getchar_unlocked(void) { return fgetc(stdin); }
+int putchar_unlocked(int c) { return fputc(c, stdout); }
+
+char *tmpnam(char *s)
+{
+    static char name[L_tmpnam];
+    static int counter;
+    char *p = s ? s : name;
+    snprintf(p, L_tmpnam, "/tmp/tmp%d", ++counter);
+    return p;
+}
+
+FILE *tmpfile(void)
+{
+    char name[L_tmpnam];
+    FILE *f;
+    tmpnam(name);
+    f = fopen(name, "w+");
+    if (f)
+        remove(name);
+    return f;
+}

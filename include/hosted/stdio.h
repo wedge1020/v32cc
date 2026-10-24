@@ -2,17 +2,24 @@
 #define _V32CC_HOSTED_STDIO_H
 #include <stddef.h>
 #include <stdarg.h>
+#include <sys/types.h>
 
 /* Files are in memory.  stdout and stderr call the hook set with v32_set_stdout (one character at a time; nothing
  * is lost or shown without one).  stdin reads from the hook set with v32_set_stdin (-1 at the end).  Other files
  * are created with fopen("w") or registered by the environment with v32_file_add. */
 struct __v32_vfile;
 typedef struct {
-    int kind;                   /* 0 free, 1 memory file, 2 stdout, 3 stderr, 4 stdin */
+    int kind;                   /* 0 free, 1 memory file, 2 stdout, 3 stderr, 4 stdin, 5 file descriptor */
     int mode;                   /* 1 read, 2 write, 4 append */
     struct __v32_vfile *vf;     /* the file's contents (memory files) */
     int pos;
     int eof, err, ungot;
+    int fd;                     /* kind 5: the descriptor (the kernel's) */
+    int *buf;                   /* kind 5: the buffer, bcap words, of which ... */
+    int bcap, rpos, rlen;       /*   ... rpos..rlen have been read and not used yet, */
+    int wlen;                   /*   ... and wlen are waiting to be written */
+    int bmode;                  /*   _IOFBF, _IOLBF or _IONBF */
+    int pid;                    /*   popen: the child */
 } FILE;
 typedef int fpos_t;
 
@@ -60,6 +67,26 @@ int rename(const char *from, const char *to);
 void perror(const char *s);
 int setvbuf(FILE *f, char *buf, int mode, size_t size);
 void setbuf(FILE *f, char *buf);
+
+int fileno(FILE *f);
+FILE *fdopen(int fd, const char *mode);
+FILE *popen(const char *cmd, const char *mode);
+int pclose(FILE *f);
+FILE *tmpfile(void);
+char *tmpnam(char *s);
+ssize_t getline(char **line, size_t *n, FILE *f);
+ssize_t getdelim(char **line, size_t *n, int delim, FILE *f);
+int dprintf(int fd, const char *fmt, ...);
+int vdprintf(int fd, const char *fmt, va_list ap);
+int fseeko(FILE *f, off_t off, int whence);
+off_t ftello(FILE *f);
+int getc_unlocked(FILE *f);
+int putc_unlocked(int c, FILE *f);
+int getchar_unlocked(void);
+int putchar_unlocked(int c);
+#define P_tmpdir "/tmp"
+#define L_tmpnam 32
+#define TMP_MAX 10000
 
 int printf(const char *fmt, ...);
 int fprintf(FILE *f, const char *fmt, ...);

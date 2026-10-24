@@ -118,6 +118,11 @@ chtype mvwinch(WINDOW *win, int y, int x);
 char *unctrl(chtype ch);
 int mvcur(int old_y, int old_x, int new_y, int new_x);
 int beep(void);
+int flash(void);
+int napms(int ms);                      /* wait that many milliseconds (to the nearest frame) */
+int waddnstr(WINDOW *win, const char *s, int n);
+int winsch(WINDOW *win, chtype ch);
+int wdelch(WINDOW *win);
 int flushinp(void);
 int baudrate(void);
 int erasechar(void);
@@ -152,6 +157,14 @@ int killchar(void);
 #define getbegyx(win, y, x)   (y = (win)->_begy, x = (win)->_begx)
 
 /* Terminal modes: nothing to switch on a console. */
+#define curs_set(v)           (1)
+#define attrset(a)            (stdscr->_attrs = (a), OK)
+#define wattrset(w, a)        ((w)->_attrs = (a), OK)
+#define addnstr(s, n)         waddnstr(stdscr, s, n)
+#define insch(c)              winsch(stdscr, c)
+#define delch()               wdelch(stdscr)
+#define mvinsch(y, x, c)      (wmove(stdscr, y, x), winsch(stdscr, c))
+#define mvdelch(y, x)         (wmove(stdscr, y, x), wdelch(stdscr))
 #define raw()                 (OK)
 #define noraw()               (OK)
 #define cbreak()              (OK)

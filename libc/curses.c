@@ -549,3 +549,46 @@ int killchar(void)
 {
     return 21;      /* ^U */
 }
+
+int flash(void)
+{
+    return OK;
+}
+
+int napms(int ms)
+{
+    int frames = (ms * 60 + 999) / 1000;
+    while (frames-- > 0)
+        v32term_frame();
+    return OK;
+}
+
+int waddnstr(WINDOW *win, const char *s, int n)
+{
+    while (*s != '\0' && n-- != 0)
+        if (waddch(win, (chtype)(*s++ & A_CHARTEXT)) == ERR)
+            return ERR;
+    return OK;
+}
+
+/* insert a character at the cursor: the rest of the line moves right */
+int winsch(WINDOW *win, chtype ch)
+{
+    int x;
+
+    for (x = win->_maxx - 1; x > win->_curx; x--)
+        curses_put(win, win->_cury, x, win->_cells[win->_cury * win->_stride + x - 1]);
+    curses_put(win, win->_cury, win->_curx, ch | win->_attrs);
+    return OK;
+}
+
+/* delete the character at the cursor: the rest of the line moves left */
+int wdelch(WINDOW *win)
+{
+    int x;
+
+    for (x = win->_curx; x < win->_maxx - 1; x++)
+        curses_put(win, win->_cury, x, win->_cells[win->_cury * win->_stride + x + 1]);
+    curses_put(win, win->_cury, win->_maxx - 1, ' ');
+    return OK;
+}
