@@ -108,9 +108,12 @@ struct, union, array and function type are represented by their address.
 
 * **Memory operands** are described by a `Mem` (frame slot, global + offset, register + offset) so that loads, stores and
   address computations share one path.
-* **Binary operations**: the left operand is in `Rr`, the right is evaluated into `R(r+1)`. When the right operand needs more
-  registers than are left (`regs_needed`), the left value is parked in a frame temporary and the operands are swapped back
-  with a pseudo-node (`ND_PREG`). Calls spill the live registers the same way.
+* **Registers and spilling**: `regs_needed` gives an upper bound, per node and cached, of the registers an expression uses from
+  the one it is evaluated in. `gen_expr` compares it with what is left: if the subtree would run past `R10`, the registers that
+  hold earlier results are saved in frame temporaries, the subtree is evaluated from `R0`, and the result is moved into place.
+  A binary operation whose right operand does not fit parks the left value in a temporary instead and swaps the operands back
+  with a pseudo-node (`ND_PREG`), which needs no more than the registers of one operation at a time. Calls spill the live
+  registers around the call.
 * **Conditions** (`gen_branch`) turn `&&`, `||`, `!` and comparisons directly into jumps; a pointer condition compares with
   `NULL`; floats go through `cfb`.
 * **`switch`** uses a comparison chain, or, for five or more dense cases, a table of code addresses placed inline after the

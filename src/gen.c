@@ -164,6 +164,8 @@ static int is_agg_like(Type *t)
 
 static int need_udivmod;
 static void gen_expr(Node *n, int r);
+static void gen_expr_core(Node *n, int r);
+static int regs_needed(Node *n);
 static void gen_stmt(Node *n, int is_tail);
 static void gen_yield_point(void);
 static void gen_branch(Node *n, int r, const char *label, int jump_if);
@@ -649,26 +651,68 @@ static void gen_binop_core(NodeKind op, Type *t, int r, Node *rhs)
     }
 }
 
-/* Registers needed to evaluate n (a safe over-estimate: the depth of the tree). */
+/* An upper bound of the registers evaluating n needs, counted from the one it is evaluated in: n at Rr touches Rr ..
+ * R(r+need-1).  It is computed from the tree (each node holds the results of its earlier operands while it evaluates
+ * the later ones, and has some scratch of its own) and cached in the node. */
 static int regs_needed(Node *n)
 {
     int m = 0, v;
     Node *a;
     if (!n)
         return 0;
-    if (n->kind == ND_NUM || n->kind == ND_FNUM || n->kind == ND_VAR || n->kind == ND_PREG)
-        return 1;
-    m = regs_needed(n->lhs);
-    v = n->rhs ? regs_needed(n->rhs) + 1 : 0;
-    if (v > m) m = v;
-    v = regs_needed(n->cond); if (v > m) m = v;
-    v = regs_needed(n->then); if (v > m) m = v;
-    v = regs_needed(n->els); if (v > m) m = v;
-    for (a = n->args; a; a = a->next) {
-        v = regs_needed(a) + 1;
-        if (v > m) m = v;
+    if (n->regs)
+        return n->regs;
+    switch (n->kind) {
+    case ND_NUM: case ND_FNUM: case ND_VAR: case ND_PREG: case ND_FRAME: case ND_MEMZERO: case ND_NULL_EXPR:
+    case ND_STMT_EXPR:                  /* the statements inside spill by themselves, at their own base */
+        m = 1;
+        break;
+    case ND_COND:
+        m = regs_needed(n->cond);
+        v = regs_needed(n->then); if (v > m) m = v;
+        v = regs_needed(n->els); if (v > m) m = v;
+        if (m < 2) m = 2;
+        break;
+    case ND_COMMA: case ND_LOGAND: case ND_LOGOR:
+        m = regs_needed(n->lhs);
+        v = regs_needed(n->rhs); if (v > m) m = v;
+        if (m < 2) m = 2;
+        break;
+    case ND_ASSIGN:
+        m = regs_needed(n->lhs);
+        v = 1 + regs_needed(n->rhs); if (v > m) m = v;
+        if (m < 3) m = 3;
+        break;
+    case ND_OPASSIGN:
+        m = regs_needed(n->lhs);
+        v = 2 + regs_needed(n->rhs); if (v > m) m = v;
+        if (m < 5) m = 5;
+        break;
+    case ND_INCDEC:
+        m = regs_needed(n->lhs);
+        if (m < 4) m = 4;
+        break;
+    case ND_FUNCALL:
+        m = regs_needed(n->lhs) + 1;
+        for (a = n->args; a; a = a->next) {
+            v = regs_needed(a) + 1;
+            if (v > m) m = v;
+        }
+        if (m < 4) m = 4;
+        break;
+    case ND_CAST: case ND_DEREF: case ND_MEMBER: case ND_ADDR: case ND_NOT: case ND_BITNOT: case ND_NEG:
+        m = regs_needed(n->lhs);
+        if (m < 3) m = 3;               /* conversions and struct copies use two more */
+        break;
+    default:
+        /* binary operations and comparisons (division, shifts and comparisons of unsigned values use a third register) */
+        m = regs_needed(n->lhs);
+        v = regs_needed(n->rhs) + 1; if (v > m) m = v;
+        if (m < 4) m = 4;
+        break;
     }
-    return m < 1 ? 1 : m;
+    n->regs = m;
+    return m;
 }
 
 /* lhs is in Rr; the right operand is evaluated into R(r+1).  When the right operand needs more registers than
@@ -676,7 +720,7 @@ static int regs_needed(Node *n)
 static void gen_binop(NodeKind op, Type *t, int r, Node *rhs)
 {
     int need = rhs->kind == ND_NUM || rhs->kind == ND_FNUM ? 0 : regs_needed(rhs);
-    if (r + need > LAST_REG && r + 1 <= LAST_REG) {
+    if (r + need > LAST_REG && r + 1 <= LAST_REG && rhs->kind != ND_PREG) {
         int t0 = temp_cur, tmp = alloc_temp(1);
         Node *pre = xalloc(sizeof(Node));
         emit("mov [BP%+d], R%d", tmp, r);
@@ -880,7 +924,28 @@ static void gen_zero_obj(Obj *o)
     emit("sets");
 }
 
+/* Evaluates n into Rr.  When n (as the estimate sees it) would run past the last register from r, the registers that
+ * hold earlier results are saved in the frame and n is evaluated from R0, then moved into place. */
 static void gen_expr(Node *n, int r)
+{
+    int need = regs_needed(n);
+    if (r > 0 && r <= LAST_REG && r + need - 1 > LAST_REG) {
+        int i, t0 = temp_cur, saved[LAST_REG + 1];
+        for (i = 0; i < r; i++) {
+            saved[i] = alloc_temp(1);
+            emit("mov [BP%+d], R%d", saved[i], i);
+        }
+        gen_expr_core(n, 0);
+        emit("mov R%d, R0", r);
+        for (i = 0; i < r; i++)
+            emit("mov R%d, [BP%+d]", i, saved[i]);
+        temp_cur = t0;
+        return;
+    }
+    gen_expr_core(n, r);
+}
+
+static void gen_expr_core(Node *n, int r)
 {
     char ib[32];
     Mem m;

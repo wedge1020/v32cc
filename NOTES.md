@@ -7,7 +7,7 @@ link errors with file:line, warning kinds (--warn-error=kind, -Wkind, -Wno-kind,
 attributes (naked/used/no_yield/noreturn take effect; noinline is accepted),
 asm {sym}/{&sym}/mov Rn,{&local} (several per line), __builtin_frame/return_address(0), -g (.debug CSV;
 `v32as --map` makes the C-line file for v32sim), #texture/#sound + --rom-xml, __atomic_*/__sync_*/
-<stdatomic.h>, jump tables, unsigned<->float, register spilling for binary operations, main(argc,argv) via
+<stdatomic.h>, jump tables, unsigned<->float, register spilling (any expression: a node that does not fit in the registers left saves the live ones and runs from R0), main(argc,argv) via
 v32_main_args and v32_main_exit, ROM const data, unsigned div/mod.
 The stock Vircon32 headers ship unmodified in include/vircon32 (default include path, BSD 3-clause); pointers follow
 the stock null convention (NULL is -1, a pointer is true when not NULL; `--null 0` for ISO).
@@ -22,7 +22,6 @@ differences), tests/linkerr.py, tools/nixcheck.py (v32nix: kernel, user programs
 
 TODO (in rough order of value):
   * (v32nix's proposals P-C9 --warn-error=kind and P-C1 --yield-points are done; P-C5 --origin was declined upstream)
-  * register spilling beyond binary operations (assignments, calls, ?: still stop at 11 registers)
   * link on the console too (the self-hosted compile is done; a console `v32cc` link needs a bigger heap than 2M words)
   * peephole optimisation belongs in the separate `v32opt` tool
   * real 64-bit long long; truncating plain char/short (they are whole words on purpose)

@@ -322,6 +322,7 @@ struct Node {
 
     Vec asm_parts;              /* ND_ASM: AsmLine* entries */
     int line;                   /* source line, for debug info */
+    int regs;                   /* registers an expression needs (gen.c's estimate, cached; 0 = not computed) */
     int backward_target;        /* ND_LABEL: a goto after it jumps back here (a --yield-points site) */
 };
 
