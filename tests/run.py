@@ -34,6 +34,8 @@ def main():
         cdir = os.path.join(here, 'c')
         for f in sorted(os.listdir(cdir)):
             p = os.path.join(cdir, f)
+            if f.endswith('.c') and 'CARD --' in open(p).read(60):
+                continue                        # needs a memory card: tests/card.py
             if f.endswith('.c') or os.path.isdir(p):
                 args.append(p)
     os.makedirs(work, exist_ok=True)

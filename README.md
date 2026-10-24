@@ -30,7 +30,8 @@ v32as game.asm                           # -> game.vbin
   programs written for the stock `compile` build as they are; `NULL` is -1 and pointers are true when not `NULL`, as there.
 * An **ISO C library** (`--hosted`): `string.h ctype.h stdlib.h stdio.h math.h time.h setjmp.h errno.h assert.h`, built by
   v32cc itself into an archive. There is no terminal or file system on the console, so `stdout` goes through a hook and
-  files live in memory (see [include/hosted/README.md](include/hosted/README.md)).
+  files live in memory (see [include/hosted/README.md](include/hosted/README.md)), plus, for programs on the console, a text terminal,
+  curses, memory-card files and `scanf` (same file).
 * **Self-hosting**: v32cc compiled by v32cc runs on the console (in the emulator) and compiles C files to the same objects
   as the host build (`tests/selfhost.py`).
 * Warnings have kinds (`--list-warnings`): `--warn-error` or `--warn-error=kind,-kind`, `-Wkind`, `-Wno-kind`. `--yield-points[=N]` inserts

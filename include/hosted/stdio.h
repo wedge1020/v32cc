@@ -59,6 +59,7 @@ int remove(const char *path);
 int rename(const char *from, const char *to);
 void perror(const char *s);
 int setvbuf(FILE *f, char *buf, int mode, size_t size);
+void setbuf(FILE *f, char *buf);
 
 int printf(const char *fmt, ...);
 int fprintf(FILE *f, const char *fmt, ...);
@@ -69,9 +70,30 @@ int vfprintf(FILE *f, const char *fmt, va_list ap);
 int vsprintf(char *buf, const char *fmt, va_list ap);
 int vsnprintf(char *buf, size_t n, const char *fmt, va_list ap);
 
+int scanf(const char *fmt, ...);
+int fscanf(FILE *f, const char *fmt, ...);
+int sscanf(const char *s, const char *fmt, ...);
+int vscanf(const char *fmt, va_list ap);
+int vfscanf(FILE *f, const char *fmt, va_list ap);
+int vsscanf(const char *s, const char *fmt, va_list ap);
+
 /* the environment's side */
 void v32_set_stdout(void (*put)(int c));        /* stdout and stderr */
 void v32_set_stdin(int (*get)(void));
+/* A backing store makes files outlive the program (the console's memory card, see card.c; an operating system's disk).
+ * A file that is not in memory is looked for there when it is opened, and written back when it is closed, flushed or
+ * rewound.  Every function returns 0 for success and -1 for failure with errno set, except load: 1 found (data is
+ * malloc'ed and the caller's), 0 there is no such file. */
+struct v32_store {
+    int (*load)(const char *name, int **data, int *len);
+    int (*save)(const char *name, const int *data, int len);
+    int (*erase)(const char *name);
+    int (*rename)(const char *from, const char *to);
+    int (*size)(const char *name);                  /* the file's length in words, or -1 */
+    int (*writable)(void);                          /* can files be created? */
+};
+void v32_set_store(const struct v32_store *s);
+void v32_set_flush(void (*flush)(void));        /* called by fflush(stdout), fflush(stderr) and fflush(NULL) */
 void v32_file_add(const char *name, const int *data, int len);          /* a file that exists before the program runs */
 const int *v32_file_data(const char *name, int *len);                   /* NULL if there is no such file */
 void v32_file_sink(const char *name, void (*put)(int c));               /* a file that is written but not kept: put() gets each word */

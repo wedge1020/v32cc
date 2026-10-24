@@ -11,6 +11,7 @@
 
 const char *opt_entry = "main";
 Vec rom_textures, rom_sounds;
+char *rom_title, *rom_version;
 int opt_allow_undefined;
 int opt_bios;
 Vec opt_keep;

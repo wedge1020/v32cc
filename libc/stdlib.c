@@ -446,6 +446,7 @@ void _Exit(int status)
 
 void exit(int status)
 {
+    __v32_exit_status = status;
     while (n_exit_fns)
         exit_fns[--n_exit_fns]();
     _Exit(status);

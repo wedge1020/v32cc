@@ -1196,6 +1196,37 @@ static Token *preprocess2(Token *tok)
             continue;
         }
 
+        if (tok_equal(tok, "title") || tok_equal(tok, "version")) {
+            /* #title "text" / #version 1.0 (v32c++): the ROM's name and version.  The last one seen wins. */
+            int is_title = tok_equal(tok, "title");
+            Token *t = tok->next;
+            Buf pb;
+            memset(&pb, 0, sizeof pb);
+            if (is_title && t->kind == TK_STR && !t->at_bol) {
+                int i;
+                for (i = 0; i < t->slen; i++)
+                    buf_putc(&pb, t->sdata[i]);
+                t = t->next;
+            } else if (!is_title && !t->at_bol && t->kind != TK_EOF) {
+                for (; !t->at_bol && t->kind != TK_EOF; t = t->next)
+                {
+                    int k;
+                    for (k = 0; k < t->len; k++)
+                        buf_putc(&pb, t->loc[k]);
+                }
+            } else {
+                error_tok(tok, is_title ? "#title needs a string" : "#version needs a version number");
+            }
+            if (is_title)
+                rom_title = buf_take(&pb);
+            else
+                rom_version = buf_take(&pb);
+            while (!t->at_bol && t->kind != TK_EOF)
+                t = t->next;
+            tok = t;
+            continue;
+        }
+
         if (tok_equal(tok, "ident") || tok_equal(tok, "sccs")) {
             while (!tok->at_bol && tok->kind != TK_EOF)
                 tok = tok->next;

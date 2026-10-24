@@ -1,7 +1,7 @@
 // vrun: minimal headless runner for testing v32cc output on the real
 // Vircon32 CPU core (ComputerSoftware/DesktopEmulator/ConsoleLogic).
 //
-//   vrun --bios BIOS.v32 --cart CART.v32 [--memc CARD] [-f frames] [-d count] [-a addr]
+//   vrun --bios BIOS.v32 --cart CART.v32 [--memc CARD] [--keys "10:A 14: 20:^>"] [-f frames] [-d count] [-a addr]
 //   vrun prog.vbin [-f frames] [-d count] [-a addr]   prog.vbin: `assemble -b` output,
 //                                              loaded as the BIOS ROM
 // Runs until the CPU halts (or `frames` frames), then prints the first
@@ -26,7 +26,7 @@ int main(int argc, char** argv)
     Callbacks::UnloadBiosTexture = [](){};
     Callbacks::LogLine = [](const std::string&){};
     Callbacks::ThrowException = [](const std::string& s){ fprintf(stderr, "vrun: %s\n", s.c_str()); exit(2); };
-    const char *vbin = nullptr, *bios = nullptr, *cart = nullptr, *memc = nullptr;
+    const char *vbin = nullptr, *bios = nullptr, *cart = nullptr, *memc = nullptr, *keys = nullptr;
     int frames = 600, dump = 16, start = 0;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "-f") && i + 1 < argc) frames = atoi(argv[++i]);
@@ -35,6 +35,7 @@ int main(int argc, char** argv)
         else if (!strcmp(argv[i], "--bios") && i + 1 < argc) bios = argv[++i];
         else if (!strcmp(argv[i], "--cart") && i + 1 < argc) cart = argv[++i];
         else if (!strcmp(argv[i], "--memc") && i + 1 < argc) memc = argv[++i];
+        else if (!strcmp(argv[i], "--keys") && i + 1 < argc) keys = argv[++i];
         else if (argv[i][0] != '-' && !vbin) vbin = argv[i];
         else { fprintf(stderr, "vrun: bad argument %s\n", argv[i]); return 2; }
     }
@@ -65,7 +66,26 @@ int main(int argc, char** argv)
     }
     con.SetPower(true);
     int f = 0;
-    for (; f < frames && !con.IsCPUHalted(); f++) con.RunNextFrame();
+    // --keys "10:A 14: 20:^>" : from frame 10 hold A, from 14 nothing, from 20 up and right (< > ^ v S A B X Y L R)
+    std::vector<std::pair<int, std::string>> script;
+    for (const char *p = keys; p && *p;) {
+        while (*p == ' ') p++;
+        if (!*p) break;
+        int at = (int)strtol(p, (char **)&p, 10);
+        if (*p == ':') p++;
+        std::string held;
+        while (*p && *p != ' ') held += *p++;
+        script.emplace_back(at, held);
+    }
+    if (keys) con.SetGamepadConnection(0, true);
+    for (; f < frames && !con.IsCPUHalted(); f++) {
+        for (auto &e : script) if (e.first == f) {
+            const char *names = "<>^vSABXYLR";
+            for (int b = 0; b < 11; b++)
+                con.SetGamepadControl(0, (V32::GamepadControls)b, e.second.find(names[b]) != std::string::npos);
+        }
+        con.RunNextFrame();
+    }
     if (memc && con.HasMemoryCard()) con.SaveMemoryCard();
     for (int i = 0; i < dump; i++) printf("%d\n", con.RAM.Memory[start + i].AsInteger);
     printf("STATUS %s\n", con.IsCPUHalted() ? "halted" : "timeout");

@@ -13,6 +13,8 @@ struct __v32_vfile {
     int len, cap;
     int owned;                  /* data was malloc'ed here (else it belongs to the environment: copy before writing) */
     void (*sink)(int);          /* v32_file_sink: writes go to this function, nothing is kept */
+    int persist;                /* lives in the backing store (v32_set_store): written back when closed or flushed */
+    int dirty;                  /* changed since it was last written back */
 };
 
 #define NFILES 16
@@ -23,9 +25,13 @@ static FILE files[NFILES];
 static struct __v32_vfile vfiles[NVFILES];
 static void (*out_hook)(int);
 static int (*in_hook)(void);
+static void (*flush_hook)(void);
+static const struct v32_store *store;
 
 void v32_set_stdout(void (*put)(int c)) { out_hook = put; }
 void v32_set_stdin(int (*get)(void)) { in_hook = get; }
+void v32_set_flush(void (*flush)(void)) { flush_hook = flush; }
+void v32_set_store(const struct v32_store *s) { store = s; }
 
 static struct __v32_vfile *vf_find(const char *name)
 {
@@ -45,6 +51,7 @@ static struct __v32_vfile *vf_create(const char *name)
             vfiles[i].data = NULL;
             vfiles[i].len = vfiles[i].cap = vfiles[i].owned = 0;
             vfiles[i].sink = NULL;
+            vfiles[i].persist = vfiles[i].dirty = 0;
             return vfiles[i].name ? &vfiles[i] : NULL;
         }
     return NULL;
@@ -57,8 +64,20 @@ static void vf_drop(struct __v32_vfile *vf)
     free(vf->name);
     vf->name = NULL;
     vf->sink = NULL;
+    vf->persist = vf->dirty = 0;
     vf->data = NULL;
     vf->len = vf->cap = vf->owned = 0;
+}
+
+/* writes a changed file of the backing store back; 0, or -1 with errno set */
+static int vf_sync(struct __v32_vfile *vf)
+{
+    if (!vf->persist || !vf->dirty || !store)
+        return 0;
+    if (store->save(vf->name, vf->data, vf->len) < 0)
+        return -1;
+    vf->dirty = 0;
+    return 0;
 }
 
 void v32_file_add(const char *name, const int *data, int len)
@@ -139,11 +158,32 @@ FILE *fopen(const char *path, const char *mode)
         }
     if (!f) { errno = EMFILE; return NULL; }
     vf = vf_find(path);
+    if (!vf && store) {
+        /* not in memory: the backing store may have it (or, for writing, will get it) */
+        int *data = NULL, len = 0, found = 0;
+        if (m != 'w') {
+            found = store->load(path, &data, &len);
+            if (found < 0)
+                return NULL;
+        } else if (store->writable() < 0) {
+            return NULL;
+        }
+        if (found || m != 'r') {
+            vf = vf_create(path);
+            if (!vf) { free(data); errno = ENOSPC; return NULL; }
+            vf->persist = 1;
+            vf->data = data;
+            vf->len = vf->cap = len;
+            vf->owned = data != NULL;
+            vf->dirty = !found;                 /* "w" and "a" bring the file into being, even if nothing is written */
+        }
+    }
     if (m == 'r' && !vf) { errno = ENOENT; return NULL; }
     if (!vf) {
         vf = vf_create(path);
         if (!vf) { errno = ENOSPC; return NULL; }
     } else if (m == 'w') {
+        vf->dirty = 1;
         vf->len = vf->sink ? 0 : vf->len;
         if (vf->owned)
             free(vf->data);
@@ -161,15 +201,34 @@ FILE *fopen(const char *path, const char *mode)
 
 int fclose(FILE *f)
 {
-    if (f->kind == 1)
+    int r = 0, i, others = 0;
+    if (f->kind == 1) {
+        struct __v32_vfile *vf = f->vf;
+        r = vf_sync(vf);
         f->kind = 0;
-    return 0;
+        if (vf->persist) {                      /* the store has it: no need to keep a copy in memory once nobody has it open */
+            for (i = 0; i < NFILES; i++)
+                if (files[i].kind == 1 && files[i].vf == vf)
+                    others = 1;
+            if (!others && !vf->dirty)
+                vf_drop(vf);
+        }
+    }
+    return r ? EOF : 0;
 }
 
 int fflush(FILE *f)
 {
-    (void)f;
-    return 0;
+    int i, r = 0;
+    if ((!f || f->kind == 2 || f->kind == 3) && flush_hook)
+        flush_hook();
+    if (f && f->kind == 1)
+        r = vf_sync(f->vf);
+    else if (!f)
+        for (i = 0; i < NFILES; i++)
+            if (files[i].kind == 1 && vf_sync(files[i].vf) < 0)
+                r = -1;
+    return r ? EOF : 0;
 }
 
 int fputc(int c, FILE *f)
@@ -200,6 +259,7 @@ int fputc(int c, FILE *f)
     f->vf->data[f->pos++] = c;
     if (f->pos > f->vf->len)
         f->vf->len = f->pos;
+    f->vf->dirty = 1;
     return c;
 }
 
@@ -316,7 +376,13 @@ int fseek(FILE *f, long off, int whence)
 }
 
 long ftell(FILE *f) { return f->kind == 1 ? f->pos - (f->ungot != 0) : -1; }
-void rewind(FILE *f) { fseek(f, 0, SEEK_SET); f->err = 0; }
+void rewind(FILE *f)
+{
+    if (f->kind == 1)
+        vf_sync(f->vf);                 /* a file kept open for good (a score file) is written back here */
+    fseek(f, 0, SEEK_SET);
+    f->err = 0;
+}
 int fgetpos(FILE *f, fpos_t *pos) { *pos = (int)ftell(f); return *pos < 0 ? -1 : 0; }
 int fsetpos(FILE *f, const fpos_t *pos) { return fseek(f, *pos, SEEK_SET); }
 int feof(FILE *f) { return f->eof; }
@@ -327,18 +393,36 @@ int setvbuf(FILE *f, char *buf, int mode, size_t size) { (void)f; (void)buf; (vo
 int remove(const char *path)
 {
     struct __v32_vfile *vf = vf_find(path);
-    if (!vf) {
-        errno = ENOENT;
-        return -1;
+    int r = -1;
+    if (vf && !vf->persist) {
+        vf_drop(vf);
+        return 0;
     }
-    vf_drop(vf);
-    return 0;
+    if (vf)
+        vf_drop(vf);
+    if (store)
+        return store->erase(path);
+    errno = ENOENT;
+    return r;
 }
 
 int rename(const char *from, const char *to)
 {
     struct __v32_vfile *vf = vf_find(from), *old;
     char *name;
+    if (store && (!vf || vf->persist)) {
+        int r;
+        if (vf && vf_sync(vf) < 0)
+            return -1;
+        r = store->rename(from, to);
+        if (r == 0) {
+            if (vf)
+                vf_drop(vf);
+            if ((old = vf_find(to)) != NULL)
+                vf_drop(old);
+        }
+        return r;
+    }
     if (!vf) {
         errno = ENOENT;
         return -1;
@@ -354,6 +438,15 @@ int rename(const char *from, const char *to)
     free(vf->name);
     vf->name = name;
     return 0;
+}
+
+/* the length of a file in words, or -1 if there is no such file (memory files first, then the backing store) */
+int __v32_file_size(const char *path)
+{
+    struct __v32_vfile *vf = vf_find(path);
+    if (vf)
+        return vf->len;
+    return store ? store->size(path) : -1;
 }
 
 void perror(const char *s)
@@ -854,3 +947,5 @@ int snprintf(char *buf, size_t size, const char *fmt, ...)
     va_end(ap);
     return n;
 }
+
+void setbuf(FILE *f, char *buf) { (void)f; (void)buf; }

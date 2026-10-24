@@ -170,10 +170,12 @@ static void write_rom_xml(const char *xml_path, const char *output)
     if (!fp)
         fatal("cannot open output file \"%s\"", xml_path);
     title[strlen(title) - 1] = 0;           /* replace_ext(.., "") leaves the dot */
+    if (rom_title)
+        title = rom_title;
     if (strlen(title) > 63)
         title[63] = 0;
     fprintf(fp, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\" ?>\n<rom-definition version=\"1.0\">\n");
-    fprintf(fp, "    <rom type=\"%s\" title=\"%s\" version=\"1.0\" />\n", opt_bios ? "bios" : "cartridge", title);
+    fprintf(fp, "    <rom type=\"%s\" title=\"%s\" version=\"%s\" />\n", opt_bios ? "bios" : "cartridge", title, rom_version ? rom_version : "1.0");
     fprintf(fp, "    <binary path=\"%s\" />\n    <textures>\n", vbin);
     for (i = 0; i < rom_textures.len; i++)
         fprintf(fp, "        <texture path=\"%s\" />\n", (char *)rom_textures.data[i]);

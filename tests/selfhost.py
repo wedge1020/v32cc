@@ -124,7 +124,16 @@ def linktest(v32cc, v32as, vrun, work):
                 return 1
             objs.append(o)
             files['obj/' + f[:-2] + '.v32o'] = open(o).read()
-    files['lib/libc.v32a'] = open(os.path.join(ROOT, 'lib', 'libc.v32a')).read()
+    # the compiler needs only the core of the C library (the terminal, curses, memory card and scanf members would just
+    # be more text for the console to read, and its heap is small)
+    core = os.path.join(work, 'libc-core.v32a')
+    members = [os.path.join(ROOT, 'lib', 'obj', m + '.v32o') for m in
+               ('assert', 'ctype', 'errno', 'mainexit', 'math', 'setjmp', 'stdio', 'stdlib', 'string', 'time')]
+    r = run([v32cc, '--archive', *members, '-o', core])
+    if r.returncode:
+        print('FAIL  building the core C library:\n' + (r.stdout + r.stderr)[:500])
+        return 1
+    files['lib/libc.v32a'] = open(core).read()
     for rel, text in files.items():
         open(os.path.join(stage, rel), 'w').write(text)
     args = ['v32cc', '--null', '0', '-k', 'v32_main_exit', '-w', '-o', 'out.asm', *sorted(files)]
