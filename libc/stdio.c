@@ -12,6 +12,7 @@ struct __v32_vfile {
     int *data;
     int len, cap;
     int owned;                  /* data was malloc'ed here (else it belongs to the environment: copy before writing) */
+    void (*sink)(int);          /* v32_file_sink: writes go to this function, nothing is kept */
 };
 
 #define NFILES 16
@@ -43,6 +44,7 @@ static struct __v32_vfile *vf_create(const char *name)
             vfiles[i].name = strdup(name);
             vfiles[i].data = NULL;
             vfiles[i].len = vfiles[i].cap = vfiles[i].owned = 0;
+            vfiles[i].sink = NULL;
             return vfiles[i].name ? &vfiles[i] : NULL;
         }
     return NULL;
@@ -54,6 +56,7 @@ static void vf_drop(struct __v32_vfile *vf)
         free(vf->data);
     free(vf->name);
     vf->name = NULL;
+    vf->sink = NULL;
     vf->data = NULL;
     vf->len = vf->cap = vf->owned = 0;
 }
@@ -68,6 +71,18 @@ void v32_file_add(const char *name, const int *data, int len)
         vf->data = (int *)data;
         vf->len = vf->cap = len;
     }
+}
+
+/* A file whose contents are not kept: every word written to it goes to put(), len counts them.  For a program's biggest
+ * output, which the environment would rather collect itself than have a copy of in the heap. */
+void v32_file_sink(const char *name, void (*put)(int c))
+{
+    struct __v32_vfile *vf = vf_find(name);
+    if (vf)
+        vf_drop(vf);
+    vf = vf_create(name);
+    if (vf)
+        vf->sink = put;
 }
 
 const int *v32_file_data(const char *name, int *len)
@@ -129,6 +144,7 @@ FILE *fopen(const char *path, const char *mode)
         vf = vf_create(path);
         if (!vf) { errno = ENOSPC; return NULL; }
     } else if (m == 'w') {
+        vf->len = vf->sink ? 0 : vf->len;
         if (vf->owned)
             free(vf->data);
         vf->data = NULL;
@@ -166,6 +182,11 @@ int fputc(int c, FILE *f)
     if (f->kind != 1 || !(f->mode & 2)) {
         f->err = 1;
         return EOF;
+    }
+    if (f->vf->sink) {
+        f->vf->sink(c);
+        f->vf->len++;
+        return c;
     }
     if (f->mode & 4)
         f->pos = f->vf->len;

@@ -203,8 +203,9 @@ static Obj *new_object(const char *key, int is_func)
     return o;
 }
 
-Program *read_object(const char *data, const char *name)
+Program *read_object(char *data, const char *name)
 {
+    char *buffer = data;
     Rd rd;
     Program *prog = xalloc(sizeof(Program));
     Obj head, *tail = &head;
@@ -218,7 +219,7 @@ Program *read_object(const char *data, const char *name)
     memset(&pend, 0, sizeof pend);
     memset(&local, 0, sizeof local);
     memset(&ext, 0, sizeof ext);
-    rd.p = xstrdup(data);
+    rd.p = data;
     rd.name = name;
     line = rd_line(&rd);
     if (!line || strcmp(line, V32O_MAGIC))
@@ -408,6 +409,7 @@ Program *read_object(const char *data, const char *name)
                 }
     }
     prog->globals = head.next;
+    free(buffer);                   /* nothing points into it: names, code and keys were copied */
     return prog;
 }
 

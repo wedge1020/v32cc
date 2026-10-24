@@ -74,5 +74,6 @@ void v32_set_stdout(void (*put)(int c));        /* stdout and stderr */
 void v32_set_stdin(int (*get)(void));
 void v32_file_add(const char *name, const int *data, int len);          /* a file that exists before the program runs */
 const int *v32_file_data(const char *name, int *len);                   /* NULL if there is no such file */
+void v32_file_sink(const char *name, void (*put)(int c));               /* a file that is written but not kept: put() gets each word */
 
 #endif

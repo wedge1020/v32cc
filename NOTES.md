@@ -14,7 +14,7 @@ the stock null convention (NULL is -1, a pointer is true when not NULL; `--null 
 `--hosted`: an ISO C library (libc/, include/hosted/, built into lib/libc*.v32a by `make -C src`): string, ctype,
 stdlib (next-fit malloc, strtod, qsort), stdio (memory files, stdout/stdin hooks, exact float printf), math, time,
 setjmp, assert, errno.
-Self-hosting: v32cc built by v32cc runs on the console and compiles its own sources to byte-identical objects
+Self-hosting: v32cc built by v32cc runs on the console and compiles its own sources to byte-identical objects, and links them with the C library (`tests/selfhost.py --link`; ~954K words of assembly, streamed through `v32_file_sink` into RAM above the heap) -- also byte-identical. The console is run by
 (tests/selfhost.py, 14 files in ~10 s). docs/DESIGN.md describes the compiler.
 Tests: self-check programs (+ sep_link/multi_link, libc) each whole/separate/enhanced/cartridge (118 builds),
 stock-dialect differential tests (tests/stock) and the stock compiler's own Tests (30/34 identical, 4 known
@@ -22,7 +22,6 @@ differences), tests/linkerr.py, tools/nixcheck.py (v32nix: kernel, user programs
 
 TODO (in rough order of value):
   * (v32nix's proposals P-C9 --warn-error=kind and P-C1 --yield-points are done; P-C5 --origin was declined upstream)
-  * link on the console too (the self-hosted compile is done; a console `v32cc` link needs a bigger heap than 2M words)
   * peephole optimisation belongs in the separate `v32opt` tool
   * real 64-bit long long; truncating plain char/short (they are whole words on purpose)
 Known limits: int8_t..uint16_t wrap but still take a word; plain char/short do not wrap; long long is 32-bit; RAM assumed zeroed at start-up; division by zero

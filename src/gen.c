@@ -1902,9 +1902,11 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
     Obj *img_exit_hook = im->exit_hook;
     Buf text;
     Buf pre;
-    int i, any_init = 0;
+    Buf init_fn;
+    int i, any_init = 0, stream = !opt_debug_info;
     char *s;
     img = im;
+    memset(&init_fn, 0, sizeof init_fn);
     memset(&text, 0, sizeof text);
     memset(&pre, 0, sizeof pre);
     memset(&rodata, 0, sizeof rodata);
@@ -1927,32 +1929,14 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
             }
         }
         if (any_init) {
-            buf_puts(&text, "__global_scope_initialization:\n");
-            buf_puts(&text, "  push BP\n  mov BP, SP\n");
-            buf_puts(&text, initf.data);
-            buf_puts(&text, "  mov SP, BP\n  pop BP\n  ret\n\n");
+            buf_puts(&init_fn, "__global_scope_initialization:\n");
+            buf_puts(&init_fn, "  push BP\n  mov BP, SP\n");
+            buf_puts(&init_fn, initf.data);
+            buf_puts(&init_fn, "  mov SP, BP\n  pop BP\n  ret\n\n");
         }
     }
 
-    {
-        int any_udivmod = 0;
-        for (i = 0; i < im->funcs.len; i++) {
-            Obj *fn = im->funcs.data[i];
-            if (!fn->asm_text)
-                gen_function_text(fn);
-            if (fn->uses_udivmod)
-                any_udivmod = 1;
-            buf_puts(&text, relocate_text(fn, fn->asm_text));
-        }
-        need_udivmod = any_udivmod;
-    }
-
-    if (need_udivmod)
-        buf_puts(&text, udivmod_routine);
-
-    for (i = 0; i < im->rom.len; i++)
-        gen_rom_object(im->rom.data[i]);
-
+    /* the start of the program: it does not depend on the code, so it is known first */
     if (opt_bios) {
         buf_puts(&pre, "; hardware error vector\n");
         buf_printf(&pre, "  call %s\n  wait\n  hlt\n\n", im->error_handler->label);
@@ -1971,15 +1955,58 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
     }
     buf_putc(&pre, '\n');
 
-    if (rodata.len) {
-        buf_puts(&text, "; read-only data\n");
-        buf_puts(&text, rodata.data);
+    /* Without -g the text goes to the file as it is made (a big program is a megabyte or more, and so is every copy of
+     * it); with -g it is collected, because the debug lines have to be interpreted and removed afterwards. */
+    if (stream) {
+        fputs(pre.data, fp);
+        fputs(init_fn.data ? init_fn.data : "", fp);
+    } else {
+        buf_puts(&text, init_fn.data ? init_fn.data : "");
     }
+
+    {
+        int any_udivmod = 0;
+        for (i = 0; i < im->funcs.len; i++) {
+            Obj *fn = im->funcs.data[i];
+            char *code;
+            if (!fn->asm_text)
+                gen_function_text(fn);
+            if (fn->uses_udivmod)
+                any_udivmod = 1;
+            code = relocate_text(fn, fn->asm_text);
+            if (stream)
+                fputs(code, fp);
+            else
+                buf_puts(&text, code);
+            free(code);
+            free(fn->asm_text);
+            fn->asm_text = NULL;
+        }
+        need_udivmod = any_udivmod;
+    }
+
+    if (need_udivmod) {
+        if (stream)
+            fputs(udivmod_routine, fp);
+        else
+            buf_puts(&text, udivmod_routine);
+    }
+
+    for (i = 0; i < im->rom.len; i++)
+        gen_rom_object(im->rom.data[i]);
+
+    if (rodata.len) {
+        if (stream) {
+            fputs("; read-only data\n", fp);
+            fputs(rodata.data, fp);
+        } else {
+            buf_puts(&text, "; read-only data\n");
+            buf_puts(&text, rodata.data);
+        }
+    }
+    if (stream)
+        return;
     buf_puts(&pre, text.data ? text.data : "");
     s = buf_take(&pre);
-    if (!opt_debug_info) {
-        fputs(s, fp);
-        return;
-    }
     write_with_debug(s, fp, asm_path);
 }

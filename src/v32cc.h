@@ -466,7 +466,7 @@ char *sym_key(Obj *o);                  /* key naming o inside its unit; "~..." 
 int objfile_is_object(const char *data);
 int objfile_is_archive(const char *data);
 void write_object(Program *prog, FILE *fp);
-Program *read_object(const char *data, const char *name);
+Program *read_object(char *data, const char *name);   /* takes the buffer: parses it in place and frees it */
 void write_archive(Vec *names, Vec *datas, FILE *fp);
 void read_archive(const char *data, Vec *names, Vec *datas);
 

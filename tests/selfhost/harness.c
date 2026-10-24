@@ -20,15 +20,46 @@ extern const char *selfhost_outname;
 #ifndef OUT_WORDS
 #define OUT_WORDS 400000
 #endif
+/* what the compiler printed (messages): the host shows it when something went wrong */
+#define LOG_WORDS 4000
+int selfhost_log_len;
+int selfhost_log[LOG_WORDS];
+
+static void log_hook(int c)
+{
+    if (selfhost_log_len < LOG_WORDS)
+        selfhost_log[selfhost_log_len++] = c;
+}
+
 int selfhost_done;
 int selfhost_status;
 int selfhost_len;
 int selfhost_trap;
+const int *selfhost_outp;           /* where the output file is (always set; for outputs too big for selfhost_out) */
 int selfhost_out[OUT_WORDS];
+
+/* the link's output is about a million words: it is not kept in the heap (growing a buffer to that size would need the old
+ * and the new one at once) but streamed into this block of RAM, above the heap */
+#define SINK_BASE 0x2E0000
+#define SINK_END  0x3F0000
+static int sink_len;
+static void sink_put(int c)
+{
+    if (SINK_BASE + sink_len < SINK_END)
+        ((int *)SINK_BASE)[sink_len] = c;
+    sink_len++;
+}
 
 char **v32_main_args(int *argc, char **argv)
 {
     int i;
+    v32_set_stdout(log_hook);
+#ifdef SINK
+    v32_set_heap((void *)0x0C0000, (void *)(SINK_BASE - 1));
+    v32_file_sink(selfhost_outname, sink_put);
+#else
+    v32_set_heap((void *)0x100000, (void *)(0x3F0000 - 1));      /* all RAM above 1M words but the last 64K, for the stack */
+#endif
     for (i = 0; i < selfhost_nfiles; i++)
         v32_file_add(selfhost_names[i], (const int *)selfhost_data[i], selfhost_lens[i]);
     *argc = selfhost_nargs;
@@ -39,12 +70,17 @@ void v32_main_exit(int status)
 {
     int len = 0;
     const int *data = v32_file_data(selfhost_outname, &len);
+#ifdef SINK
+    data = (const int *)SINK_BASE;
+    len = sink_len;
+#endif
     selfhost_status = status;
+    selfhost_outp = data;
     if (data && len <= OUT_WORDS) {
         memcpy(selfhost_out, data, len);
         selfhost_len = len;
     } else {
-        selfhost_len = data ? -2 : -1;      /* no output file / too big for the buffer */
+        selfhost_len = data ? len : -1;     /* no output file / too big for the buffer: the host reads it at selfhost_outp */
     }
     selfhost_done = 1;
     exit(status);

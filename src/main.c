@@ -360,11 +360,13 @@ int main(int argc, char **argv)
                     memset(&mn, 0, sizeof mn);
                     memset(&md, 0, sizeof md);
                     read_archive(d, &mn, &md);
+                    free(d);
                     for (m = 0; m < mn.len; m++)
                         vec_push(&archives, read_object(md.data[m], xformat("%s(%s)", path, (char *)mn.data[m])));
                 }
                 continue;
             }
+            free(d);                    /* a C source: the tokenizer reads it again */
         }
         if (opt_verbose)
             fprintf(stderr, "compiling %s\n", path);

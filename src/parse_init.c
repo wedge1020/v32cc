@@ -94,17 +94,27 @@ static void skip_excess_element(Token **rest, Token *tok)
 
 static void string_initializer(Token **rest, Token *tok, Initializer *init)
 {
-    int len, i;
+    int len, i, total = 0, n = 0;
+    int *data;
+    Token *t;
+    /* adjacent string literals are one literal */
+    for (t = tok; t->kind == TK_STR; t = t->next)
+        total += t->slen;
+    data = xalloc(sizeof(int) * (size_t)(total + 1));
+    for (t = tok; t->kind == TK_STR; t = t->next) {
+        memcpy(data + n, t->sdata, sizeof(int) * (size_t)t->slen);
+        n += t->slen;
+    }
     if (init->is_flexible) {
-        Initializer *n = new_initializer(array_of(init->ty->base, tok->slen + 1), 0);
-        *init = *n;
+        Initializer *ni = new_initializer(array_of(init->ty->base, total + 1), 0);
+        *init = *ni;
     }
     len = init->ty->array_len;
-    if (len < tok->slen + 1 && len != tok->slen)
+    if (len < total + 1 && len != total)
         warn_kind(tok, "excess-initializer", "initializer-string for array of %d is too long", len);
-    for (i = 0; i < len && i <= tok->slen; i++)
-        init->children[i]->expr = new_num(i < tok->slen ? tok->sdata[i] : 0, tok);
-    *rest = tok->next;
+    for (i = 0; i < len && i <= total; i++)
+        init->children[i]->expr = new_num(i < total ? data[i] : 0, tok);
+    *rest = t;
 }
 
 static int count_array_init_elements(Token *tok, Type *ty)
