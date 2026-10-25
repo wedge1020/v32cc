@@ -129,6 +129,16 @@ static Obj *new_obj_(const char *name, Type *ty)
     return o;
 }
 
+/* a local, a parameter or the hidden return pointer: dies with the function (VM-3) */
+static Obj *new_local_obj(const char *name, Type *ty)
+{
+    Obj *o = fn_alloc(sizeof(Obj));
+    int n = (int)strlen(name);
+    o->name = memcpy(fn_alloc((size_t)n + 1), name, (size_t)n + 1);
+    o->ty = ty;
+    return o;
+}
+
 void note_ref(Obj *o)
 {
     Vec *refs = NULL;
@@ -145,7 +155,7 @@ void note_ref(Obj *o)
 
 Obj *new_lvar(const char *name, Type *ty)
 {
-    Obj *v = new_obj_(name, ty);
+    Obj *v = new_local_obj(name, ty);
     int sz = type_words(ty);
     if (ty->kind == TY_ARRAY || ty->kind == TY_STRUCT || ty->kind == TY_UNION)
         sz = ty->size;
@@ -571,6 +581,12 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr)
 
 /* ----------------------------------------------------------- declarators */
 
+/* the token after a parameter list says whether it can be a definition's (names needed) or not */
+static int is_proto_end(Token *t)
+{
+    return tok_equal(t, ";") || tok_equal(t, ",") || tok_equal(t, "=");
+}
+
 static Type *func_params(Token **rest, Token *tok, Type *ret)
 {
     Type head, *cur = &head;
@@ -581,11 +597,15 @@ static Type *func_params(Token **rest, Token *tok, Type *ret)
     memset(&head, 0, sizeof head);
     if (tok_equal(tok, "void") && tok_equal(tok->next, ")")) {
         *rest = tok->next->next;
+        if (cur_arena == arena_permanent() && is_proto_end(*rest))
+            return intern_func(ret, NULL, 0, 0);
         fn = func_type(ret);
         return fn;
     }
     if (tok_equal(tok, ")")) {
         *rest = tok->next;
+        if (cur_arena == arena_permanent() && is_proto_end(*rest))
+            return intern_func(ret, NULL, 0, 1);
         fn = func_type(ret);
         fn->is_oldstyle = 1;
         return fn;
@@ -601,7 +621,7 @@ static Type *func_params(Token **rest, Token *tok, Type *ret)
                 break;
             }
             p = copy_type(ty_int);
-            p->name = tok;
+            p->name = keep_token(tok);
             p->next = NULL;
             cur = cur->next = p;
             tok = tok->next;
@@ -613,37 +633,71 @@ static Type *func_params(Token **rest, Token *tok, Type *ret)
         fn->is_oldstyle = 1;            /* callers see no prototype: no argument count check */
         return fn;
     }
-    while (!tok_equal(tok, ")")) {
-        Type *ty2, *p;
-        Token *name;
-        VarAttr a;
-        if (cur != &head)
-            tok = tok_skip(tok, ",");
-        if (tok_equal(tok, "...")) {
-            variadic = 1;
-            tok = tok->next;
-            break;
+    {
+        Type *stack_tys[24];
+        Token *stack_names[24];
+        Type **tys = stack_tys;
+        Token **names = stack_names;
+        int n = 0, cap = 24, proto, k;
+        Type *next = NULL;
+        while (!tok_equal(tok, ")")) {
+            Type *ty2;
+            Token *name;
+            VarAttr a;
+            if (n)
+                tok = tok_skip(tok, ",");
+            if (tok_equal(tok, "...")) {
+                variadic = 1;
+                tok = tok->next;
+                break;
+            }
+            memset(&a, 0, sizeof a);
+            ty2 = declspec(&tok, tok, &a);
+            ty2 = type_prefix(&tok, tok, ty2);
+            ty2 = declarator(&tok, tok, ty2, &name);
+            skip_attributes(&tok, tok);
+            if (ty2->kind == TY_ARRAY)
+                ty2 = pointer_to(ty2->base);
+            else if (ty2->kind == TY_FUNC)
+                ty2 = pointer_to(ty2);
+            else if (ty2->kind == TY_VOID) {
+                error_tok(name ? name : tok, "parameter has incomplete type 'void'");
+                ty2 = ty_int;
+            }
+            if (n == cap) {
+                Type **nt = xalloc(sizeof(Type *) * (size_t)cap * 2);
+                Token **nn = xalloc(sizeof(Token *) * (size_t)cap * 2);
+                memcpy(nt, tys, sizeof(Type *) * (size_t)n);
+                memcpy(nn, names, sizeof(Token *) * (size_t)n);
+                tys = nt;
+                names = nn;
+                cap *= 2;
+            }
+            tys[n] = ty2;
+            names[n] = name;
+            n++;
         }
-        memset(&a, 0, sizeof a);
-        ty2 = declspec(&tok, tok, &a);
-        ty2 = type_prefix(&tok, tok, ty2);
-        ty2 = declarator(&tok, tok, ty2, &name);
-        skip_attributes(&tok, tok);
-        if (ty2->kind == TY_ARRAY)
-            ty2 = pointer_to(ty2->base);
-        else if (ty2->kind == TY_FUNC)
-            ty2 = pointer_to(ty2);
-        else if (ty2->kind == TY_VOID) {
-            error_tok(name ? name : tok, "parameter has incomplete type 'void'");
-            ty2 = ty_int;
+        *rest = tok_skip(tok, ")");
+        (void)oldstyle;
+        /* The names are for the parameter objects of a definition.  A list followed by ';' ',' or '=' is a prototype
+         * (or a function pointer): its names would only be Tokens kept for the whole run, a header's hundreds of them,
+         * and its list can be shared with the others that end the same way (VM-6). */
+        proto = is_proto_end(*rest);
+        for (k = n - 1; k >= 0; k--) {
+            Type *node;
+            if (proto && cur_arena == arena_permanent()) {
+                node = intern_param(tys[k], next);
+            } else {
+                node = copy_type(tys[k]);
+                node->name = proto ? NULL : keep_token(names[k]);
+                node->next = next;
+            }
+            next = node;
         }
-        p = copy_type(ty2);
-        p->name = name;
-        p->next = NULL;
-        cur = cur->next = p;
+        head.next = next;
     }
-    *rest = tok_skip(tok, ")");
-    (void)oldstyle;
+    if (cur_arena == arena_permanent() && is_proto_end(*rest))
+        return intern_func(ret, head.next, variadic, 0);
     fn = func_type(ret);
     fn->params = head.next;
     fn->is_variadic = variadic;
@@ -861,7 +915,7 @@ static void struct_members(Token **rest, Token *tok, Type *ty)
         if (is_aggregate(basety) && tok_equal(tok, ";")) {
             Member *mem = xalloc(sizeof(Member));
             mem->ty = basety;
-            mem->tok = tok;
+            mem->tok = keep_token(tok);
             cur = cur->next = mem;
             tok = tok->next;
             continue;
@@ -884,7 +938,7 @@ static void struct_members(Token **rest, Token *tok, Type *ty)
             }
             mem = xalloc(sizeof(Member));
             mem->ty = mty;
-            mem->tok = name;
+            mem->tok = keep_token(name);
             mem->name = name ? tok_str(name) : NULL;
             if (!name && !is_aggregate(mty)) {
                 if (!mty->is_incomplete)
@@ -1143,7 +1197,7 @@ static Obj *declare_global(Token *nametok, Type *ty, VarAttr *attr)
         o = new_gvar(name, ty, attr->is_static);
         scope = saved;
     }
-    o->tok = nametok;
+    o->tok = keep_token(nametok);
     o->is_function = ty->kind == TY_FUNC;
     o->is_inline = attr->is_inline;
     o->is_header = nametok->file && nametok->file->is_header;
@@ -1364,6 +1418,45 @@ static void knr_declarations(Token **rest, Token *tok, Type *fty)
     *rest = tok;
 }
 
+/* The function is parsed (VM-3): with -c, generate its code now and release its AST, its local objects and the
+ * generator's temporaries.  What stays: the global Obj with its code, references and flags.  The body becomes a
+ * placeholder node because the linker and the object writer only ask whether there is one. */
+static Node *body_placeholder(void)
+{
+    static Node *n;
+    if (!n)
+        n = xalloc(sizeof(Node));       /* permanent (cur_arena is) */
+    return n;
+}
+
+static void finish_region(Obj *fn, ArenaMark region)
+{
+    if (!opt_release_functions) {
+        fn_arena_on = 0;
+        return;
+    }
+    if (fn && !error_count) {
+        Arena *save = cur_arena;
+        char *text;
+        cur_arena = &fn_arena;
+        gen_function_text(fn);
+        cur_arena = save;
+        text = fn->asm_text;
+        fn->asm_len = (int)strlen(text);
+        fn->asm_packed = text_pack(text, fn->asm_len);          /* permanent copy, four characters to a word */
+        fn->asm_text = NULL;
+    }
+    if (fn) {
+        fn->body = body_placeholder();
+        fn->locals = NULL;
+        fn->params = NULL;
+        fn->retbuf = NULL;
+        fn->lint_tok = NULL;
+    }
+    arena_release(&fn_arena, region);
+    fn_arena_on = 0;
+}
+
 static void function_definition(Token **rest, Token *tok, Type *ty, Token *name, VarAttr *attr)
 {
     Obj *fn = declare_global(name, ty, attr);
@@ -1371,8 +1464,10 @@ static void function_definition(Token **rest, Token *tok, Type *ty, Token *name,
     int off = 2;
     Obj head, *cur = &head;
     Node *body;
+    ArenaMark region = arena_mark(&fn_arena);
 
     memset(&head, 0, sizeof head);
+    fn_arena_on = opt_release_functions;
     fn->is_function = 1;
     if (fn->is_definition && !fn->is_tentative)
         error_tok(name, "redefinition of '%s'", fn->name);
@@ -1382,7 +1477,7 @@ static void function_definition(Token **rest, Token *tok, Type *ty, Token *name,
     fn->is_variadic = ty->is_variadic;
     fn->is_static = fn->is_static || attr->is_static;
     fn->line = name->line;
-    fn->tok = name;
+    fn->tok = keep_token(name);
     fn->is_header = name->file && name->file->is_header;
     fn->src_file = name->file ? name->file->name : NULL;
     fn->is_inline = attr->is_inline;
@@ -1408,7 +1503,7 @@ static void function_definition(Token **rest, Token *tok, Type *ty, Token *name,
     enter_scope();
 
     if (is_aggregate(ty->return_ty)) {
-        Obj *rb = new_obj_("__retbuf", pointer_to(ty->return_ty));
+        Obj *rb = new_local_obj("__retbuf", pointer_to(ty->return_ty));
         rb->is_local = 1;
         rb->is_param = 1;
         rb->offset = off;
@@ -1436,9 +1531,9 @@ static void function_definition(Token **rest, Token *tok, Type *ty, Token *name,
     for (p = ty->params; p; p = p->next) {
         Obj *po;
         if (!p->name) {
-            po = new_obj_("", p);
+            po = new_local_obj("", p);
         } else {
-            po = new_obj_(tok_str(p->name), p);
+            po = new_local_obj(tok_str(p->name), p);
             push_scope(po->name)->var = po;
         }
         po->is_local = 1;
@@ -1455,6 +1550,7 @@ static void function_definition(Token **rest, Token *tok, Type *ty, Token *name,
         leave_scope();
         current_fn = NULL;
         *rest = tok;
+        finish_region(fn, region);
         return;
     }
     body = compound_stmt(rest, tok->next);
@@ -1470,6 +1566,7 @@ static void function_definition(Token **rest, Token *tok, Type *ty, Token *name,
     lint_function(fn);
     leave_scope();
     current_fn = NULL;
+    finish_region(fn, region);
 }
 
 Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr)
@@ -1535,7 +1632,7 @@ Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr)
             g = new_gvar(uname, ty, 1);
             scope = saved;
             g->is_definition = 1;
-            g->tok = name;
+            g->tok = keep_token(name);
             g->src_file = name->file ? name->file->name : NULL;
             push_scope(tok_str(name))->var = g;
             if (attr->is_embedded && tok_equal(tok, "=")) {
@@ -1623,11 +1720,8 @@ static void static_assert_decl(Token **rest, Token *tok)
         error_tok(start, "static assertion failed%s%s", msg ? ": " : "", msg ? msg : "");
 }
 
-Program *parse_program(Token *tok, int file_no)
+static void parse_begin(void)
 {
-    Program *prog = xalloc(sizeof(Program));
-
-    convert_keywords(tok);
     scope = NULL;
     enter_scope();
     file_scope = scope;
@@ -1635,8 +1729,20 @@ Program *parse_program(Token *tok, int file_no)
     current_fn = NULL;
     current_init_obj = NULL;
     memset(&string_map, 0, sizeof string_map);
-    (void)file_no;
+}
 
+static Program *parse_end(void)
+{
+    Program *prog = xalloc(sizeof(Program));
+    prog->globals = tu_head;
+    prog->main_file = NULL;
+    lint_unit(tu_head);
+    return prog;
+}
+
+/* the external declarations in a token list that ends with TK_EOF */
+static void parse_declarations(Token *tok)
+{
     while (tok->kind != TK_EOF) {
         VarAttr attr;
         Type *basety;
@@ -1752,10 +1858,39 @@ Program *parse_program(Token *tok, int file_no)
             tok = tok->next;        /* safety: always make progress */
     }
 
-    prog->globals = tu_head;
-    prog->main_file = NULL;
-    lint_unit(tu_head);
-    return prog;
+}
+
+Program *parse_program(Token *tok, int file_no)
+{
+    (void)file_no;
+    convert_keywords(tok);
+    parse_begin();
+    parse_declarations(tok);
+    return parse_end();
+}
+
+/* The same, reading the text a declaration at a time and releasing its tokens when it is parsed (VM-4).  Only for
+ * text with nothing left to preprocess (the tokens have no macro origins). */
+Program *parse_program_stream(Lexer *L)
+{
+    Token *tok;
+    ArenaMark mk;
+    parse_begin();
+    tok_arena_on = 1;
+    for (;;) {
+        mk = arena_mark(&tok_arena);
+        tok = lex_decl(L);
+        if (!tok) {
+            arena_release(&tok_arena, mk);
+            break;
+        }
+        tok = take_rom_pragmas(tok);
+        convert_keywords(tok);
+        parse_declarations(tok);
+        arena_release(&tok_arena, mk);
+    }
+    tok_arena_on = 0;
+    return parse_end();
 }
 
 void parse_init(void)

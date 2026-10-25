@@ -58,6 +58,44 @@ static Token *base_file_tok;
 static Token *preprocess2(Token *tok);
 static Macro *find_macro(Token *tok);
 
+/* ------------------------------------------------------------- streaming (VM-5)
+ *
+ * preprocess_stream() reads the text a line at a time and writes what it expands to as it goes, so only the macro
+ * table, the include chain and the line being worked on are alive, not every token of the file and its headers.
+ * The token list the usual way is a list that ends with an end token; here that token is a sentinel standing for "the
+ * rest of the text, not read yet", and whoever reaches it asks for the next line (stream_fill), which turns the
+ * sentinel into the line's first token in place.  Everything made for the lines read since the last flush lives in the
+ * stream's arena; at the start of a line (and while skipping a conditional block) the finished output is written and
+ * the arena is released.  What must outlive that (macro definitions, files, the include chain, the maps) is made with
+ * perm_enter(). */
+typedef struct Src Src;
+struct Src {
+    Src *next;
+    Lexer *lx;
+    char *path;                 /* normalized, for the include guard table */
+    int is_include;
+    int g_state;                /* include guard detection: 0 want #ifndef, 1 want #define, 2 inside, 3 closed, 4 not a guard */
+    int g_depth;
+    char *g_name;
+};
+
+typedef struct Stream Stream;
+struct Stream {
+    Src *top;
+    Token *S;                   /* the sentinel: the end of the tokens read so far */
+    Token perm_S;               /* the sentinel after a release (the arena's own are gone) */
+    Arena arena;
+    ArenaMark mark;
+    void (*emit)(Token *list, void *ctx);
+    void *ctx;
+    int may_release;            /* the caller holds no token but the one it passed: skipping a conditional block */
+};
+static Stream *pp_st;
+
+static int stream_fill(void);
+/* the tokens may continue on the next line: read it if tok is the sentinel */
+#define FILL(t) do { if (pp_st && (t) == pp_st->S) stream_fill(); } while (0)
+
 /* ---------------------------------------------------------------- tokens */
 
 static int is_hash(Token *t)
@@ -111,7 +149,7 @@ static Token *new_str_token(const char *s, Token *origin)
         buf_putc(&b, *s);
     }
     buf_putc(&b, '"');
-    f = new_file(origin && origin->file ? origin->file->name : "<built-in>", buf_take(&b));
+    f = new_temp_file(origin && origin->file ? origin->file->name : "<built-in>", buf_take(&b));
     t = tokenize(f);
     t->file = origin ? origin->file : f;
     t->line = origin ? origin->line : 1;
@@ -121,7 +159,7 @@ static Token *new_str_token(const char *s, Token *origin)
 
 static Token *new_num_token(long long v, Token *origin)
 {
-    File *f = new_file("<built-in>", xformat("%lld\n", v));
+    File *f = new_temp_file("<built-in>", xformat("%lld\n", v));
     Token *t = tokenize(f);
     t->file = origin->file;
     t->line = origin->line;
@@ -194,12 +232,34 @@ static Macro *find_macro(Token *tok)
 
 static Macro *add_macro(const char *name, int is_objlike, Token *body)
 {
+    Arena *sv = perm_enter();
     Macro *m = xalloc(sizeof(Macro));
     m->name = xstrdup(name);
     m->is_objlike = is_objlike;
     m->body = body;
-    map_put(&macros, name, m);
+    map_put(&macros, m->name, m);           /* the key is the macro's own copy of the name */
+    perm_leave(sv);
     return m;
+}
+
+/* the rest of a #define line, as tokens that last (the line's own are released): copies, with the text of strings */
+static Token *copy_line_perm(Token **rest, Token *tok)
+{
+    Arena *sv = perm_enter();
+    Token head, *cur = &head;
+    memset(&head, 0, sizeof head);
+    for (; !tok->at_bol && tok->kind != TK_EOF; tok = tok->next) {
+        Token *c = copy_token(tok);
+        if (c->sdata) {
+            c->sdata = xalloc(sizeof(int) * (size_t)(c->slen + 1));
+            memcpy(c->sdata, tok->sdata, sizeof(int) * (size_t)tok->slen);
+        }
+        cur = cur->next = c;
+    }
+    cur->next = new_eof(tok);
+    perm_leave(sv);
+    *rest = tok;
+    return head.next;
 }
 
 static void undef_macro(const char *name)
@@ -246,12 +306,14 @@ static void read_macro_definition(Token **rest, Token *tok)
     tok = tok->next;
     if (!tok->has_space && tok_equal(tok, "(")) {
         char *va_name = NULL;
+        Arena *sv = perm_enter();
         MacroParam *params = read_macro_params(&tok, tok->next, &va_name);
-        m = add_macro(name, 0, copy_line(rest, tok));
+        perm_leave(sv);
+        m = add_macro(name, 0, copy_line_perm(rest, tok));
         m->params = params;
         m->va_name = va_name;
     } else {
-        add_macro(name, 1, copy_line(rest, tok));
+        add_macro(name, 1, copy_line_perm(rest, tok));
     }
 }
 
@@ -262,6 +324,7 @@ static MacroArg *read_macro_arg_one(Token **rest, Token *tok, int read_rest)
     int level = 0;
     memset(&head, 0, sizeof head);
     for (;;) {
+        FILL(tok);
         if (level == 0 && tok_equal(tok, ")"))
             break;
         if (level == 0 && !read_rest && tok_equal(tok, ","))
@@ -289,9 +352,12 @@ static MacroArg *read_macro_args(Token **rest, Token *tok, MacroParam *params, c
     MacroParam *pp = params;
     memset(&head, 0, sizeof head);
     tok = tok->next->next;      /* skip name and '(' */
+    FILL(tok);
     for (; pp; pp = pp->next) {
-        if (cur != &head)
+        if (cur != &head) {
             tok = tok_skip(tok, ",");
+            FILL(tok);
+        }
         cur = cur->next = read_macro_arg_one(&tok, tok, 0);
         cur->name = pp->name;
     }
@@ -301,8 +367,10 @@ static MacroArg *read_macro_args(Token **rest, Token *tok, MacroParam *params, c
             arg = xalloc(sizeof(MacroArg));
             arg->tok = new_eof(tok);
         } else {
-            if (pp != params || cur != &head)
+            if (pp != params || cur != &head) {
                 tok = tok_skip(tok, ",");
+                FILL(tok);
+            }
             arg = read_macro_arg_one(&tok, tok, 1);
         }
         arg->name = va_name;
@@ -348,7 +416,7 @@ static Token *stringize(Token *hash, Token *arg)
 static Token *paste(Token *lhs, Token *rhs)
 {
     char *s = xformat("%.*s%.*s", lhs->len, lhs->loc, rhs->len, rhs->loc);
-    File *f = new_file(lhs->file ? lhs->file->name : "<built-in>", xformat("%s\n", s));
+    File *f = new_temp_file(lhs->file ? lhs->file->name : "<built-in>", xformat("%s\n", s));
     Token *t = tokenize(f);
     if (t->next->kind != TK_EOF)
         error_tok(lhs, "pasting forms '%s', an invalid token", s);
@@ -495,7 +563,8 @@ static int expand_macro(Token **rest, Token *tok)
         return 1;
     }
 
-    /* function-like: only an invocation when followed by '(' */
+    /* function-like: only an invocation when followed by '(' (which may be on the next line) */
+    FILL(tok->next);
     if (!tok_equal(tok->next, "("))
         return 0;
     {
@@ -705,18 +774,37 @@ static long long eval_const_expr(Token **rest, Token *tok)
 
 static CondIncl *push_cond(Token *tok, int included)
 {
+    Arena *sv = perm_enter();
     CondIncl *ci = xalloc(sizeof(CondIncl));
     ci->next = cond_incl;
     ci->ctx = IN_THEN;
-    ci->tok = tok;
+    ci->tok = pp_st ? copy_token(tok) : tok;        /* for "unterminated conditional directive" at the end */
     ci->included = included;
     cond_incl = ci;
+    perm_leave(sv);
     return ci;
+}
+
+/* Skipping a conditional block: tok is the sentinel when the block goes on on the next line (nothing is kept of the
+ * lines skipped, so the arena goes back too when the caller said it holds nothing else). */
+static int skip_more(Token **tokp)
+{
+    Stream *st = pp_st;
+    if (!st || *tokp != st->S)
+        return 0;
+    if (st->may_release) {
+        arena_release(&st->arena, st->mark);
+        memset(&st->perm_S, 0, sizeof st->perm_S);
+        st->perm_S.kind = TK_EOF;
+        st->S = &st->perm_S;
+        *tokp = st->S;
+    }
+    return stream_fill();
 }
 
 static Token *skip_cond_incl2(Token *tok)
 {
-    while (tok->kind != TK_EOF) {
+    while (tok->kind != TK_EOF || skip_more(&tok)) {
         if (is_hash(tok) &&
             (tok_equal(tok->next, "if") || tok_equal(tok->next, "ifdef") ||
              tok_equal(tok->next, "ifndef"))) {
@@ -732,7 +820,7 @@ static Token *skip_cond_incl2(Token *tok)
 
 static Token *skip_cond_incl(Token *tok)
 {
-    while (tok->kind != TK_EOF) {
+    while (tok->kind != TK_EOF || skip_more(&tok)) {
         if (is_hash(tok) &&
             (tok_equal(tok->next, "if") || tok_equal(tok->next, "ifdef") ||
              tok_equal(tok->next, "ifndef"))) {
@@ -942,7 +1030,7 @@ static Map real_spelling;       /* canonical path -> first spelling */
 
 static char *one_spelling(char *norm)
 {
-#ifdef V32CC_HAVE_REALPATH
+#ifdef __linux__
     char buf[4096];
     if (realpath(norm, buf)) {
         char *first = map_get(&real_spelling, buf);
@@ -975,6 +1063,146 @@ static Token *include_file(Token *tok, const char *path, Token *filename_tok)
     if (guard)
         map_put(&include_guards, norm, guard);
     return append(tok2, tok);
+}
+
+/* ------------------------------------------------------ streaming sources */
+
+/* Include guard detection on the lines as they are read (the whole-list detect_include_guard needs the end of the file
+ * first): `#ifndef X`, `#define X`, the matching `#endif`, and nothing after it.  Registered when the file ends. */
+static void src_guard_note(Src *s, Token *line)
+{
+    int hash = is_hash(line) && line->next;
+    switch (s->g_state) {
+    case 0:
+        if (hash && tok_equal(line->next, "ifndef") && line->next->next && line->next->next->kind == TK_IDENT) {
+            Arena *sv = perm_enter();
+            s->g_name = tok_str(line->next->next);
+            perm_leave(sv);
+            s->g_state = 1;
+        } else {
+            s->g_state = 4;
+        }
+        break;
+    case 1:
+        if (hash && tok_equal(line->next, "define") && line->next->next && tok_equal(line->next->next, s->g_name))
+            s->g_state = 2;
+        else
+            s->g_state = 4;
+        break;
+    case 2:
+        if (hash) {
+            if (tok_equal(line->next, "if") || tok_equal(line->next, "ifdef") || tok_equal(line->next, "ifndef"))
+                s->g_depth++;
+            else if (tok_equal(line->next, "endif")) {
+                if (s->g_depth == 0)
+                    s->g_state = 3;
+                else
+                    s->g_depth--;
+            }
+        }
+        break;
+    case 3:
+        s->g_state = 4;
+        break;
+    }
+}
+
+/* the next line of the text, from the file being read (the one that included it when that is used up) */
+static int stream_line(Token **out)
+{
+    Stream *st = pp_st;
+    for (;;) {
+        Src *s = st->top;
+        Token *line;
+        if (!s)
+            return 0;
+        line = lex_line(s->lx, NULL);
+        if (line) {
+            if (s->is_include)
+                src_guard_note(s, line);
+            *out = line;
+            return 1;
+        }
+        if (s->g_state == 3) {
+            Arena *sv = perm_enter();
+            map_put(&include_guards, s->path, s->g_name);
+            perm_leave(sv);
+        }
+        st->top = s->next;
+        if (s->is_include)
+            include_depth--;
+    }
+}
+
+/* Replace the sentinel by the next line, in place (whoever holds a pointer to it now holds the line's first token),
+ * and put a new sentinel after the line.  0 at the end of the text. */
+static int stream_fill(void)
+{
+    Stream *st = pp_st;
+    Token *first, *last, *S2, *S = st->S;
+    if (!stream_line(&first))
+        return 0;
+    for (last = first; last->next; last = last->next)
+        ;
+    S2 = new_eof(last);
+    S2->at_bol = 1;
+    if (!base_file_tok) {
+        Arena *sv = perm_enter();
+        base_file_tok = copy_token(first);
+        perm_leave(sv);
+    }
+    *S = *first;
+    if (first == last)
+        S->next = S2;
+    else
+        last->next = S2;
+    st->S = S2;
+    return 1;
+}
+
+/* the sentinel is the only token alive: write what was made, release the arena, read the next line */
+static Token *stream_next_line(void)
+{
+    Stream *st = pp_st;
+    arena_release(&st->arena, st->mark);
+    memset(&st->perm_S, 0, sizeof st->perm_S);
+    st->perm_S.kind = TK_EOF;
+    st->S = &st->perm_S;
+    if (!stream_fill())
+        return NULL;
+    return &st->perm_S;
+}
+
+/* #include in a stream: the file's lines are read next (the includer's go on when it is used up) */
+static void stream_include(const char *path, Token *filename_tok)
+{
+    Stream *st = pp_st;
+    Arena *sv;
+    char *norm, *guard, *contents;
+    File *f;
+    Src *s;
+    sv = perm_enter();
+    norm = one_spelling(path_normalize(path));
+    perm_leave(sv);
+    if (map_get(&pragma_once, norm))
+        return;
+    guard = map_get(&include_guards, norm);
+    if (guard && map_get(&macros, guard))
+        return;
+    sv = perm_enter();
+    contents = read_file(norm);
+    if (!contents)
+        fatal_tok(filename_tok, "cannot open include file \"%s\"", path);
+    f = open_source(norm, contents);
+    f->is_header = 1;
+    s = xalloc(sizeof(Src));
+    s->lx = lexer_new(f);
+    s->path = norm;
+    s->is_include = 1;
+    s->next = st->top;
+    perm_leave(sv);
+    st->top = s;
+    include_depth++;
 }
 
 /* ------------------------------------------------------ builtin handlers */
@@ -1021,13 +1249,35 @@ static void add_builtin(const char *name, macro_handler_fn *fn)
 
 /* ------------------------------------------------------------- the driver */
 
-static Token *preprocess2(Token *tok)
+/* The token list of the main loop.  With st (the streaming driver) the list is the sentinel-ended window of
+ * lines read so far; the loop writes its output list out whenever it reaches the sentinel, and ends when there are no
+ * more lines.  Without it the list is complete and ends with its end token. */
+#define FLUSH() do { \
+        if (st) { cur->next = NULL; st->emit(head.next, st->ctx); head.next = NULL; cur = &head; } \
+    } while (0)
+/* skipping a conditional block: the output so far is written, and the lines skipped need not be kept */
+#define SKIP_COND(t) do { \
+        if (st) { FLUSH(); st->may_release = 1; } \
+        t = skip_cond_incl(t); \
+        if (st) st->may_release = 0; \
+    } while (0)
+
+static Token *preprocess_run(Token *tok, Stream *st)
 {
     Token head, *cur = &head;
     memset(&head, 0, sizeof head);
 
-    while (tok->kind != TK_EOF) {
+    for (;;) {
         Token *start;
+        if (tok->kind == TK_EOF) {
+            if (!st || tok != st->S)
+                break;
+            FLUSH();
+            tok = stream_next_line();
+            if (!tok)
+                break;
+            continue;
+        }
         if (expand_macro(&tok, tok))
             continue;
 
@@ -1046,9 +1296,13 @@ static Token *preprocess2(Token *tok)
             char *path = search_include(name, is_quoted, start->file, NULL);
             if (!path)
                 fatal_tok(start->next->next, "cannot open include file \"%s\"", name);
-            include_depth++;
-            tok = include_file(tok, path, start->next->next);
-            include_depth--;
+            if (st) {
+                stream_include(path, start->next->next);
+            } else {
+                include_depth++;
+                tok = include_file(tok, path, start->next->next);
+                include_depth--;
+            }
             continue;
         }
 
@@ -1070,7 +1324,7 @@ static Token *preprocess2(Token *tok)
             long long val = eval_const_expr(&tok, tok);
             push_cond(start, val != 0);
             if (!val)
-                tok = skip_cond_incl(tok);
+                SKIP_COND(tok);
             continue;
         }
 
@@ -1079,7 +1333,7 @@ static Token *preprocess2(Token *tok)
             push_cond(tok, defined);
             tok = skip_line(tok->next->next);
             if (!defined)
-                tok = skip_cond_incl(tok);
+                SKIP_COND(tok);
             continue;
         }
 
@@ -1088,7 +1342,7 @@ static Token *preprocess2(Token *tok)
             push_cond(tok, !defined);
             tok = skip_line(tok->next->next);
             if (defined)
-                tok = skip_cond_incl(tok);
+                SKIP_COND(tok);
             continue;
         }
 
@@ -1099,7 +1353,7 @@ static Token *preprocess2(Token *tok)
             if (!cond_incl->included && eval_const_expr(&tok, tok))
                 cond_incl->included = 1;
             else
-                tok = skip_cond_incl(tok);
+                SKIP_COND(tok);
             continue;
         }
 
@@ -1109,7 +1363,7 @@ static Token *preprocess2(Token *tok)
             cond_incl->ctx = IN_ELSE;
             tok = skip_line(tok->next);
             if (cond_incl->included)
-                tok = skip_cond_incl(tok);
+                SKIP_COND(tok);
             continue;
         }
 
@@ -1140,7 +1394,9 @@ static Token *preprocess2(Token *tok)
                 continue;
             }
             if (tok_equal(tok, "once")) {
+                Arena *sv = perm_enter();
                 map_put(&pragma_once, path_normalize(start->file->name), (void *)1);
+                perm_leave(sv);
                 tok = skip_line(tok->next);
                 continue;
             }
@@ -1246,7 +1502,7 @@ static Token *preprocess2(Token *tok)
             fclose(fp);
             dep_add(path);
             if (n) {
-                Token *num = tokenize(new_file(path, buf_take(&nb))), *t;
+                Token *num = tokenize(new_temp_file(path, buf_take(&nb))), *t;
                 for (t = prefix; t; t = t->next)
                     cur = cur->next = copy_token(t);
                 for (t = num; t && t->kind != TK_EOF; t = t->next) {
@@ -1288,9 +1544,11 @@ static Token *preprocess2(Token *tok)
                     for (k = 0; k < list->len; k++)
                         if (!strcmp(list->data[k], hint)) { id = k; break; }     /* the same file again: one id */
                     if (id < 0) {
+                        Arena *sv = perm_enter();       /* the lists outlive the stream's arena */
                         id = list->len;
-                        vec_push(list, hint);
-                        vec_push(list == &rom_textures ? &rom_texture_src : &rom_sound_src, found);
+                        vec_push(list, xstrdup(hint));
+                        vec_push(list == &rom_textures ? &rom_texture_src : &rom_sound_src, found ? xstrdup(found) : NULL);
+                        perm_leave(sv);
                     }
                     if (tok->next->kind == TK_IDENT && !tok->next->at_bol)
                         cpp_define(tok_str(tok->next), xformat("%d", id));     /* NAME is the resource id, per kind, in order */
@@ -1326,10 +1584,15 @@ static Token *preprocess2(Token *tok)
             } else {
                 error_tok(tok, is_title ? "#title needs a string" : "#version needs a version number");
             }
-            if (is_title)
-                rom_title = buf_take(&pb);
-            else
-                rom_version = buf_take(&pb);
+            {
+                Arena *sv = perm_enter();
+                char *val = buf_take(&pb);
+                if (is_title)
+                    rom_title = xstrdup(val);
+                else
+                    rom_version = xstrdup(val);
+                perm_leave(sv);
+            }
             while (!t->at_bol && t->kind != TK_EOF)
                 t = t->next;
             tok = t;
@@ -1348,16 +1611,33 @@ static Token *preprocess2(Token *tok)
         fatal_tok(tok, "invalid preprocessor directive '%.*s'", tok->len, tok->loc);
     }
 
+    if (st) {
+        FLUSH();
+        return NULL;
+    }
     cur->next = tok;
     return head.next;
 }
 
+static Token *preprocess2(Token *tok)
+{
+    /* a bounded list (a directive's operands, a macro argument): never the stream */
+    Stream *saved = pp_st;
+    Token *r;
+    pp_st = NULL;
+    r = preprocess_run(tok, NULL);
+    pp_st = saved;
+    return r;
+}
+
 void cpp_define(const char *name, const char *value)
 {
+    Arena *sv = perm_enter();
     char *src = xformat("#define %s %s\n", name, value);
     File *f = new_file("<command-line>", src);
     Token *t = tokenize(f);
     (void)preprocess2(t);
+    perm_leave(sv);
 }
 
 void cpp_undef(const char *name)
@@ -1373,6 +1653,7 @@ void cpp_init(void)
     static const char *mon[] = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
 
     memset(&macros, 0, sizeof macros);
+    macros.perm = 1;
     cond_incl = NULL;
     include_depth = 0;
     counter_value = 0;
@@ -1413,6 +1694,38 @@ void cpp_init(void)
     }
 }
 
+/* preprocess f (-E) reading a line at a time; emit() gets the finished tokens as a list ending with NULL or an end
+ * token, in order, and must be done with them when it returns */
+void preprocess_stream(File *f, void (*emit)(Token *list, void *ctx), void *ctx)
+{
+    Stream st;
+    Arena *sv = perm_enter();
+    Src *src = xalloc(sizeof(Src));
+    memset(&st, 0, sizeof st);
+    macros.perm = pragma_once.perm = include_guards.perm = real_spelling.perm = 1;
+    rom_textures.perm = rom_sounds.perm = rom_texture_src.perm = rom_sound_src.perm = 1;
+    src->lx = lexer_new(f);
+    src->g_state = 4;
+    perm_leave(sv);
+    st.top = src;
+    st.emit = emit;
+    st.ctx = ctx;
+    st.mark = arena_mark(&st.arena);
+    st.perm_S.kind = TK_EOF;
+    st.S = &st.perm_S;
+    pp_st = &st;
+    tok_stream_on = 1;
+    cur_arena = &st.arena;
+    (void)preprocess_run(st.S, &st);
+    pp_st = NULL;
+    tok_stream_on = 0;
+    cur_arena = arena_permanent();
+    if (cond_incl)
+        error_tok(cond_incl->tok, "unterminated conditional directive");
+    cond_incl = NULL;
+    arena_free(&st.arena);
+}
+
 Token *preprocess(Token *tok)
 {
     Token *out;
@@ -1430,4 +1743,5 @@ void cpp_finish(void)
     base_file_tok = NULL;
     memset(&macros, 0, sizeof macros);
     memset(&pragma_once, 0, sizeof pragma_once);
+    macros.perm = pragma_once.perm = 1;
 }

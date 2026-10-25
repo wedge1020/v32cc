@@ -130,8 +130,10 @@ static void deps_collect(Vec *all, const char *path)
 {
     char *d = read_file(path), *p;
     int seen_colon = 0;
+    size_t dn;
     if (!d)
         return;
+    dn = strlen(d) + 1;
     for (p = d; *p;) {
         char *s;
         while (*p == ' ' || *p == '\t' || *p == '\n' || (*p == '\\' && p[1] == '\n'))
@@ -160,7 +162,7 @@ static void deps_collect(Vec *all, const char *path)
                 vec_push(all, t);
         }
     }
-    free(d);
+    xfree(d, dn);
 }
 
 static void deps_write(const char *path, const char *target, Vec *all)

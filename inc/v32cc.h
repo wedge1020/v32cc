@@ -18,11 +18,6 @@
 #include <string.h>
 #include <stdarg.h>
 
-/* hosts where realpath() and the path-based features that depend on it (one spelling per header, VC-10/VC-11) exist */
-#if defined(__linux__) || defined(__APPLE__) || defined(__unix__)
-#define V32CC_HAVE_REALPATH 1
-#endif
-
 #define V32CC_VERSION "20261025-dev"
 
 typedef struct Type Type;
@@ -42,7 +37,46 @@ struct Buf {
     int cap;
 };
 
-void *xalloc(size_t n);                 /* zeroed; never fails */
+void *xalloc(size_t n);                 /* zeroed; never fails; from the current arena (below) */
+void xfree(void *p, size_t n);          /* give back a block of n bytes (words) that xalloc made; counts only, unless it was large */
+
+/* Arenas (VM-2): small blocks are bumped out of chunks (no per-block header, no calloc per block); a block over
+ * ARENA_BIG is malloc'd, on a list of its arena so that releasing a region frees it too.  arena_release(a, m)
+ * frees everything a made since arena_mark(a) returned m; memory is zeroed again for reuse. */
+typedef struct Arena Arena;
+typedef struct ArenaChunk ArenaChunk;
+typedef struct ArenaBig ArenaBig;
+struct Arena {
+    ArenaChunk *chunk;          /* the chunk being filled (newest first) */
+    ArenaBig *big;              /* large blocks, newest first */
+    ArenaChunk *spare;          /* zeroed chunks kept for reuse (a few: the rest go back, so another arena can use them) */
+    int nspare;
+    long peak_chunks;           /* most chunks held at once (--stats) */
+    long nchunks;
+};
+typedef struct { ArenaChunk *chunk; size_t used; ArenaBig *big; } ArenaMark;
+Arena *perm_enter(void);        /* xalloc takes from the permanent arena until perm_leave(the value returned) */
+void perm_leave(Arena *saved);
+extern Arena *cur_arena;        /* what xalloc allocates from; the permanent arena unless a region switched it */
+void *arena_alloc(Arena *a, size_t n);
+ArenaMark arena_mark(Arena *a);
+int *text_pack(const char *s, int len);                 /* 4 characters to a word, for text that is kept a long time */
+void text_write(FILE *fp, const int *packed, int len);  /* fwrite() of the unpacked text */
+void arena_free(Arena *a);
+int xresize_last(void *p, size_t oldn, size_t newn);   /* grow/shrink the newest block in place; 0 when it is not the newest */
+long arena_used(Arena *a);
+extern long stats_garbage_buf, stats_garbage_perm, stats_garbage_other;
+long arena_held(Arena *a);              /* words the arena holds from malloc (--stats) */
+void arena_release(Arena *a, ArenaMark m);
+Arena *arena_permanent(void);
+/* The region of one function (VM-3): while fn_arena_on, fn_alloc takes from fn_arena, which function_definition()
+ * releases when the function's code has been generated.  Only what dies with the function goes there: its AST and its
+ * local objects. */
+extern Arena fn_arena;
+extern int fn_arena_on;
+extern int opt_release_functions;   /* -c: generate each function as soon as it is parsed and release its AST */
+void *fn_alloc(size_t n);
+extern long stats_live, stats_peak;     /* --stats: words live now (allocated and not freed or released), and the highest */
 char *xstrdup(const char *s);
 char *xstrndup(const char *s, int n);
 char *xformat(const char *fmt, ...);
@@ -56,6 +90,7 @@ typedef struct {
     void **data;
     int len;
     int cap;
+    int perm;                   /* the array lives in the permanent arena whatever xalloc is using (VM-5) */
 } Vec;
 void vec_push(Vec *v, void *p);
 
@@ -65,6 +100,7 @@ typedef struct {
     void **vals;
     int cap;
     int used;
+    int perm;                   /* as for Vec */
 } Map;
 void *map_get(Map *m, const char *key);
 void *map_get_n(Map *m, const char *key, int len);
@@ -145,9 +181,19 @@ struct Token {
 };
 
 Token *tokenize_file(const char *path, File **out);
+Token *tokenize_contents(const char *path, char *contents, File **out);   /* contents as read_file gave them */
 Token *tokenize(File *f);
+typedef struct Lexer Lexer;                 /* reads the same text token by token */
+Lexer *lexer_new(File *f);
+File *open_source(const char *path, char *contents);    /* the File for a source read with read_file (NULL if contents is) */
+Token *lex_line(Lexer *L, File **file_out);   /* the next line's tokens (the preprocessor streams), NULL at the end */
+Token *lex_decl(Lexer *L);                  /* the tokens of the next external declaration, ending with TK_EOF; NULL at the end */
+extern Arena tok_arena;                     /* tokens go here while tok_arena_on: released declaration by declaration (VM-4) */
+extern int tok_arena_on;
+extern int tok_stream_on;
+Token *keep_token(Token *t);                /* a permanent copy of a token that outlives its declaration */
 File *new_file(const char *name, char *contents);
-File **get_files(void);
+File *new_temp_file(const char *name, char *contents);
 int tok_equal(Token *t, const char *op);
 Token *tok_skip(Token *t, const char *op);
 int tok_consume(Token **rest, Token *t, const char *op);
@@ -177,6 +223,7 @@ int cpp_in_system_dir(const char *path);   /* under one of the compiler's own in
 void cpp_define(const char *name, const char *value);
 void cpp_undef(const char *name);
 Token *preprocess(Token *tok);
+void preprocess_stream(File *f, void (*emit)(Token *list, void *ctx), void *ctx);   /* -E a line at a time (VM-5) */
 void cpp_finish(void);
 extern int opt_null_value;      /* NULL expands to this (default -1) */
 extern int opt_freestanding;
@@ -215,6 +262,8 @@ struct Type {
     int is_oldstyle;    /* f() : unspecified parameters */
     int is_knr;         /* f(a, b) int a; int b; { } : K&R parameter list; the declarations after it give the types */
     Type *next;
+    Type *ptr;          /* the pointer type made for this one while parsing declarations (shared, VM-6) */
+    Type *cq;           /* the const-qualified copy made while parsing declarations (shared) */
     /* the struct/union definition this one is a copy of (qualified copies) */
     Type *origin;
 };
@@ -239,6 +288,8 @@ int is_scalar(Type *t);
 int is_aggregate(Type *t);              /* struct/union */
 int is_compatible(Type *a, Type *b);
 Type *copy_type(Type *t);
+Type *intern_func(Type *ret, Type *params, int is_variadic, int is_oldstyle);   /* the shared function type (prototypes) */
+Type *intern_param(Type *src, Type *next);   /* the parameter-list node for a prototype's parameter of type src followed by next (shared) */
 Type *pointer_to(Type *base);
 Type *func_type(Type *ret);
 Type *array_of(Type *base, int len);
@@ -424,6 +475,8 @@ struct Obj {
     /* separate compilation */
     char *skey;                 /* unit-local key of a string literal (its label as first assigned) */
     char *asm_text;             /* generated code of a function, with relocation markers (see gen.c) */
+    int *asm_packed;            /* the same, kept four characters to a word once the function is released (VM-3) */
+    int asm_len;
     int uses_udivmod;           /* the code calls the __v32cc_udivmod helper */
     int main_args;              /* entry function with parameters: they are locals, filled in by v32_main_args */
     int main_argc_off, main_argv_off;
@@ -457,6 +510,7 @@ typedef struct Program {
 } Program;
 
 Program *parse_program(Token *tok, int file_no);
+Program *parse_program_stream(Lexer *L);   /* the same, a declaration at a time: for already-expanded text (v32cc1) */
 long long const_expr_value(Node *n);       /* for diagnostics/inits */
 void parse_init(void);
 

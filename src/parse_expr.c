@@ -8,7 +8,7 @@
 
 Node *new_node(NodeKind kind, Token *tok)
 {
-    Node *n = xalloc(sizeof(Node));
+    Node *n = fn_alloc(sizeof(Node));
     n->kind = kind;
     n->tok = tok;
     n->line = tok ? tok->line : 0;

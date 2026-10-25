@@ -221,6 +221,15 @@ test: all
 	$(PYTHON) tests/linkerr.py $(V32CC) $(WORK)/linkerr
 
 # the compiler, built by itself, compiles its own sources on the console (needs v32as, vrun)
+# the stages inside the memory of a v32nix process slot (docs/MEMORY.md): v32cpp and v32cc1 run on the console with the
+# heap cut to a budget.  NIX=/path/to/v32nix adds the cases that need its sources (sh.c, the kernel's fs.c).
+NIX ?= -
+memtest: stages
+	@test -n "$(V32AS)" || { echo "make memtest: set V32AS=/path/to/v32as"; exit 2; }
+	@test -x "$(VRUN)" || { echo "make memtest: vrun not found at '$(VRUN)'; set VRUN= or run 'make vrun CS=...'"; exit 2; }
+	@mkdir -p $(WORK)/memtest
+	$(PYTHON) tools/stagemeasure/memtest.py . $(NIX) $(V32AS) $(VRUN) $(WORK)/memtest
+
 selfhost: all
 	@test -n "$(V32AS)" || { echo "make selfhost: set V32AS=/path/to/v32as"; exit 2; }
 	@mkdir -p $(WORK)/selfhost
@@ -295,5 +304,5 @@ clean:
 archive: clean
 	@zip -r ../$(PROJ)-project.zip . -x '.git/*' 'build/*' 'bin/*'
 
-.PHONY: FORCE all compiler stages driver stagetest libc debug vrun check test selfhost molay card difftest smoke \
+.PHONY: FORCE all compiler stages driver stagetest libc debug vrun check test selfhost memtest molay card difftest smoke \
         install uninstall sysinstall sysuninstall clean archive

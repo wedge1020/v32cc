@@ -81,6 +81,8 @@ Type *copy_type(Type *t)
 {
     Type *c = xalloc(sizeof(Type));
     *c = *t;
+    c->ptr = NULL;
+    c->cq = NULL;
     c->origin = t->origin ? t->origin : t;
     return c;
 }
@@ -88,21 +90,125 @@ Type *copy_type(Type *t)
 Type *qualify(Type *t, int is_const, int is_volatile)
 {
     Type *c;
+    int shared;
     if ((!is_const || t->is_const) && (!is_volatile || t->is_volatile))
         return t;
+    shared = cur_arena == arena_permanent() && is_const && !is_volatile && !t->is_volatile;
+    if (shared && t->cq)
+        return t->cq;
     c = copy_type(t);
     if (is_const)
         c->is_const = 1;
     if (is_volatile)
         c->is_volatile = 1;
+    if (shared)
+        t->cq = c;
     return c;
 }
 
+/* The same for the function types themselves: `int (int)` is one Type however many functions have it. */
+typedef struct { Type *ret, *params; int flags; Type *node; } FuncEnt;
+static FuncEnt *func_tab;
+static int func_cap, func_used;
+
+Type *intern_func(Type *ret, Type *params, int is_variadic, int is_oldstyle)
+{
+    unsigned h;
+    int flags = (is_variadic ? 1 : 0) | (is_oldstyle ? 2 : 0);
+    Type *node;
+    if (func_used * 2 >= func_cap) {
+        FuncEnt *old = func_tab;
+        int oc = func_cap, k;
+        func_cap = oc ? oc * 2 : 64;
+        func_tab = arena_alloc(arena_permanent(), sizeof(FuncEnt) * (size_t)func_cap);
+        func_used = 0;
+        for (k = 0; k < oc; k++) {
+            if (!old[k].node)
+                continue;
+            h = (unsigned)((size_t)old[k].ret * 31u + (size_t)old[k].params * 7u + (unsigned)old[k].flags) % (unsigned)func_cap;
+            while (func_tab[h].node)
+                h = (h + 1) % (unsigned)func_cap;
+            func_tab[h] = old[k];
+            func_used++;
+        }
+        xfree(old, sizeof(FuncEnt) * (size_t)oc);
+    }
+    h = (unsigned)((size_t)ret * 31u + (size_t)params * 7u + (unsigned)flags) % (unsigned)func_cap;
+    while (func_tab[h].node) {
+        if (func_tab[h].ret == ret && func_tab[h].params == params && func_tab[h].flags == flags)
+            return func_tab[h].node;
+        h = (h + 1) % (unsigned)func_cap;
+    }
+    node = func_type(ret);
+    node->params = params;
+    node->is_variadic = is_variadic;
+    node->is_oldstyle = is_oldstyle;
+    func_tab[h].ret = ret;
+    func_tab[h].params = params;
+    func_tab[h].flags = flags;
+    func_tab[h].node = node;
+    func_used++;
+    return node;
+}
+
+/* The parameter lists of prototypes are chains of Types (a Type per parameter, linked by `next`).  A header has
+ * hundreds of prototypes and most of their parameter lists end the same way, so a node is made once for each pair
+ * (parameter type, rest of the list) and shared. */
+typedef struct { Type *src, *next, *node; } ParamEnt;
+static ParamEnt *param_tab;
+static int param_cap, param_used;
+
+Type *intern_param(Type *src, Type *next)
+{
+    unsigned h;
+    int i;
+    Type *node;
+    if (param_used * 2 >= param_cap) {
+        ParamEnt *old = param_tab;
+        int oc = param_cap, k;
+        param_cap = oc ? oc * 2 : 64;
+        param_tab = arena_alloc(arena_permanent(), sizeof(ParamEnt) * (size_t)param_cap);
+        param_used = 0;
+        for (k = 0; k < oc; k++) {
+            if (!old[k].node)
+                continue;
+            h = (unsigned)((size_t)old[k].src * 31u + (size_t)old[k].next) % (unsigned)param_cap;
+            while (param_tab[h].node)
+                h = (h + 1) % (unsigned)param_cap;
+            param_tab[h] = old[k];
+            param_used++;
+        }
+        xfree(old, sizeof(ParamEnt) * (size_t)oc);
+    }
+    h = (unsigned)((size_t)src * 31u + (size_t)next) % (unsigned)param_cap;
+    for (i = 0; param_tab[h].node; i++) {
+        if (param_tab[h].src == src && param_tab[h].next == next)
+            return param_tab[h].node;
+        h = (h + 1) % (unsigned)param_cap;
+    }
+    node = copy_type(src);
+    node->name = NULL;
+    node->next = next;
+    param_tab[h].src = src;
+    param_tab[h].next = next;
+    param_tab[h].node = node;
+    param_used++;
+    return node;
+}
+
+/* Between declarations everything is permanent, so the pointer type to a type is made once and shared (a header's
+ * prototypes ask for `char *` hundreds of times).  Inside a function body the types go with the function. */
 Type *pointer_to(Type *base)
 {
-    Type *t = new_type(TY_PTR, 1);
+    Type *t;
+    int shared = cur_arena == arena_permanent();
+    if (shared && base->ptr)
+        return base->ptr;
+    t = new_type(TY_PTR, 1);
     t->base = base;
     t->is_unsigned = 1;
+    if (shared)
+        base->ptr = t;
     return t;
 }
 

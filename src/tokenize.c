@@ -2,20 +2,28 @@
 #include "v32cc.h"
 #include <ctype.h>
 
-static Vec all_files;
+static int file_count;
 
-File **get_files(void)
+/* A File lives as long as the compiler does: tokens (and macro bodies) point to it. */
+File *new_file(const char *name, char *contents)
 {
-    return (File **)all_files.data;
+    Arena *sv = perm_enter();
+    File *f = xalloc(sizeof(File));
+    f->name = xstrdup(name);
+    f->contents = contents;
+    f->file_no = file_count++;
+    perm_leave(sv);
+    return f;
 }
 
-File *new_file(const char *name, char *contents)
+/* A File for text the compiler made itself (a stringized argument, a pasted token, __LINE__): it only has to last as
+ * long as the tokens made from it, so it comes from the current arena. */
+File *new_temp_file(const char *name, char *contents)
 {
     File *f = xalloc(sizeof(File));
     f->name = xstrdup(name);
     f->contents = contents;
-    f->file_no = all_files.len;
-    vec_push(&all_files, f);
+    f->file_no = file_count++;
     return f;
 }
 
@@ -47,9 +55,33 @@ char *tok_str(Token *t)
     return xstrndup(t->loc, t->len);
 }
 
+/* Tokens of the declaration being parsed live in tok_arena while the front end streams (VM-4); otherwise they are
+ * permanent like everything else. */
+Arena tok_arena;
+int tok_arena_on;
+int tok_stream_on;                      /* the streaming preprocessor: tokens go where the line's other data goes */
+
+static void *tok_alloc(size_t n)
+{
+    return arena_alloc(tok_arena_on ? &tok_arena : tok_stream_on ? cur_arena : arena_permanent(), n);
+}
+
+/* a token that must outlive the declaration it came from (diagnostics at a global, a member, a parameter name) */
+Token *keep_token(Token *t)
+{
+    Token *c;
+    if (!t || !tok_arena_on)
+        return t;
+    c = arena_alloc(arena_permanent(), sizeof(Token));
+    *c = *t;
+    c->next = NULL;
+    c->origin = NULL;
+    return c;
+}
+
 static Token *new_token(TokenKind kind, File *f, char *start, char *end)
 {
-    Token *t = xalloc(sizeof(Token));
+    Token *t = tok_alloc(sizeof(Token));
     t->kind = kind;
     t->loc = start;
     t->len = (int)(end - start);
@@ -59,7 +91,7 @@ static Token *new_token(TokenKind kind, File *f, char *start, char *end)
 
 Token *new_eof(Token *at)
 {
-    Token *t = xalloc(sizeof(Token));
+    Token *t = tok_alloc(sizeof(Token));
     t->kind = TK_EOF;
     if (at) {
         t->file = at->file;
@@ -72,7 +104,7 @@ Token *new_eof(Token *at)
 
 Token *copy_token(Token *t)
 {
-    Token *c = xalloc(sizeof(Token));
+    Token *c = tok_alloc(sizeof(Token));
     *c = *t;
     c->next = NULL;
     return c;
@@ -209,10 +241,14 @@ static Map marker_headers;
 
 static char *read_linemarker(char *p, int *line_out, char **name_out, int *flag_header)
 {
+    marker_headers.perm = 1;
     char *q = p + 1;
-    Buf b;
+    static Buf b;                       /* scratch, reused: the name is looked up, not kept (VM-1) */
     long n;
-    memset(&b, 0, sizeof b);
+    if (!b.data)
+        buf_putc(&b, 0);
+    b.len = 0;
+    b.data[0] = 0;
     while (*q == ' ' || *q == '\t')
         q++;
     if (!isdigit((unsigned char)*q))
@@ -239,24 +275,44 @@ static char *read_linemarker(char *p, int *line_out, char **name_out, int *flag_
         q++;
     }
     *line_out = (int)n;
-    *name_out = buf_take(&b);
+    *name_out = b.data;
     return q;
 }
 
-Token *tokenize(File *f)
+/* The tokenizer's state, so that it can be asked for one token at a time (lex_token) and the front end can read the
+ * text a declaration at a time (lex_decl). */
+struct Lexer {
+    char *p, *line_start;
+    int line, at_bol, has_space, delta;
+    File *f, *orig;
+    int stop_bol;                       /* lex_token stops before a token that starts a line (lex_line) */
+    Map marker_files;
+    Token peek;                         /* a token read ahead by lex_decl (kept by value: its declaration's tokens are released) */
+    int has_peek;
+};
+
+static void lexer_init(Lexer *L, File *f)
 {
-    char *p = f->contents;
-    char *line_start = p;
-    int line = 1;
-    int at_bol = 1, has_space = 0;
-    int delta = 0;                      /* added to the physical line: set by a line marker */
-    File *orig = f;
-    Token head, *cur = &head;
-    memset(&head, 0, sizeof head);
+    memset(L, 0, sizeof *L);
+    L->p = f->contents;
+    L->line = 1;
+    L->at_bol = 1;
+    L->f = L->orig = f;
+    splice_lines(L->p);
+    L->line_start = L->p;
+}
 
-    splice_lines(p);
-    line_start = p;
-
+/* the next token, or NULL at the end of the text */
+static Token *lex_token(Lexer *L)
+{
+    char *p = L->p;
+    char *line_start = L->line_start;
+    int line = L->line;
+    int at_bol = L->at_bol, has_space = L->has_space;
+    int delta = L->delta;
+    File *f = L->f;
+    File *orig = L->orig;
+    Map *marker_files = &L->marker_files;
     while (*p) {
         Token *t = NULL;
         int col = (int)(p - line_start) + 1;
@@ -291,10 +347,15 @@ Token *tokenize(File *f)
             char *mname;
             char *e = read_linemarker(p, &mline, &mname, &hdr);
             if (e) {
+                /* one File per name, not one per marker (VM-1): fs.c has 386 markers and about 40 files */
+                f = map_get(marker_files, mname);
+                if (!f) {
+                    f = new_file(mname, orig->contents);
+                    map_put(marker_files, f->name, f);
+                }
                 if (hdr)
-                    map_put(&marker_headers, mname, (void *)1);
-                f = new_file(mname, orig->contents);
-                f->is_header = orig->is_header || map_get(&marker_headers, mname) != NULL;
+                    map_put(&marker_headers, f->name, (void *)1);
+                f->is_header = orig->is_header || map_get(&marker_headers, f->name) != NULL;
                 delta = mline - (line + 1);
                 p = e;
                 continue;
@@ -314,6 +375,12 @@ Token *tokenize(File *f)
             continue;
         }
 
+        if (L->stop_bol && at_bol) {
+            /* the first token of the next line: not this call's */
+            L->p = p; L->line_start = line_start; L->line = line; L->at_bol = at_bol; L->has_space = has_space;
+            L->delta = delta; L->f = f;
+            return NULL;
+        }
         if (isdigit((unsigned char)*p) || (*p == '.' && isdigit((unsigned char)p[1]))) {
             char *q = p;
             for (;;) {
@@ -340,7 +407,7 @@ Token *tokenize(File *f)
                     cap *= 2;
                     nd = xalloc(sizeof(int) * (size_t)cap);
                     memcpy(nd, data, sizeof(int) * (size_t)n);
-                    free(data);
+                    xfree(data, sizeof(int) * (size_t)(cap / 2));
                     data = nd;
                 }
                 data[n++] = read_escaped(f, line + delta, col, &q);
@@ -396,27 +463,192 @@ Token *tokenize(File *f)
         t->has_space = has_space;
         at_bol = 0;
         has_space = 0;
-        cur = cur->next = t;
+        L->p = p;
+        L->line_start = line_start;
+        L->line = line;
+        L->at_bol = at_bol;
+        L->has_space = has_space;
+        L->delta = delta;
+        L->f = f;
+        return t;
     }
+    L->p = p;
+    L->line_start = line_start;
+    L->line = line;
+    L->at_bol = at_bol;
+    L->has_space = has_space;
+    L->delta = delta;
+    L->f = f;
+    return NULL;
+}
 
+Lexer *lexer_new(File *f)
+{
+    Arena *sv = perm_enter();
+    Lexer *L = xalloc(sizeof(Lexer));
+    lexer_init(L, f);
+    L->marker_files.perm = 1;
+    perm_leave(sv);
+    return L;
+}
+
+/* The tokens of the next line of the text (a logical line: continuations are spliced), NULL at the end.  The first has
+ * at_bol; the list ends at the last token of the line (its next is NULL).  The preprocessor reads a line at a time. */
+Token *lex_line(Lexer *L, File **file_out)
+{
+    Token *first = lex_token(L), *cur, *t;
+    if (!first)
+        return NULL;
+    cur = first;
+    L->stop_bol = 1;
+    while ((t = lex_token(L)) != NULL)
+        cur = cur->next = t;
+    L->stop_bol = 0;
+    cur->next = NULL;
+    if (file_out)
+        *file_out = L->f;
+    return first;
+}
+
+int lexer_done(Lexer *L)
+{
+    return !*L->p && !L->has_peek;
+}
+
+static int punct_is(Token *t, const char *op)
+{
+    return t->kind == TK_PUNCT && tok_equal(t, op);
+}
+
+/* The tokens of the next external declaration, ending with an end token; NULL when the text is used up (VM-4).
+ * The front end that reads text which is already expanded takes a declaration at a time and releases its tokens.
+ * A declaration ends at a `;` outside every bracket, or at the `}` of a function body (a `{` outside every bracket
+ * that follows a `)`, or the parameter declarations of a K&R definition).  A `}` that follows a `)` and is itself
+ * followed by `,`, `=` or an operator was a compound literal, not a body: the declaration goes on. */
+Token *lex_decl(Lexer *L)
+{
+    Token head, *cur = &head, *t, *last = NULL;
+    int brace = 0, paren = 0, brack = 0;
+    int body_open = 0;                  /* the `{` that took brace from 0 looks like a function body */
+    int knr = 0, after_close = 0;
+    memset(&head, 0, sizeof head);
+    for (;;) {
+        int end = 0;
+        if (L->has_peek) {
+            t = tok_alloc(sizeof(Token));
+            *t = L->peek;
+            t->next = NULL;
+            L->has_peek = 0;
+        } else {
+            t = lex_token(L);
+        }
+        if (!t)
+            break;
+        if (after_close) {
+            /* the `)` that closed the first declarator: an identifier or a type after it starts K&R declarations */
+            after_close = 0;
+            if ((t->kind == TK_IDENT || t->kind == TK_KEYWORD) && !tok_equal(t, "__attribute__") &&
+                !tok_equal(t, "__attribute") && !tok_equal(t, "asm") && !tok_equal(t, "__asm__") &&
+                !tok_equal(t, "__asm") && !tok_equal(t, "_Noreturn") && !tok_equal(t, "__extension__"))
+                knr = 1;
+        }
+        cur = cur->next = t;
+        if (t->kind == TK_PUNCT && t->len == 1) {
+            switch (t->loc[0]) {
+            case '(': paren++; break;
+            case ')':
+                if (paren > 0)
+                    paren--;
+                if (paren == 0 && brace == 0 && brack == 0 && !knr)
+                    after_close = 1;
+                break;
+            case '[': brack++; break;
+            case ']': if (brack > 0) brack--; break;
+            case '{':
+                if (brace == 0)
+                    body_open = paren == 0 && last && ((punct_is(last, ")")) || (knr && punct_is(last, ";")));
+                brace++;
+                break;
+            case '}':
+                if (brace > 0)
+                    brace--;
+                if (brace == 0 && body_open && paren == 0) {
+                    /* a body, or a compound literal: look at what follows */
+                    Token *n = lex_token(L);
+                    if (n && n->kind == TK_PUNCT && (punct_is(n, ";"))) {
+                        cur = cur->next = n;
+                        end = 1;
+                    } else if (n && n->kind == TK_PUNCT && !punct_is(n, "{") && !punct_is(n, "}") && !punct_is(n, "#") &&
+                               !punct_is(n, "(") && !punct_is(n, "*")) {
+                        cur = cur->next = n;        /* `,` `=` `)` `[` `.` ...: not a body, the declaration goes on */
+                        body_open = 0;
+                    } else {
+                        if (n) {
+                            L->peek = *n;
+                            L->has_peek = 1;
+                        }
+                        end = 1;
+                    }
+                    if (!end)
+                        break;
+                }
+                break;
+            case ';':
+                if (brace == 0 && paren == 0 && brack == 0 && !knr)
+                    end = 1;
+                break;
+            }
+        }
+        last = cur;
+        if (end)
+            break;
+    }
+    if (cur == &head)
+        return NULL;
+    cur->next = new_eof(cur);
+    cur->next->file = cur->file;
+    cur->next->line = cur->line;
+    cur->next->at_bol = 1;
+    return head.next;
+}
+
+Token *tokenize(File *f)
+{
+    Lexer L;
+    Token head, *cur = &head, *t;
+    memset(&head, 0, sizeof head);
+    lexer_init(&L, f);
+    while ((t = lex_token(&L)) != NULL)
+        cur = cur->next = t;
     cur->next = new_eof(cur->kind == TK_EOF ? cur : NULL);
-    cur->next->file = f;
-    cur->next->line = line + delta;
+    cur->next->file = L.f;
+    cur->next->line = L.line + L.delta;
     cur->next->at_bol = 1;
     return head.next;
 }
 
 Token *tokenize_file(const char *path, File **out)
 {
-    char *contents = read_file(path);
-    File *f;
+    return tokenize_contents(path, read_file(path), out);
+}
+
+/* the same, for text the caller has already read (main.c reads a source once to see whether it is an object) */
+File *open_source(const char *path, char *contents)
+{
     int is_stdin = !strcmp(path, "-");     /* standard input: no dependency, named <stdin> in messages */
     if (!contents)
         return NULL;
     stats_input += (long)strlen(contents);
     if (!is_stdin)
         dep_add(path);
-    f = new_file(is_stdin ? "<stdin>" : path, contents);
+    return new_file(is_stdin ? "<stdin>" : path, contents);
+}
+
+Token *tokenize_contents(const char *path, char *contents, File **out)
+{
+    File *f = open_source(path, contents);
+    if (!f)
+        return NULL;
     if (out)
         *out = f;
     return tokenize(f);
@@ -477,8 +709,11 @@ Token *rom_pragma_line(Token *t)
             if (!strcmp(list->data[k], hint))
                 have = 1;
         if (!have) {
-            vec_push(list, hint);
+            Arena *sv = perm_enter();           /* the lists outlive the arena of the line being read */
+            rom_textures.perm = rom_sounds.perm = rom_texture_src.perm = rom_sound_src.perm = 1;
+            vec_push(list, xstrdup(hint));
             vec_push(list == &rom_textures ? &rom_texture_src : &rom_sound_src, NULL);
+            perm_leave(sv);
         }
     }
     while (!t->at_bol && t->kind != TK_EOF)

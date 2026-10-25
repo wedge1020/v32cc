@@ -12,15 +12,307 @@ long stats_alloc, stats_input, stats_output = -1;       /* --stats */
 int error_count;
 int warning_count;
 
+/* ---------------------------------------------------------------- arenas */
+
+#if defined(__SANITIZE_ADDRESS__)
+#include <sanitizer/asan_interface.h>   /* a released region is poisoned: a pointer into it that is used later is reported */
+#define ARENA_POISON(p, n)   ASAN_POISON_MEMORY_REGION((p), (n))
+#define ARENA_UNPOISON(p, n) ASAN_UNPOISON_MEMORY_REGION((p), (n))
+#else
+#define ARENA_POISON(p, n)   ((void)0)
+#define ARENA_UNPOISON(p, n) ((void)0)
+#endif
+
+#define ARENA_CHUNK 4096            /* bytes (words on the console) of a standard chunk */
+#define ARENA_SMALL 2048            /* the arenas that are released again and again (a function's, a declaration's) start smaller:
+                                       a hello world needs a few hundred words of them, not two chunks of 4096 */
+#define ARENA_SPARE 2               /* released chunks an arena keeps for itself; the rest are freed, so that the permanent
+                                       arena can grow into the room a big function needed a moment ago */
+#define ARENA_BIG   1024            /* requests above this are their own malloc'd block */
+#define ARENA_ALIGN (sizeof(double) > sizeof(void *) ? sizeof(double) : sizeof(void *))
+
+struct ArenaChunk {
+    ArenaChunk *next;               /* the chunk before this one */
+    size_t size;                    /* payload bytes */
+    size_t used;
+    /* payload follows */
+};
+struct ArenaBig {
+    ArenaBig *next, *prev;          /* newest first */
+    Arena *arena;
+    size_t n;
+};
+#define CHUNK_DATA(c) ((char *)(c) + ((sizeof(ArenaChunk) + ARENA_ALIGN - 1) & ~(ARENA_ALIGN - 1)))
+#define BIG_DATA(b)   ((char *)(b) + ((sizeof(ArenaBig) + ARENA_ALIGN - 1) & ~(ARENA_ALIGN - 1)))
+#define BIG_HDR(p)    ((ArenaBig *)((char *)(p) - ((sizeof(ArenaBig) + ARENA_ALIGN - 1) & ~(ARENA_ALIGN - 1))))
+
+long stats_live, stats_peak;
+long stats_garbage_buf, stats_garbage_other;
+long stats_garbage_perm;
+static Arena arena_perm;
+Arena fn_arena;
+int fn_arena_on;
+int opt_release_functions;
+
+void *fn_alloc(size_t n)
+{
+    return arena_alloc(fn_arena_on ? &fn_arena : &arena_perm, n);
+}
+Arena *cur_arena = &arena_perm;
+
+Arena *arena_permanent(void)
+{
+    return &arena_perm;
+}
+
+Arena *perm_enter(void)
+{
+    Arena *saved = cur_arena;
+    cur_arena = &arena_perm;
+    return saved;
+}
+
+void perm_leave(Arena *saved)
+{
+    cur_arena = saved;
+}
+
+static void live_add(size_t n)
+{
+    stats_live += (long)n;
+    if (stats_live > stats_peak)
+        stats_peak = stats_live;
+}
+
+static void oom(void)
+{
+    fprintf(stderr, "%s: error: out of memory (%ld words in use, %ld at most)\n", prog_name, stats_live, stats_peak);
+    exit(1);
+}
+
+static ArenaChunk *chunk_new(Arena *a, size_t need)
+{
+    ArenaChunk *c;
+    size_t std = (a == &fn_arena || a == &tok_arena) ? ARENA_SMALL : ARENA_CHUNK;
+    size_t size = need > std ? need : std;
+    if (++a->nchunks > a->peak_chunks)
+        a->peak_chunks = a->nchunks;
+    if (a->spare && size == std) {
+        c = a->spare;
+        a->spare = c->next;
+        a->nspare--;
+        c->next = a->chunk;
+        c->used = 0;
+        return c;
+    }
+    c = calloc(1, ((sizeof(ArenaChunk) + ARENA_ALIGN - 1) & ~(ARENA_ALIGN - 1)) + size);
+    if (!c)
+        oom();
+    c->size = size;
+    c->next = a->chunk;
+    return c;
+}
+
+void *arena_alloc(Arena *a, size_t n)
+{
+    void *p;
+    stats_alloc += (long)n;
+    if (n > ARENA_BIG) {
+        size_t hdr = (sizeof(ArenaBig) + ARENA_ALIGN - 1) & ~(ARENA_ALIGN - 1);
+        ArenaBig *b = calloc(1, hdr + n);
+        if (!b)
+            oom();
+        b->n = n;
+        b->arena = a;
+        (void)0;
+        b->next = a->big;
+        if (a->big)
+            a->big->prev = b;
+        a->big = b;
+        live_add(n);
+        return BIG_DATA(b);
+    }
+    n = n ? (n + ARENA_ALIGN - 1) & ~(ARENA_ALIGN - 1) : ARENA_ALIGN;
+    if (!a->chunk || a->chunk->used + n > a->chunk->size)
+        a->chunk = chunk_new(a, n);
+    p = CHUNK_DATA(a->chunk) + a->chunk->used;
+    a->chunk->used += n;
+    live_add(n);
+    ARENA_UNPOISON(p, n);
+    return p;
+}
+
 void *xalloc(size_t n)
 {
-    void *p = calloc(1, n ? n : 1);
-    stats_alloc += (long)n;
-    if (!p) {
-        fprintf(stderr, "%s: error: out of memory\n", prog_name);
-        exit(1);
+    return arena_alloc(cur_arena, n);
+}
+
+/* The last block made in an arena can grow or shrink where it is: a Buf that is being filled (nothing else is made
+ * meanwhile) grows without leaving its old self behind, and buf_take() gives back what it does not need.  Without this
+ * the arena keeps every outgrown buffer (256 words for each name read, VM-1) until it is released as a whole. */
+static int arena_resize_last(Arena *a, void *p, size_t oldn, size_t newn)
+{
+    ArenaChunk *c = a->chunk;
+    size_t o, nn;
+    if (!c || !p || oldn > ARENA_BIG || newn > ARENA_BIG)
+        return 0;
+    o = oldn ? (oldn + ARENA_ALIGN - 1) & ~(ARENA_ALIGN - 1) : ARENA_ALIGN;
+    nn = newn ? (newn + ARENA_ALIGN - 1) & ~(ARENA_ALIGN - 1) : ARENA_ALIGN;
+    if ((char *)p < CHUNK_DATA(c) || (char *)p + o != CHUNK_DATA(c) + c->used)
+        return 0;
+    if (c->used - o + nn > c->size)
+        return 0;
+    if (nn > o) {
+        ARENA_UNPOISON((char *)p + o, nn - o);
+        stats_alloc += (long)(nn - o);
+        live_add(nn - o);
+    } else if (nn < o) {
+        memset((char *)p + nn, 0, o - nn);
+        ARENA_POISON((char *)p + nn, o - nn);
+        stats_live -= (long)(o - nn);
     }
+    c->used = c->used - o + nn;
+    return 1;
+}
+
+int xresize_last(void *p, size_t oldn, size_t newn)
+{
+    return arena_resize_last(cur_arena, p, oldn, newn) || (cur_arena != &arena_perm && arena_resize_last(&arena_perm, p, oldn, newn));
+}
+
+/* A block that is large goes back to malloc; a small one stays where it is (its arena is released as a whole) and
+ * only the live count goes down.  The arena it came from is the current one or the permanent one: a large block
+ * is found on whichever list holds it. */
+void xfree(void *p, size_t n)
+{
+    if (!p)
+        return;
+    if (n > ARENA_BIG) {
+        ArenaBig *b = BIG_HDR(p);
+        if (b->prev)
+            b->prev->next = b->next;
+        else
+            b->arena->big = b->next;
+        if (b->next)
+            b->next->prev = b->prev;
+        stats_live -= (long)b->n;
+        free(b);
+        return;
+    }
+    stats_live -= (long)(n ? (n + ARENA_ALIGN - 1) & ~(ARENA_ALIGN - 1) : ARENA_ALIGN);
+    stats_garbage_other += (long)n;
+}
+
+ArenaMark arena_mark(Arena *a)
+{
+    ArenaMark m;
+    m.chunk = a->chunk;
+    m.used = a->chunk ? a->chunk->used : 0;
+    m.big = a->big;
+    return m;
+}
+
+void arena_release(Arena *a, ArenaMark m)
+{
+    /* large blocks made since the mark */
+    while (a->big != m.big) {
+        ArenaBig *b = a->big;
+        a->big = b->next;
+        if (a->big)
+            a->big->prev = NULL;
+        stats_live -= (long)b->n;
+        free(b);               /* under ASan this is reported on use, like any freed block */
+    }
+    /* chunks made since the mark go to the spare list (or are freed, when not standard size), zeroed */
+    while (a->chunk != m.chunk) {
+        ArenaChunk *c = a->chunk;
+        a->chunk = c->next;
+        stats_live -= (long)c->used;
+        if (c->size == ((a == &fn_arena || a == &tok_arena) ? ARENA_SMALL : ARENA_CHUNK) && a->nspare < ARENA_SPARE) {
+            ARENA_UNPOISON(CHUNK_DATA(c), c->size);
+            memset(CHUNK_DATA(c), 0, c->used);
+            ARENA_POISON(CHUNK_DATA(c), c->size);
+            c->used = 0;
+            c->next = a->spare;
+            a->spare = c;
+            a->nspare++;
+        } else {
+            ARENA_UNPOISON(CHUNK_DATA(c), c->size);
+            free(c);
+        }
+        a->nchunks--;
+    }
+    if (a->chunk && a->chunk->used > m.used) {
+        ARENA_UNPOISON(CHUNK_DATA(a->chunk) + m.used, a->chunk->used - m.used);
+        memset(CHUNK_DATA(a->chunk) + m.used, 0, a->chunk->used - m.used);
+        ARENA_POISON(CHUNK_DATA(a->chunk) + m.used, a->chunk->size - m.used);
+        stats_live -= (long)(a->chunk->used - m.used);
+        a->chunk->used = m.used;
+    }
+}
+
+/* words an arena holds from the C library: its chunks (used or not) and its big blocks, spares included */
+long arena_held(Arena *a)
+{
+    long n = 0;
+    ArenaChunk *c;
+    ArenaBig *b;
+    for (c = a->chunk; c; c = c->next)
+        n += (long)c->size;
+    for (c = a->spare; c; c = c->next)
+        n += (long)c->size;
+    for (b = a->big; b; b = b->next)
+        n += (long)b->n;
+    return n;
+}
+
+long arena_used(Arena *a)
+{
+    long n = 0;
+    ArenaChunk *c;
+    ArenaBig *b;
+    for (c = a->chunk; c; c = c->next)
+        n += (long)c->used;
+    for (b = a->big; b; b = b->next)
+        n += (long)b->n;
+    return n;
+}
+
+/* give everything the arena holds back (the arena is a local of its owner) */
+void arena_free(Arena *a)
+{
+    ArenaMark none;
+    memset(&none, 0, sizeof none);
+    arena_release(a, none);
+    while (a->spare) {
+        ArenaChunk *c = a->spare;
+        a->spare = c->next;
+        ARENA_UNPOISON(CHUNK_DATA(c), c->size);
+        free(c);
+    }
+    a->nspare = 0;
+}
+
+/* Text that is kept a long time without being looked at (the code of a function, until the object is written) is
+ * stored four characters to a word: plain shifts, no byte addressing, the same on the host and on the console. */
+int *text_pack(const char *s, int len)
+{
+    int n = (len + 3) / 4, i;
+    int *p = xalloc(sizeof(int) * (size_t)(n ? n : 1));
+    for (i = 0; i < len; i++)
+        p[i >> 2] |= (int)((unsigned)(unsigned char)s[i] << ((i & 3) * 8));
     return p;
+}
+
+void text_write(FILE *fp, const int *packed, int len)
+{
+    char tmp[256];
+    int i = 0, k;
+    while (i < len) {
+        for (k = 0; k < (int)sizeof tmp && i < len; k++, i++)
+            tmp[k] = (char)((unsigned)packed[i >> 2] >> ((i & 3) * 8) & 0xFF);
+        fwrite(tmp, 1, (size_t)k, fp);
+    }
 }
 
 char *xstrdup(const char *s)
@@ -62,10 +354,15 @@ static void buf_grow(Buf *b, int need)
         char *nd;
         while (nc < b->len + need + 1)
             nc *= 2;
+        if (b->data && xresize_last(b->data, (size_t)b->cap, (size_t)nc)) {
+            b->cap = nc;
+            return;
+        }
         nd = xalloc((size_t)nc);
         if (b->data)
             memcpy(nd, b->data, (size_t)b->len);
-        free(b->data);
+        if (b->data && (size_t)b->cap <= ARENA_BIG) { stats_garbage_buf += b->cap; if (cur_arena == &arena_perm) stats_garbage_perm += b->cap; }
+        xfree(b->data, (size_t)b->cap);
         b->data = nd;
         b->cap = nc;
     }
@@ -104,6 +401,16 @@ void buf_printf(Buf *b, const char *fmt, ...)
 char *buf_take(Buf *b)
 {
     char *s = b->data ? b->data : xstrdup("");
+    if (b->data && b->cap > b->len + 1) {
+        /* hand out len+1, not the doubled capacity (VM-1): a 20-character name must not keep 256 words */
+        if (!xresize_last(s, (size_t)b->cap, (size_t)b->len + 1)) {
+            char *t = xalloc((size_t)b->len + 1);
+            memcpy(t, s, (size_t)b->len);
+            if ((size_t)b->cap <= ARENA_BIG) { stats_garbage_buf += b->cap; if (cur_arena == &arena_perm) stats_garbage_perm += b->cap; }
+            xfree(s, (size_t)b->cap);
+            s = t;
+        }
+    }
     b->data = NULL;
     b->len = b->cap = 0;
     return s;
@@ -115,10 +422,10 @@ void vec_push(Vec *v, void *p)
 {
     if (v->len == v->cap) {
         int nc = v->cap ? v->cap * 2 : 8;
-        void **nd = xalloc(sizeof(void *) * (size_t)nc);
+        void **nd = arena_alloc(v->perm ? &arena_perm : cur_arena, sizeof(void *) * (size_t)nc);
         if (v->data)
             memcpy(nd, v->data, sizeof(void *) * (size_t)v->len);
-        free(v->data);
+        xfree(v->data, sizeof(void *) * (size_t)v->cap);
         v->data = nd;
         v->cap = nc;
     }
@@ -140,18 +447,19 @@ static unsigned hash_n(const char *s, int n)
 
 static void map_rehash(Map *m)
 {
-    int ncap = m->cap ? m->cap * 2 : 64;
+    int ncap = m->cap ? m->cap * 2 : 8;      /* a scope with one name must not cost 128 words (VM-6) */
     Map nm;
     int i;
     memset(&nm, 0, sizeof nm);
     nm.cap = ncap;
-    nm.keys = xalloc(sizeof(char *) * (size_t)ncap);
-    nm.vals = xalloc(sizeof(void *) * (size_t)ncap);
+    nm.perm = m->perm;
+    nm.keys = arena_alloc(m->perm ? &arena_perm : cur_arena, sizeof(char *) * (size_t)ncap);
+    nm.vals = arena_alloc(m->perm ? &arena_perm : cur_arena, sizeof(void *) * (size_t)ncap);
     for (i = 0; i < m->cap; i++)
         if (m->keys[i] && m->keys[i] != TOMBSTONE)
             map_put(&nm, m->keys[i], m->vals[i]);
-    free(m->keys);
-    free(m->vals);
+    xfree(m->keys, sizeof(char *) * (size_t)m->cap);
+    xfree(m->vals, sizeof(void *) * (size_t)m->cap);
     *m = nm;
 }
 
@@ -435,16 +743,39 @@ char *read_file(const char *path)
     char tmp[4096];
     size_t n;
     memset(&b, 0, sizeof b);
-    if (strcmp(path, "-") == 0)
+    if (strcmp(path, "-") == 0) {
         fp = stdin;
-    else
+    } else {
+        long size = -1;
         fp = fopen(path, "rb");
-    if (!fp)
-        return NULL;
+        if (!fp)
+            return NULL;
+        /* size the buffer from the file (VM-1): no doubling, so no garbage and no copies */
+        if (fseek(fp, 0, SEEK_END) == 0) {
+            size = ftell(fp);
+            if (fseek(fp, 0, SEEK_SET) != 0)
+                size = -1;
+        }
+        if (size >= 0) {
+            char *d = xalloc((size_t)size + 1);
+            size_t got = fread(d, 1, (size_t)size, fp);
+            if ((long)got == size) {
+                fclose(fp);
+                return d;
+            }
+            /* short read (a special file): start over with the growing buffer */
+            xfree(d, (size_t)size + 1);
+            if (fseek(fp, 0, SEEK_SET) != 0) {
+                fclose(fp);
+                return NULL;
+            }
+        }
+    }
     while ((n = fread(tmp, 1, sizeof tmp, fp)) > 0) {
-        size_t i;
-        for (i = 0; i < n; i++)
-            buf_putc(&b, tmp[i]);
+        buf_grow(&b, (int)n);
+        memcpy(b.data + b.len, tmp, n);
+        b.len += (int)n;
+        b.data[b.len] = 0;
     }
     if (fp != stdin)
         fclose(fp);
@@ -594,13 +925,17 @@ static Map dep_seen;
 void dep_add(const char *path)
 {
     char *abs;
+    Arena *sv;
     if (!path || !strcmp(path, "-"))
         return;
+    sv = perm_enter();
+    dep_seen.perm = dep_list.perm = 1;
     abs = xstrdup(path);
-    if (map_get(&dep_seen, abs))
-        return;
-    map_put(&dep_seen, abs, (void *)1);
-    vec_push(&dep_list, abs);
+    if (!map_get(&dep_seen, abs)) {
+        map_put(&dep_seen, abs, (void *)1);
+        vec_push(&dep_list, abs);
+    }
+    perm_leave(sv);
 }
 
 int dep_count(void) { return dep_list.len; }

@@ -4,10 +4,8 @@
  * Vircon32 `compile` tool's:  compile [options] file [-o out.asm]  */
 #include "v32cc.h"
 
+#ifdef __linux__
 #include <unistd.h>
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#include <stdint.h>
 #endif
 
 /* V32CC_STAGE selects what this program is (docs/STAGES.md):
@@ -58,8 +56,8 @@ static void note_output(FILE *fp)
 static char *stats_brk0;
 #endif
 
-/* --stats: what this stage used, printed when it ends.  The allocation total counts every request (little is freed,
- * so it is close to the peak); the break is how far the C library moved the heap.  Units are bytes on a host and
+/* --stats: what this stage used, printed when it ends.  The allocation total counts every request; "peak live" is
+ * the most that was in use at once (what was freed or released does not count: VM-7); the break is how far the C library moved the heap.  Units are bytes on a host and
  * words on the console, where the figure is the one to size a process with. */
 static void print_stats(void)
 {
@@ -68,8 +66,21 @@ static void print_stats(void)
 #else
     long brk = -1;
 #endif
-    fprintf(stderr, "%s: stats: input %ld, output %s, allocated %ld, heap break +%ld\n", prog_name, stats_input,
-            stats_output < 0 ? "?" : xformat("%ld", stats_output), stats_alloc, brk);
+    fprintf(stderr, "%s: stats: input %ld, output %s, allocated %ld, peak live %ld, live at exit %ld, heap break +%ld\n", prog_name,
+            stats_input, stats_output < 0 ? "?" : xformat("%ld", stats_output), stats_alloc, stats_peak, stats_live, brk);
+    fprintf(stderr, "%s: buffer garbage %ld (%ld in the permanent arena); all small xfree %ld\n", prog_name, stats_garbage_buf, stats_garbage_perm, stats_garbage_other);
+    fprintf(stderr, "%s: arenas: permanent holds %ld (%ld used); chunks at most: functions %ld, declarations' tokens %ld, permanent %ld\n",
+            prog_name, arena_held(arena_permanent()), arena_used(arena_permanent()), fn_arena.peak_chunks, tok_arena.peak_chunks,
+            arena_permanent()->peak_chunks);
+#ifdef __V32CC__
+    {
+        /* on the console: what the C library's allocator holds now (VC-9), to compare with the peak */
+        int hs, he, used, freew, largest;
+        v32_heap_info(&hs, &he, &used, &freew, &largest);
+        fprintf(stderr, "%s: heap: %d words, in use %d, free %d, largest free block %d\n", prog_name, he - hs + 1, used,
+                freew, largest);
+    }
+#endif
 }
 
 static void usage(void)
@@ -146,55 +157,23 @@ static void usage(void)
     puts("  -s -O1 -O2 -O3 -Wall --debugmode");
 }
 
-/* The directory of the running compiler, as an absolute path with symlinks resolved (VC-11): the include and library
- * directories are named from it, and those names are written into .v32o / .v32a files and compared by the linker.  A
- * relative name ("bin/../inc") means a different file from every other directory the program is built in. */
 static char *exe_dir(const char *argv0)
 {
-    char buf[4096], real[4096];
+    char buf[4096];
     char *slash;
-    int have = 0;
 #ifdef __linux__
-    {
-        ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
-        if (n > 0) {
-            buf[n] = 0;
-            have = 1;
+    ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
+    if (n > 0) {
+        buf[n] = 0;
+        slash = strrchr(buf, '/');
+        if (slash) {
+            *slash = 0;
+            return xstrdup(buf);
         }
     }
-#elif defined(__APPLE__)
-    {
-        uint32_t size = sizeof buf;
-        if (_NSGetExecutablePath(buf, &size) == 0)
-            have = 1;
-    }
 #endif
-    if (!have) {
-        strncpy(buf, argv0, sizeof buf - 1);
-        buf[sizeof buf - 1] = 0;
-        if (!strchr(buf, '/')) {                    /* started through PATH: find it there */
-            const char *path = getenv("PATH");
-            char cand[4096];
-            while (path && *path) {
-                const char *colon = strchr(path, ':');
-                int len = colon ? (int)(colon - path) : (int)strlen(path);
-                snprintf(cand, sizeof cand, "%.*s/%s", len ? len : 1, len ? path : ".", argv0);
-                if (access(cand, X_OK) == 0) {
-                    strncpy(buf, cand, sizeof buf - 1);
-                    break;
-                }
-                path = colon ? colon + 1 : NULL;
-            }
-        }
-    }
-#ifdef V32CC_HAVE_REALPATH
-    if (realpath(buf, real)) {
-        strncpy(buf, real, sizeof buf - 1);
-        buf[sizeof buf - 1] = 0;
-    }
-#else
-    (void)real;
-#endif
+    strncpy(buf, argv0, sizeof buf - 1);
+    buf[sizeof buf - 1] = 0;
     slash = strrchr(buf, '/');
     if (!slash)
         return xstrdup(".");
@@ -375,55 +354,123 @@ static void put_rom_pragmas(FILE *fp, const char *kind, Vec *list, int from)
 
 static int pp_textures_done, pp_sounds_done;
 
-static void print_preprocessed(Token *tok, FILE *fp)
+/* The writer keeps what it needs between calls (the preprocessor streams its output in pieces and releases the tokens
+ * behind it): the file and line the output has reached, whether the output line is empty, and a copy of the last token. */
+typedef struct {
+    FILE *fp;
+    File *cur;                          /* points at cur_copy: the File a token names may be released with its line */
+    File cur_copy;
+    Token prev;
+    char prevtext[64];
+    int have_prev;
+    int line;                           /* the source line of the output line being written */
+    int fresh;                          /* nothing written on it yet */
+    int any;
+} Printer;
+
+static void printer_init(Printer *p, FILE *fp)
 {
-    File *cur = NULL;
-    Token *prev = NULL;
-    int line = 0;                       /* the source line of the output line being written */
-    int fresh = 1;                      /* nothing written on it yet */
-    int any = 0;
+    memset(p, 0, sizeof *p);
+    p->fp = fp;
+    p->fresh = 1;
+}
+
+static void printer_emit(Token *tok, void *ctx)
+{
+    Printer *p = ctx;
+    FILE *fp = p->fp;
     for (; tok && tok->kind != TK_EOF; tok = tok->next) {
-        File *tf = tok->file ? tok->file : cur;
-        int tl = tok->file ? tok->line : line;
-        if (cur && tf && tf->name[0] == '<') {  /* made by the compiler (<built-in>, <command-line>): where we are */
-            tf = cur;
-            tl = line;
+        File *tf = tok->file ? tok->file : p->cur;
+        int tl = tok->file ? tok->line : p->line;
+        int n;
+        if (p->cur && tf && tf->name[0] == '<') {  /* made by the compiler (<built-in>, <command-line>): where we are */
+            tf = p->cur;
+            tl = p->line;
         }
-        if (!cur || !tf || strcmp(tf->name, cur->name)) {
-            if (!fresh)
+        if (!p->cur || !tf || strcmp(tf->name, p->cur->name)) {
+            if (!p->fresh)
                 fputc('\n', fp);
             if (tf)
                 put_marker(fp, tf, tl);
-            cur = tf;
-            line = tl;
-            fresh = 1;
-        } else if (tl != line) {
-            if (tl > line && tl - line <= 8) {
+            if (tf && tf != &p->cur_copy) {
+                size_t nl = strlen(tf->name) + 1;
+                char *nm = malloc(nl);
+                if (!nm)
+                    fatal("out of memory");
+                memcpy(nm, tf->name, nl);
+                free((void *)p->cur_copy.name);
+                p->cur_copy = *tf;
+                p->cur_copy.name = nm;
+                p->cur = &p->cur_copy;
+            } else if (!tf) {
+                p->cur = NULL;
+            }
+            p->line = tl;
+            p->fresh = 1;
+        } else if (tl != p->line) {
+            if (tl > p->line && tl - p->line <= 8) {
                 int k;
-                for (k = line; k < tl; k++)
+                for (k = p->line; k < tl; k++)
                     fputc('\n', fp);
             } else {
-                if (!fresh)
+                if (!p->fresh)
                     fputc('\n', fp);
                 put_marker(fp, tf, tl);
             }
-            line = tl;
-            fresh = 1;
+            p->line = tl;
+            p->fresh = 1;
         }
-        if (!fresh && (tok->has_space || tokens_would_join(prev, tok)))
+        if (!p->fresh && (tok->has_space || tokens_would_join(p->have_prev ? &p->prev : NULL, tok)))
             fputc(' ', fp);
         fwrite(tok->loc, 1, (size_t)tok->len, fp);
-        fresh = 0;
-        any = 1;
-        prev = tok;
+        p->fresh = 0;
+        p->any = 1;
+        n = tok->len < (int)sizeof p->prevtext ? tok->len : (int)sizeof p->prevtext;
+        p->prev = *tok;
+        memcpy(p->prevtext, tok->loc + (tok->len - n), (size_t)n);
+        p->prev.loc = p->prevtext;
+        p->prev.len = n;
+        p->have_prev = 1;
     }
-    if (!fresh || !any)
-        fputc('\n', fp);
-    put_rom_pragmas(fp, "texture", &rom_textures, pp_textures_done);
-    put_rom_pragmas(fp, "sound", &rom_sounds, pp_sounds_done);
+}
+
+static void printer_finish(Printer *p)
+{
+    if (!p->fresh || !p->any)
+        fputc('\n', p->fp);
+    put_rom_pragmas(p->fp, "texture", &rom_textures, pp_textures_done);
+    put_rom_pragmas(p->fp, "sound", &rom_sounds, pp_sounds_done);
     pp_textures_done = rom_textures.len;
     pp_sounds_done = rom_sounds.len;
+    free((void *)p->cur_copy.name);
+    p->cur_copy.name = NULL;
+    p->cur = NULL;
 }
+
+#if V32CC_STAGE != 1
+static void print_preprocessed(Token *tok, FILE *fp)
+{
+    Printer p;
+    printer_init(&p, fp);
+    printer_emit(tok, &p);
+    printer_finish(&p);
+}
+#endif
+
+#if V32CC_STAGE == 1
+/* -E to a file that is removed again when the run fails (the output is written as it is made, not at the end) */
+static FILE *pp_out_file;
+static const char *pp_out_path;
+static int pp_out_busy;                 /* an input is being written: a failure removes the file */
+
+static void pp_out_cleanup(void)
+{
+    if (pp_out_path && pp_out_busy) {
+        fclose(pp_out_file);
+        remove(pp_out_path);
+    }
+}
+#endif
 #endif /* WITH_CPP */
 
 #if WITH_CPP || WITH_CC1
@@ -740,11 +787,19 @@ int main(int argc, char **argv)
     }
 
     parse_init();
+    opt_release_functions = compile_only;     /* VM-3: each function is generated as soon as it is parsed */
     for (i = 0; i < inputs.len; i++) {
         const char *path = inputs.data[i];
+#if V32CC_STAGE == 1
+        File *stream_file = NULL;
+#elif WITH_CPP
         Token *tok;
+#endif
         int j;
         char *text;
+#if WITH_CC1 && !WITH_CPP
+        Lexer *lexer = NULL;
+#endif
         int is_stdin = !strcmp(path, "-");
         {
             /* objects and archives are read, not compiled */
@@ -762,7 +817,7 @@ int main(int argc, char **argv)
                     memset(&mn, 0, sizeof mn);
                     memset(&md, 0, sizeof md);
                     read_archive(d, &mn, &md);
-                    free(d);
+                    xfree(d, strlen(d) + 1);
                     for (m = 0; m < mn.len; m++)
                         vec_push(&archives, read_object(md.data[m], xformat("%s(%s)", path, (char *)mn.data[m])));
                 }
@@ -771,10 +826,10 @@ int main(int argc, char **argv)
                 fatal("\"%s\" is already compiled; %s takes C sources", path, prog_name);
 #endif
             }
-            if (!is_stdin)
-                free(d);                /* a C source: the tokenizer reads it again (standard input cannot be read twice) */
         }
 #if V32CC_STAGE == 3
+        (void)is_stdin;
+        (void)text;
         fatal("\"%s\" is not an object or archive; %s links objects (compile C sources with v32cc1)", path, prog_name);
 #endif
         if (opt_verbose)
@@ -798,13 +853,62 @@ int main(int argc, char **argv)
 #else
         (void)j;
 #endif
+#if V32CC_STAGE == 1
+        stream_file = is_stdin ? new_file("<stdin>", text ? text : xstrdup("")) : open_source(path, text);
+        if (is_stdin)
+            stats_input += text ? (long)strlen(text) : 0;
+        if (!stream_file)
+            fatal("cannot open input file \"%s\"", path);
+#elif WITH_CPP
         if (is_stdin)
             stats_input += text ? (long)strlen(text) : 0, tok = tokenize(new_file("<stdin>", text ? text : xstrdup("")));
         else
-            tok = tokenize_file(path, NULL);
+            tok = text ? tokenize_contents(path, text, NULL) : NULL;     /* the source read above: once (VM-1) */
         if (!tok)
             fatal("cannot open input file \"%s\"", path);
-#if WITH_CPP
+#elif WITH_CC1
+        {
+            /* v32cc1 reads text that is already expanded (nothing to preprocess; the tokenizer takes the line markers
+             * and the parser the resource pragmas -E leaves) and takes it a declaration at a time (VM-4) */
+            File *sf = is_stdin ? new_file("<stdin>", text ? text : xstrdup("")) : open_source(path, text);
+            if (is_stdin)
+                stats_input += text ? (long)strlen(text) : 0;
+            if (!sf)
+                fatal("cannot open input file \"%s\"", path);
+            lexer = lexer_new(sf);
+        }
+#endif
+#if V32CC_STAGE == 1
+        {
+            /* v32cpp: the text is read, expanded and written a line at a time (VM-5) */
+            Printer pr;
+            if (!pp_out) {
+                pp_out = output ? open_output(output) : stdout;
+                if (output && strcmp(output, "-") && pp_out) {
+                    pp_out_file = pp_out;
+                    pp_out_path = output;
+                    atexit(pp_out_cleanup);
+                }
+            }
+            if (!pp_out)
+                fatal("cannot open output file \"%s\"", output);
+            printer_init(&pr, pp_out);
+            pp_out_busy = 1;
+            preprocess_stream(stream_file, printer_emit, &pr);
+            cpp_finish();
+            printer_finish(&pr);
+            if (error_count)
+                fatal("preprocessor finished with errors");
+            pp_out_busy = 0;
+            fflush(pp_out);
+            note_output(pp_out);
+            if (dep_mode) {
+                write_deps(dep_file ? dep_file : replace_ext(path, "d"), dep_target ? dep_target : path, dep_mode == 2, NULL);
+                dep_reset();
+            }
+            continue;
+        }
+#elif WITH_CPP
         tok = preprocess(tok);
         cpp_finish();
         if (error_count)
@@ -823,16 +927,14 @@ int main(int argc, char **argv)
             }
             continue;
         }
-#else
-        /* v32cc1 reads text that is already expanded: nothing to preprocess, but the line markers (the tokenizer
-         * took them) and the resource pragmas -E leaves */
-        tok = take_rom_pragmas(tok);
-        if (error_count)
-            fatal("tokenizer finished with errors");
 #endif
 #if WITH_CC1
         {
+#if WITH_CPP
             Program *prog = parse_program(tok, i);
+#else
+            Program *prog = parse_program_stream(lexer);
+#endif
             if (error_count)
                 fatal("parser finished with errors");
             if (compile_only) {

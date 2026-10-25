@@ -71,43 +71,28 @@ With `-MD` the driver gives each of `v32cpp` and `v32cc1` its own temporary depe
 on the command line) into the one rule `v32cc` would write; `v32cc1` writes a file only when it read something itself (`#embed`).
 `--build-scripts` is refused by the driver (the scripts would name `v32ld`); `--rom-xml` adds `--no-build-scripts` for the link.
 
-## `--stats` (VS-6)
+## `--stats` (VS-6, VM-7)
 
-Every stage (and the all-in-one) prints at exit: input bytes read, output bytes written (`?` for a pipe), the sum of all allocation
-requests, and how far `sbrk` moved. Units are bytes on a host and words on the console, **so only a run on the console gives the
-number to size a process with**; host figures are about 4-8 times larger (8-byte pointers, 4-byte ints, against one word each).
+Every stage (and the all-in-one) prints at exit: input and output size (`?` for a pipe), the sum of all allocation requests, the
+peak and final live words, what each arena holds and how far `sbrk` moved; on the console also the allocator's own view
+(`v32_heap_info`). Units are bytes on a host and words on the console, **so only a run on the console gives the number to size a
+process with**. The fields are explained in docs/MEMORY.md.
 
-## What the pieces cost (measured 2026-10-25)
+## What the pieces cost
 
-v32cc compiling its own sources for the console (`--hosted`, `-DV32CC_STAGE=n src/*.c`), assembly lines, and words scaled with the
-all-in-one's ratio (~1.94 words per line, from the proposal's 126 000 words for ~65 000 lines):
+Image size (measured 2026-10-25; `--hosted`, `-DV32CC_STAGE=n src/*.c`, ~1.94 words per assembly line):
 
-| | asm lines | ~words | proposal's estimate |
-|---|---|---|---|
-| `v32cc` | 66 670 | ~129 000 | 126 000 |
-| `v32cpp` | 21 365 | ~41 000 | ~30 000 |
-| `v32cc1` | 48 732 | ~95 000 | ~70 000-78 000 |
-| `v32ld` | 32 742 | ~64 000 | ~15 000-20 000 |
-| driver | 9 599 | ~19 000 | |
+| | asm lines | ~words |
+|---|---|---|
+| `v32cc` | 66 670 | ~129 000 |
+| `v32cpp` | 21 365 | ~41 000 |
+| `v32cc1` | 48 732 | ~95 000 |
+| `v32ld` | 32 742 | ~64 000 |
+| driver | 9 599 | ~19 000 |
 
-(`v32ld` is bigger than estimated: it holds the object reader, the linker, the assembly writer and the `--rom-xml` / build-script
-code, and `--hosted` pulls the C library's `printf` into every stage.)
-
-**The image is not the problem, the heap is.** `--stats` on the host for the largest v32nix sources:
-
-| source | input (with headers) | `v32cpp` allocated | `v32cc1` allocated |
-|---|---|---|---|
-| `src/fs.c` | 49 892 B | 1.57 MB | 3.43 MB |
-| `src/proc.c` | 42 858 B | 1.13 MB | 1.56 MB |
-| `src/v32dev.c` | 35 070 B | 1.08 MB | 1.61 MB |
-| `user/sh.c` | 25 363 B | 0.81 MB | 1.26 MB |
-
-At 4-8 host bytes per word that is roughly 200-400 K words for `v32cpp` and 400-800 K words for `v32cc1` on `fs.c`, against the
-~48 K (`v32cc1`) or ~100 K (`v32cpp`) words left in a 159 744-word slot after the image and the 16 384-word stack. A `Token`
-is 17 words and a source line has about 10 of them; the whole token list of a file and its headers is alive at once, and nothing is
-freed. So splitting the program shrinks the image but does not make a kernel file fit; that needs a streaming preprocessor (tokens
-of one line at a time, output as it goes) and a front end that frees a function's tokens once it is generated, or bigger slots for
-the compiler. The measurement should be repeated on the console (`--stats` there reports words).
+The heap was the problem, not the image: the first console measurement had `v32cc1` at 829 K words and `v32cpp` at 312 K on `src/fs.c`.
+The stages are now streaming and region-based (VM-1 .. VM-7); on the console `fs.c` needs 77 K (`v32cpp`) and 171 K (`v32cc1`), hello
+world 28 K for both. The per-program table, what is still large and `make memtest` are in **docs/MEMORY.md**.
 
 ## Checks (`make stagetest`)
 
@@ -120,4 +105,8 @@ the compiler. The measurement should be repeated on the console (`--stats` there
 5. The driver's objects, assembly (with and without `-g`), `-E` text and `.d` file equal the all-in-one's; a failing program gives a
    nonzero exit code and no object.
 
-`tests/selfhost.py` and `tests/run.py` need `v32as` and `vrun` and have not been run against the stage builds here.
+`tests/selfhost.py` (17 programs) and `tests/run.py` need `v32as` and `vrun`; `make selfhost` passes with the stage builds.
+
+With `-c` a function is generated as soon as it is parsed (docs/MEMORY.md), so local label numbers (`.skip_N`) follow definition
+order; stagetest compares like with like, and objects equal the earlier compiler's after renumbering labels. `make memtest` runs the
+stages on the console with a restricted heap.

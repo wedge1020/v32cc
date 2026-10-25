@@ -2114,8 +2114,8 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
                 fputs(code, fp);
             else
                 buf_puts(&text, code);
-            free(code);
-            free(fn->asm_text);
+            xfree(code, strlen(code) + 1);
+            xfree(fn->asm_text, strlen(fn->asm_text) + 1);
             fn->asm_text = NULL;
         }
         need_udivmod = any_udivmod;

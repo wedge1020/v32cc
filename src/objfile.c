@@ -51,7 +51,7 @@ static void write_func(FILE *fp, Obj *fn)
     char flags[24];
     char *f = flags;
     size_t n;
-    if (!fn->asm_text)
+    if (!fn->asm_text && !fn->asm_packed)
         gen_function_text(fn);
     if (fn->is_static) *f++ = 's';
     if (fn->is_header) *f++ = 'h';
@@ -60,14 +60,17 @@ static void write_func(FILE *fp, Obj *fn)
     if (fn->enhanced_asm) *f++ = 'e';
     if (fn->main_args) *f++ = 'a';
     *f = 0;
-    n = strlen(fn->asm_text);
+    n = fn->asm_packed ? (size_t)fn->asm_len : strlen(fn->asm_text);
     fprintf(fp, "func %s ", sym_key(fn));
     put_flags(fp, flags);
     fprintf(fp, " %d", fn->line);
     write_refs(fp, fn);
     fprintf(fp, " %lu %s\n", (unsigned long)n, fn->src_file ? fn->src_file : "");
     write_ref_lines(fp, fn);
-    fwrite(fn->asm_text, 1, n, fp);
+    if (fn->asm_packed)
+        text_write(fp, fn->asm_packed, fn->asm_len);
+    else
+        fwrite(fn->asm_text, 1, n, fp);
     fputc('\n', fp);
 }
 
@@ -209,6 +212,7 @@ static Obj *new_object(const char *key, int is_func)
 Program *read_object(char *data, const char *name)
 {
     char *buffer = data;
+    size_t buffer_n = strlen(data) + 1;        /* before rd_line cuts it into lines */
     Rd rd;
     Program *prog = xalloc(sizeof(Program));
     Obj head, *tail = &head;
@@ -427,7 +431,7 @@ Program *read_object(char *data, const char *name)
                 }
     }
     prog->globals = head.next;
-    free(buffer);                   /* nothing points into it: names, code and keys were copied */
+    xfree(buffer, buffer_n);                  /* nothing points into it: names, code and keys were copied */
     return prog;
 }
 
