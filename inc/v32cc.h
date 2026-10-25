@@ -18,6 +18,11 @@
 #include <string.h>
 #include <stdarg.h>
 
+/* hosts where realpath() and the path-based features that depend on it (one spelling per header, VC-10/VC-11) exist */
+#if defined(__linux__) || defined(__APPLE__) || defined(__unix__)
+#define V32CC_HAVE_REALPATH 1
+#endif
+
 #define V32CC_VERSION "20261025-dev"
 
 typedef struct Type Type;

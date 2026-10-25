@@ -1030,7 +1030,7 @@ static Map real_spelling;       /* canonical path -> first spelling */
 
 static char *one_spelling(char *norm)
 {
-#ifdef __linux__
+#ifdef V32CC_HAVE_REALPATH
     char buf[4096];
     if (realpath(norm, buf)) {
         char *first = map_get(&real_spelling, buf);
