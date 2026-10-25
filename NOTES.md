@@ -9,9 +9,9 @@ asm {sym}/{&sym}/mov Rn,{&local} (several per line), __builtin_frame/return_addr
 `v32as --map` makes the C-line file for v32sim), #texture/#sound + --rom-xml, __atomic_*/__sync_*/
 <stdatomic.h>, jump tables, unsigned<->float, register spilling (any expression: a node that does not fit in the registers left saves the live ones and runs from R0), main(argc,argv) via
 v32_main_args and v32_main_exit, ROM const data, unsigned div/mod.
-The stock Vircon32 headers ship unmodified in include/vircon32 (default include path, BSD 3-clause); pointers follow
+The stock Vircon32 headers ship unmodified in inc/vircon32 (default include path, BSD 3-clause); pointers follow
 the stock null convention (NULL is -1, a pointer is true when not NULL; `--null 0` for ISO).
-`--hosted`: an ISO C library (libc/, include/hosted/, built into lib/libc*.v32a by `make -C src`): string, ctype,
+`--hosted`: an ISO C library (libc/, inc/hosted/, built into lib/libc*.v32a by `make -C src`): string, ctype,
 stdlib (next-fit malloc, strtod, qsort), stdio (memory files, stdout/stdin hooks, exact float printf), math, time,
 setjmp, assert, errno, scanf; and, for programs on the console, the v32term terminal + gamepad + on-screen keyboard
 (`v32_stdio_terminal()`), curses, memory-card files behind stdio (`v32_card_use`, via the `v32_set_store` hook), stat/unistd/signal

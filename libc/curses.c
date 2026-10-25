@@ -1,4 +1,4 @@
-/* curses.c -- curses on the v32term screen; see include/hosted/curses.h.  Linked only by programs that use it. */
+/* curses.c -- curses on the v32term screen; see inc/hosted/curses.h.  Linked only by programs that use it. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>

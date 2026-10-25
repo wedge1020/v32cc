@@ -154,7 +154,7 @@ them (mark the code in between `no_yield`, or have `yield` return at once while 
 
 ## What v32nix is asked for by the C library (docs/POSIX.md)
 
-The POSIX layer of the C library (`libc/posix.c`, `kernel.c`) is written against the numbers in `include/hosted/sys/syscall.h`;
+The POSIX layer of the C library (`libc/posix.c`, `kernel.c`) is written against the numbers in `inc/hosted/sys/syscall.h`;
 `docs/POSIX.md` section 2 lists what each new call takes and gives.  In short: `-errno` results; `open(path, flags, mode)`
 with Linux flags; a full `struct stat`; `lseek dup2 waitpid getppid rename rmdir getcwd fcntl ioctl time gettimeofday alarm
 pause sigaction sigprocmask sigreturn setitimer select poll getuid... access utime symlink readlink truncate uname times`;

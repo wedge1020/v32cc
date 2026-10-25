@@ -165,7 +165,7 @@ extern int opt_freestanding;
 extern int opt_hosted;
 extern int opt_yield_points;       /* --yield-points[=N]: 0 off, 1 at every point, N at every Nth */
 extern const char *opt_yield_fn, *opt_yield_deadline;
-extern Obj *yield_fn_obj, *yield_deadline_obj, *yield_count_obj;             /* --hosted: the ISO C library (include/hosted, libc.v32a) */
+extern Obj *yield_fn_obj, *yield_deadline_obj, *yield_count_obj;             /* --hosted: the ISO C library (inc/hosted, libc.v32a) */
 
 /* ------------------------------------------------------------------- type.c */
 

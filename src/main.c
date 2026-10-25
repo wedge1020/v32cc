@@ -482,22 +482,22 @@ int main(int argc, char **argv)
     for (i = 0; i < includes.len; i++)
         cpp_add_include_path(includes.data[i], 0);
     if (!nostdinc) {
-        cpp_add_include_path(xformat("%s/include", dir), 1);
-        cpp_add_include_path(xformat("%s/../include", dir), 1);
+        cpp_add_include_path(xformat("%s/inc", dir), 1);
+        cpp_add_include_path(xformat("%s/../inc", dir), 1);
 #ifdef V32CC_INCDIR
         cpp_add_include_path(V32CC_INCDIR, 1);
 #endif
         if (opt_hosted) {
-            cpp_add_include_path(xformat("%s/include/hosted", dir), 1);
-            cpp_add_include_path(xformat("%s/../include/hosted", dir), 1);
+            cpp_add_include_path(xformat("%s/inc/hosted", dir), 1);
+            cpp_add_include_path(xformat("%s/../inc/hosted", dir), 1);
 #ifdef V32CC_INCDIR
             cpp_add_include_path(V32CC_INCDIR "/hosted", 1);
 #endif
         }
         if (!opt_freestanding) {
             /* the headers of the stock Vircon32 tools, as `compile` has them */
-            cpp_add_include_path(xformat("%s/include/vircon32", dir), 1);
-            cpp_add_include_path(xformat("%s/../include/vircon32", dir), 1);
+            cpp_add_include_path(xformat("%s/inc/vircon32", dir), 1);
+            cpp_add_include_path(xformat("%s/../inc/vircon32", dir), 1);
 #ifdef V32CC_INCDIR
             cpp_add_include_path(V32CC_INCDIR "/vircon32", 1);
 #endif

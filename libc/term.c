@@ -1,5 +1,5 @@
 /* term.c -- an 80x24 text terminal on the Vircon32 screen, a gamepad keyboard and the on-screen keyboard; see
- * include/hosted/v32term.h.  Linked only by programs that use it. */
+ * inc/hosted/v32term.h.  Linked only by programs that use it. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>

@@ -7,5 +7,5 @@ license of the ComputerSoftware repository they come from).
 
 They are on the default include path, as with the stock compiler. They are *not* ISO C: `strcpy` returns nothing, strings
 are `int*`, `memset` returns nothing, `exit()` takes no argument. A program that wants the ISO library uses `--hosted`
-(see `include/hosted`), which puts those headers first; `video.h`, `input.h`, `audio.h`, `memcard.h` and `misc.h`
+(see `inc/hosted`), which puts those headers first; `video.h`, `input.h`, `audio.h`, `memcard.h` and `misc.h`
 stay available either way. `--freestanding` leaves out both sets.

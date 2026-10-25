@@ -13,17 +13,17 @@
 #   make clean        remove build/ and bin/ and editor leftovers
 #
 # Layout:  src/ compiler sources   libc/ the ISO C library (C, built by v32cc itself)
-#          include/ headers (stock Vircon32, freestanding, include/hosted for --hosted)
+#          inc/ headers (stock Vircon32, freestanding, inc/hosted for --hosted)
 #          tests/ regression tests   tools/ vrun and helper scripts   docs/ design notes
 #          build/ objects and dependency files (made on demand)   bin/ the finished compiler
 #
 # The compiler finds its headers and C library relative to its own location
-# (<dir>/include or <dir>/../include; <dir>/lib or <dir>/../lib), so the layout is:
+# (<dir>/inc or <dir>/../inc; <dir>/lib or <dir>/../lib), so the layout is:
 #
 #       in the tree             installed (under $(LIBDIR)/v32cc)
 #       bin/v32cc               bin/v32cc
 #       bin/lib/libc*.v32a      bin/lib/libc*.v32a
-#       include/                include/
+#       inc/                    inc/
 #
 # bin/lib sits next to the binary, so the in-tree compiler needs no installation to
 # find the library. The install targets keep that tree intact and put a symlink to the
@@ -90,8 +90,8 @@ LIBC_SRCS    = $(sort $(wildcard libc/*.c))
 LIBC_NAMES   = $(basename $(notdir $(LIBC_SRCS)))
 LIBC_OBJS    = $(addprefix $(BUILD)/libc/enhanced/,$(addsuffix .v32o,$(LIBC_NAMES)))
 LIBC_STD_OBJS= $(addprefix $(BUILD)/libc/standard/,$(addsuffix .v32o,$(LIBC_NAMES)))
-LIBC_HDRS    = $(wildcard include/*.h) $(wildcard include/hosted/*.h) \
-               $(wildcard include/hosted/*/*.h) $(wildcard include/vircon32/*.h)
+LIBC_HDRS    = $(wildcard inc/*.h) $(wildcard inc/hosted/*.h) \
+               $(wildcard inc/hosted/*/*.h) $(wildcard inc/vircon32/*.h)
 LIBC_A       = $(LIBOUT)/libc.v32a $(LIBOUT)/libc-std.v32a
 
 V32CC        = $(BIN)/$(PROJ)
@@ -206,13 +206,13 @@ smoke: all
 
 # ---- install -------------------------------------------------------------------------
 
-# `make install`: the tree (bin/, bin/lib, include/) goes to $(USRLIB), a link to the
+# `make install`: the tree (bin/, bin/lib, inc/) goes to $(USRLIB), a link to the
 # binary into ~/bin (or ~/bin/bin.<arch> when that directory exists, as for v32opt)
 install: all
-	@install -d $(USRLIB)/bin $(USRLIB)/bin/lib $(USRLIB)/include
+	@install -d $(USRLIB)/bin $(USRLIB)/bin/lib $(USRLIB)/inc
 	install -m 755 $(V32CC) $(USRLIB)/bin/$(PROJ)
 	install -m 644 $(LIBC_A) $(USRLIB)/bin/lib/
-	cp -R include/. $(USRLIB)/include/
+	cp -R inc/. $(USRLIB)/inc/
 	@if [ -d $(HOME)/bin/bin.$(ARCH) ]; then d=$(HOME)/bin/bin.$(ARCH); \
 	 else d=$(HOME)/bin; mkdir -p $$d; fi; \
 	 ln -sf $(USRLIB)/bin/$(PROJ) $$d/$(PROJ); \
@@ -228,7 +228,7 @@ sysinstall: all
 	install -d $(DESTDIR)$(SYSBIN) $(DESTDIR)$(SYSINC) $(DESTDIR)$(SYSLIBD) \
 	           $(DESTDIR)$(PREFIX)/share/doc/$(PROJ)
 	install -m 755 $(V32CC) $(DESTDIR)$(SYSBIN)/$(PROJ)
-	cp -R include/. $(DESTDIR)$(SYSINC)/
+	cp -R inc/. $(DESTDIR)$(SYSINC)/
 	install -m 644 $(LIBC_A) $(DESTDIR)$(SYSLIBD)/
 	install -m 644 README.md LICENSE docs/*.md $(DESTDIR)$(PREFIX)/share/doc/$(PROJ)/
 	@echo "Installed $(PROJ) to $(SYSBIN); headers in $(SYSINC), libraries in $(SYSLIBD)"

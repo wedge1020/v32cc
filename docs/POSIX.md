@@ -1,6 +1,6 @@
 # The C library for a systems-programming course (Molay and v32nix)
 
-`--hosted` gives an ISO C library (`docs/DESIGN.md` section 7, `include/hosted/README.md`).  This document is about the
+`--hosted` gives an ISO C library (`docs/DESIGN.md` section 7, `inc/hosted/README.md`).  This document is about the
 rest: the POSIX layer that lets the programs of Bruce Molay's *Understanding UNIX/Linux Programming* run on v32nix, how it
 reaches the kernel, and what the kernel is expected to do for it.  The library side is done and tested against a fake
 kernel (`tests/c/t_libc_posix.c`); every program in `examples/molay/` compiles and links (`tests/molay.py`).

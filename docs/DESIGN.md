@@ -162,10 +162,10 @@ declarations agree.
 
 ## 7. Headers and libraries
 
-* `include/`: the freestanding headers of the compiler (`stdint.h`, `stdarg.h`, `limits.h`, `stdatomic.h`, ...).
-* `include/vircon32/`: the stock Vircon32 headers (`video.h`, `string.h`, `misc.h`, ...), unmodified, on the default path.
+* `inc/`: the freestanding headers of the compiler (`stdint.h`, `stdarg.h`, `limits.h`, `stdatomic.h`, ...).
+* `inc/vircon32/`: the stock Vircon32 headers (`video.h`, `string.h`, `misc.h`, ...), unmodified, on the default path.
   They are not ISO C (`strcpy` returns nothing, `exit()` takes no argument).
-* `include/hosted/` and `libc/`: an **ISO C library** for `--hosted`. It is written in C and compiled by v32cc into an archive
+* `inc/hosted/` and `libc/`: an **ISO C library** for `--hosted`. It is written in C and compiled by v32cc into an archive
   (`lib/libc.v32a`, and `libc-std.v32a` for `--standard`), so only what a program uses is linked. The environment is what a
   console has: no terminal and no files. `stdout` goes through a hook (`v32_set_stdout`), files are in memory (`fopen`,
   plus `v32_file_add`/`v32_file_data` for the host side), `malloc` manages a region of RAM (1 M to 3.75 M words by default;

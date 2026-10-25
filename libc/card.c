@@ -1,5 +1,5 @@
 /* card.c -- files on the memory card: the backing store (v32_set_store) behind <stdio.h> for programs that call
- * v32_card_use.  Layout and rules: include/hosted/v32card.h. */
+ * v32_card_use.  Layout and rules: inc/hosted/v32card.h. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

@@ -124,7 +124,7 @@ def linktest(v32cc, v32as, vrun, work):
     for f in sorted(os.listdir(os.path.join(ROOT, 'src'))):
         if f.endswith('.c'):
             o = os.path.join(work, 'c_' + f[:-2] + '.v32o')
-            r = run([v32cc, '--hosted', '-c', '-w', '-I', os.path.join(ROOT, 'include/hosted'), os.path.join(ROOT, 'src', f), '-o', o])
+            r = run([v32cc, '--hosted', '-c', '-w', '-I', os.path.join(ROOT, 'inc/hosted'), os.path.join(ROOT, 'src', f), '-o', o])
             if r.returncode:
                 print(f'FAIL  compiling {f}:\n' + (r.stdout + r.stderr)[:800])
                 return 1
@@ -215,7 +215,7 @@ def main():
     os.makedirs(stage, exist_ok=True)
     # the files a compile may read, under the same relative names on the host and on the console
     tree = {}
-    for d, sub in (('include', 'inc'), ('include/hosted', 'inc/hosted'), ('include/hosted/sys', 'inc/hosted/sys'), ('src', 'src')):
+    for d, sub in (('inc', 'inc'), ('inc/hosted', 'inc/hosted'), ('inc/hosted/sys', 'inc/hosted/sys'), ('src', 'src')):
         for f in os.listdir(os.path.join(ROOT, d)):
             if f.endswith('.h'):
                 tree[sub + '/' + f] = open(os.path.join(ROOT, d, f)).read()
@@ -228,7 +228,7 @@ def main():
     for f in sorted(os.listdir(os.path.join(ROOT, 'src'))):
         if f.endswith('.c'):
             o = os.path.join(work, 'c_' + f[:-2] + '.v32o')
-            r = run([v32cc, '--hosted', '-c', '-w', '-I', os.path.join(ROOT, 'include/hosted'), os.path.join(ROOT, 'src', f), '-o', o])
+            r = run([v32cc, '--hosted', '-c', '-w', '-I', os.path.join(ROOT, 'inc/hosted'), os.path.join(ROOT, 'src', f), '-o', o])
             if r.returncode:
                 print(f'FAIL  compiling {f} with v32cc:\n' + (r.stdout + r.stderr)[:800])
                 return 1
