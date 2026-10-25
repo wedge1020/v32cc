@@ -4,8 +4,10 @@
  * Vircon32 `compile` tool's:  compile [options] file [-o out.asm]  */
 #include "v32cc.h"
 
-#ifdef __linux__
 #include <unistd.h>
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#include <stdint.h>
 #endif
 
 /* V32CC_STAGE selects what this program is (docs/STAGES.md):
@@ -144,23 +146,55 @@ static void usage(void)
     puts("  -s -O1 -O2 -O3 -Wall --debugmode");
 }
 
+/* The directory of the running compiler, as an absolute path with symlinks resolved (VC-11): the include and library
+ * directories are named from it, and those names are written into .v32o / .v32a files and compared by the linker.  A
+ * relative name ("bin/../inc") means a different file from every other directory the program is built in. */
 static char *exe_dir(const char *argv0)
 {
-    char buf[4096];
+    char buf[4096], real[4096];
     char *slash;
+    int have = 0;
 #ifdef __linux__
-    ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
-    if (n > 0) {
-        buf[n] = 0;
-        slash = strrchr(buf, '/');
-        if (slash) {
-            *slash = 0;
-            return xstrdup(buf);
+    {
+        ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
+        if (n > 0) {
+            buf[n] = 0;
+            have = 1;
         }
     }
+#elif defined(__APPLE__)
+    {
+        uint32_t size = sizeof buf;
+        if (_NSGetExecutablePath(buf, &size) == 0)
+            have = 1;
+    }
 #endif
-    strncpy(buf, argv0, sizeof buf - 1);
-    buf[sizeof buf - 1] = 0;
+    if (!have) {
+        strncpy(buf, argv0, sizeof buf - 1);
+        buf[sizeof buf - 1] = 0;
+        if (!strchr(buf, '/')) {                    /* started through PATH: find it there */
+            const char *path = getenv("PATH");
+            char cand[4096];
+            while (path && *path) {
+                const char *colon = strchr(path, ':');
+                int len = colon ? (int)(colon - path) : (int)strlen(path);
+                snprintf(cand, sizeof cand, "%.*s/%s", len ? len : 1, len ? path : ".", argv0);
+                if (access(cand, X_OK) == 0) {
+                    strncpy(buf, cand, sizeof buf - 1);
+                    break;
+                }
+                path = colon ? colon + 1 : NULL;
+            }
+        }
+    }
+#ifdef V32CC_HAVE_REALPATH
+    if (realpath(buf, real)) {
+        strncpy(buf, real, sizeof buf - 1);
+        buf[sizeof buf - 1] = 0;
+    }
+#else
+    (void)real;
+#endif
     slash = strrchr(buf, '/');
     if (!slash)
         return xstrdup(".");

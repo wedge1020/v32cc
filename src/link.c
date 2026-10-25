@@ -46,7 +46,7 @@ static int same_source(const char *a, const char *b)
 {
     if (!strcmp(a, b))
         return 1;
-#ifdef __linux__
+#ifdef V32CC_HAVE_REALPATH
     {
         char ra[4096], rb[4096];
         if (realpath(a, ra) && realpath(b, rb))
