@@ -89,6 +89,22 @@ void v32term_flush(void);                   /* draw the cells that changed */
 void v32term_redraw(void);                  /* forget what is drawn: next flush paints it all */
 void v32term_frame(void);                   /* flush, then wait for the next frame */
 
+/* ---- the terminal's state, for programs that build on it ------------------
+ * v32term_want is what should be on screen (V32TERM_CELLS words, row by row, in the cell format above) and
+ * v32term_shown what the last flush drew (-1: unknown, so it will be painted). A cell is "changed" while the two differ.
+ * A program may write v32term_want directly if it then calls v32term_dirty_range(first, last) with the cell indexes it
+ * touched; v32term_dirty is nonzero while some cell may differ, and v32term_dirty_first/last bound them.
+ * v32term_palette holds the 16 ink colours (0xAABBGGRR); use v32term_palette_set to change one, which repaints. */
+extern int v32term_want[V32TERM_CELLS];
+extern int v32term_shown[V32TERM_CELLS];
+extern int v32term_dirty, v32term_dirty_first, v32term_dirty_last;
+extern int v32term_palette[16];
+void v32term_dirty_all(void);               /* every cell may differ */
+void v32term_dirty_range(int first, int last);
+int  v32term_changed(int y, int x);         /* does (y,x) differ from what is drawn? */
+int  v32term_palette_get(int index);
+void v32term_palette_set(int index, int color);
+
 /* Teletype output: a cursor, line wrap, scrolling at the bottom row. */
 void v32term_goto(int y, int x);
 void v32term_attr(int attr);                /* V32TERM_REVERSE | V32TERM_INK(n) for what follows */

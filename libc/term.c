@@ -12,18 +12,49 @@
 
 int v32term_paper = 0xFF000000;             /* see v32term.h */
 
-static int v32term_want[V32TERM_CELLS];     /* what should be on screen */
-static int v32term_shown[V32TERM_CELLS];    /* what is; -1 = unknown */
+/* These are public (declared in v32term.h): a program that builds its own screen on top of the terminal may read them,
+ * and may write v32term_want if it then calls v32term_dirty_range. */
+int v32term_want[V32TERM_CELLS];            /* what should be on screen */
+int v32term_shown[V32TERM_CELLS];           /* what is; -1 = unknown */
 static int v32term_ready = 0;
-static int v32term_dirty = 0;               /* any cell differing? */
-static int v32term_dirty_first = 0;         /* ...and if so, somewhere in */
-static int v32term_dirty_last = 0;          /*    this range of cells     */
+int v32term_dirty = 0;                      /* any cell differing? */
+int v32term_dirty_first = 0;                /* ...and if so, somewhere in */
+int v32term_dirty_last = 0;                 /*    this range of cells     */
 
-static void v32term_dirty_all(void)
+void v32term_dirty_all(void)
 {
     v32term_dirty = 1;
     v32term_dirty_first = 0;
     v32term_dirty_last = V32TERM_CELLS - 1;
+}
+
+void v32term_dirty_range(int first, int last)
+{
+    if (first < 0)
+        first = 0;
+    if (last > V32TERM_CELLS - 1)
+        last = V32TERM_CELLS - 1;
+    if (first > last)
+        return;
+    if (!v32term_dirty) {
+        v32term_dirty = 1;
+        v32term_dirty_first = first;
+        v32term_dirty_last = last;
+    } else {
+        if (first < v32term_dirty_first)
+            v32term_dirty_first = first;
+        if (last > v32term_dirty_last)
+            v32term_dirty_last = last;
+    }
+}
+
+int v32term_changed(int y, int x)
+{
+    int i = y * V32TERM_COLS + x;
+
+    if (y < 0 || y >= V32TERM_ROWS || x < 0 || x >= V32TERM_COLS)
+        return 0;
+    return v32term_want[i] != v32term_shown[i];
 }
 
 static int v32term_tty_y = 0;
@@ -32,7 +63,7 @@ static int v32term_tty_attr = 0;
 
 /* Foreground colours, indexed by V32TERM_INK(). Vircon32 colours are
  * 0xAABBGGRR. */
-static int v32term_palette[16] = {
+int v32term_palette[16] = {
     0xFFC8C8C8,     /* 0  default: soft white */
     0xFF4040F0,     /* 1  red */
     0xFF40D040,     /* 2  green */
@@ -48,6 +79,19 @@ static int v32term_palette[16] = {
     0xFF308830,     /* 12 dark green */
     0xFFC8C8C8, 0xFFC8C8C8, 0xFFC8C8C8
 };
+
+int v32term_palette_get(int index)
+{
+    return v32term_palette[index & 15];
+}
+
+/* Changes a colour; every cell is repainted, as any of them may use it. */
+void v32term_palette_set(int index, int color)
+{
+    v32term_palette[index & 15] = color;
+    v32term_dirty_all();
+    v32term_redraw();
+}
 
 /* Pixels the GPU can still draw this frame. Past its budget the GPU drops
  * draw commands until the next frame, so a long repaint has to pause. */
