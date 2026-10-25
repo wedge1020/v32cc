@@ -40,6 +40,30 @@ static int is_strong(Obj *o)
     return o->is_definition && !o->is_tentative;
 }
 
+/* Where a compiler header sits below its include directory: "vircon32/video.h", "hosted/stdio.h".  The library archive is built
+ * against the compiler's source tree (.../v32cc/inc/vircon32/video.h) and a program against the installed copy of the same headers
+ * (/usr/local/Vircon32/v32tools/include/v32cc/vircon32/video.h): two files with the same text, so no path comparison can say they
+ * are one (VC-11).  The name below the include directory, together with the line (checked by the caller) and the function's name,
+ * does. */
+static const char *header_key(const char *path)
+{
+    static const char *roots[] = { "/include/v32cc/", "/inc/", NULL };
+    const char *best = NULL;
+    int i;
+    for (i = 0; roots[i]; i++) {
+        const char *p = path, *hit = NULL, *q;
+        while ((q = strstr(p, roots[i])) != NULL) {
+            hit = q + strlen(roots[i]);
+            p = q + 1;
+        }
+        if (hit && (!best || hit > best))
+            best = hit;
+    }
+    if (!best && !strncmp(path, "inc/", 4))
+        best = path + 4;
+    return best;
+}
+
 /* The same header, whichever way it was reached (VC-10): two objects built through a symlinked include directory and the
  * directory itself name it differently, but it is one file.  Equal spellings are the common case and cost nothing. */
 static int same_source(const char *a, const char *b)
@@ -49,11 +73,14 @@ static int same_source(const char *a, const char *b)
 #ifdef V32CC_HAVE_REALPATH
     {
         char ra[4096], rb[4096];
-        if (realpath(a, ra) && realpath(b, rb))
-            return !strcmp(ra, rb);
+        if (realpath(a, ra) && realpath(b, rb) && !strcmp(ra, rb))
+            return 1;
     }
 #endif
-    return 0;
+    {
+        const char *ka = header_key(a), *kb = header_key(b);
+        return ka && kb && !strcmp(ka, kb);
+    }
 }
 
 static void register_def(Obj *o)
