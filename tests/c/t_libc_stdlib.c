@@ -86,6 +86,33 @@ int main(void)
         free(r);
     }
 
+    /* v32_heap_info (VC-9) */
+    {
+        int st, en, used0, free0, big0, used1, free1, big1, used2, free2, big2;
+        int *a, *b3, *c3;
+        v32_heap_info(&st, &en, &used0, &free0, &big0);
+        CHECK(st == 1024 * 1024 && en == 4 * 1024 * 1024 - 256 * 1024 - 1);
+        CHECK(free0 > 0 && big0 > 0 && big0 <= free0);
+        CHECK(used0 + free0 < en - st + 1);                        /* the headers are in neither */
+        a = malloc(1000);
+        b3 = malloc(2000);
+        c3 = malloc(3000);
+        v32_heap_info(NULL, NULL, &used1, &free1, &big1);
+        CHECK(used1 == used0 + 6000);
+        CHECK(free1 == free0 - 6000 - 3 * 3);                      /* three payloads and three headers moved out of the free block */
+        CHECK(big1 <= free1 && big1 > 0);
+        free(b3);                                                  /* a hole between two used blocks */
+        v32_heap_info(NULL, NULL, &used2, &free2, &big2);
+        CHECK(used2 == used1 - 2000 && free2 == free1 + 2000);
+        CHECK(big2 == big1);                                       /* the tail block is still the largest */
+        free(a);
+        free(c3);
+        v32_heap_info(NULL, NULL, &used2, &free2, &big2);
+        CHECK(used2 == used0);                                     /* all merged back */
+        CHECK(free2 == free0 && big2 == big0);
+        v32_heap_info(NULL, NULL, NULL, NULL, NULL);               /* every pointer is optional */
+    }
+
     /* arithmetic, conversions */
     CHECK(abs(-5) == 5 && abs(5) == 5 && labs(-7L) == 7);
     CHECK(div(17, 5).quot == 3 && div(17, 5).rem == 2 && div(-17, 5).quot == -3 && div(-17, 5).rem == -2);

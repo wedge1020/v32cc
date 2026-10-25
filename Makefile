@@ -204,6 +204,7 @@ $(BUILD)/vrun: tools/vrun.cpp tools/build-vrun.sh
 check: all stagetest
 	@mkdir -p $(WORK)/linkerr
 	$(PYTHON) tests/linkerr.py $(V32CC) $(WORK)/linkerr
+	$(PYTHON) tests/symlinks.py $(V32CC) $(WORK)/symlinks
 
 # the stages as a pipeline: byte-identical objects and assembly, same diagnostics (needs no assembler or console)
 stagetest: stages driver

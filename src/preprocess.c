@@ -934,12 +934,32 @@ static char *detect_include_guard(Token *tok)
     return NULL;
 }
 
+/* One spelling per file (VC-10).  A header reached through a symlinked directory (or a symlinked file) is the same file as
+ * the one reached directly; without this it was read twice under two names and reported as a duplicate definition.  The
+ * first spelling met stands for the file from then on: the name in diagnostics, -g lines and dependency files stays the
+ * one the user's -I options gave.  Only on a host with realpath; elsewhere the spelling is all there is. */
+static Map real_spelling;       /* canonical path -> first spelling */
+
+static char *one_spelling(char *norm)
+{
+#ifdef __linux__
+    char buf[4096];
+    if (realpath(norm, buf)) {
+        char *first = map_get(&real_spelling, buf);
+        if (first)
+            return first;
+        map_put(&real_spelling, xstrdup(buf), norm);
+    }
+#endif
+    return norm;
+}
+
 static Token *include_file(Token *tok, const char *path, Token *filename_tok)
 {
     Token *tok2;
     File *f;
     char *guard;
-    char *norm = path_normalize(path);
+    char *norm = one_spelling(path_normalize(path));
 
     if (map_get(&pragma_once, norm))
         return tok;

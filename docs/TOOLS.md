@@ -139,7 +139,7 @@ them (mark the code in between `no_yield`, or have `yield` return at once while 
   unchanged, use paths relative to the script's directory (the source directory, or its parent for a `src/` + `obj/` layout), and
   the Makefile uses `-MD -MF` dependency files. `--no-build-scripts`, `--build-script-dir=DIR`, `--assembler=PATH` adjust them.
 
-## V32DOS's requests (V32DOS-PROPOSAL, VC-1..VC-8 there)
+## V32DOS's requests (V32DOS-PROPOSAL, VC-1..VC-10 there)
 
 | request | v32cc |
 |---|---|
@@ -151,6 +151,8 @@ them (mark the code in between `no_yield`, or have `yield` return at once while 
 | **VC-6** retiring `<v32libc.c>` | done: the v32cxx terminal is already in v32cc's hosted library (`<v32term.h>`: 80x24 terminal with scrolling, 16-entry palette, dirty-cell redraw, gamepad, on-screen keyboard; `printf`/`getchar` on it through `v32_stdio_terminal()`; `malloc`). What V32DOS could not do was reach the internals, so they are now public and documented in the header: `v32term_want`, `v32term_shown`, `v32term_dirty`/`_first`/`_last`, `v32term_palette`, plus `v32term_changed(y,x)` ("which cells changed"), `v32term_dirty_range`, `v32term_dirty_all`, `v32term_palette_get/set`. Code that writes `v32term_want` itself calls `v32term_dirty_range` afterwards. Test: `tests/c/t_libc_termstate.c`. The terminal source is shared in one direction only: v32cxx can compile `libc/term.c` as source or link `libc.v32a` |
 | **VC-7** one compatibility switch | `--target-compat=v32cxx` (today: `--null 0`); `--target-compat=stock` is the default. v32cc has no signed-shift lowering, so there is nothing else to bundle |
 | **VC-8** what survives | `--print-kept` lists the surviving functions (F), variables (V) and ROM data (R) in the `.sym` format on standard output; `-k 'PREFIX*'` keeps every definition with that prefix, also in archives |
+| **VC-9** heap statistics from the libc | `void v32_heap_info(int *start, int *end, int *used, int *free, int *largest);` in `<stdlib.h>` (`libc/stdlib.c`, which keeps its block list private). Words: the heap's first and last word, the payload in allocated blocks, the payload in free blocks, and the largest free payload (the biggest `malloc` that can succeed). The three-word block headers are counted in none of them; any pointer may be NULL; before the first `malloc` the heap is one free block. It walks the block list, so it costs one step per block. Test: `tests/c/t_libc_stdlib.c` (the numbers move by exactly the sizes allocated and freed, and return to the starting values when everything is freed) |
+| **VC-10** include paths by file, not by spelling | a header reached by two paths (a symlinked `inc/` beside the real one, `toolchain/inc` and `src/v32cc/inc`) is one file: the preprocessor keeps the first spelling it met for every later `#include` of that file (guards, `#pragma once`, diagnostics and `-MD` all see one name), and the linker accepts equal header definitions from two objects when `realpath` of their source files is the same. So V32DOS's bootstrap may copy `v32cc` again. Hosts with `realpath` only (Linux); elsewhere spellings are compared as before, and a relative source name in an object is resolved against the linker's directory. Test: `tests/symlinks.py` (part of `make check`) |
 
 ## What v32nix is asked for by the C library (docs/POSIX.md)
 

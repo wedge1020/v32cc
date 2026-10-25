@@ -40,6 +40,22 @@ static int is_strong(Obj *o)
     return o->is_definition && !o->is_tentative;
 }
 
+/* The same header, whichever way it was reached (VC-10): two objects built through a symlinked include directory and the
+ * directory itself name it differently, but it is one file.  Equal spellings are the common case and cost nothing. */
+static int same_source(const char *a, const char *b)
+{
+    if (!strcmp(a, b))
+        return 1;
+#ifdef __linux__
+    {
+        char ra[4096], rb[4096];
+        if (realpath(a, ra) && realpath(b, rb))
+            return !strcmp(ra, rb);
+    }
+#endif
+    return 0;
+}
+
 static void register_def(Obj *o)
 {
     Obj *old = map_get(&defs, o->name);
@@ -50,7 +66,7 @@ static void register_def(Obj *o)
     if (is_strong(old) && is_strong(o)) {
         /* the same header included from several files: link it once */
         if (old->is_header && o->is_header && old->src_file && o->src_file &&
-            !strcmp(old->src_file, o->src_file) && old->line == o->line)
+            same_source(old->src_file, o->src_file) && old->line == o->line)
             return;
         error_obj(o, "duplicate definition of '%s' (first defined in %s:%d)", o->name,
                   old->src_file ? old->src_file : "?", old->line);

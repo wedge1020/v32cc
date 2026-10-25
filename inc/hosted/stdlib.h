@@ -16,6 +16,10 @@ void *realloc(void *p, size_t n);
 void free(void *p);
 /* the memory malloc hands out: [start, end] in words; changeable before the first call (default 1M .. 3.75M-1: the first MWord is for globals, the last quarter for the stack) */
 void v32_set_heap(void *start, void *end);
+/* The allocator's state, in words (VC-9): the heap's first and last word, the payload words in allocated blocks (used) and in free blocks (free),
+ * and the payload of the largest free block (the biggest malloc that can succeed).  Each block also costs a three-word header, counted in none of
+ * them.  Any pointer may be NULL.  Before the first malloc the heap is one free block. */
+void v32_heap_info(int *start, int *end, int *used, int *free, int *largest);
 
 int abs(int v);
 long labs(long v);

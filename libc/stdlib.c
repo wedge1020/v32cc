@@ -162,6 +162,36 @@ void *realloc(void *p, size_t n)
     return q;
 }
 
+/* What the allocator holds, for a MEM command or a monitor (VC-9).  Words of payload: the three-word headers are in none of used, free or
+ * largest, so used + free + HDR * (blocks) == end - start + 1.  Any pointer may be NULL.  Nothing is allocated yet means one free block. */
+void v32_heap_info(int *start, int *end, int *used, int *free_words, int *largest)
+{
+    int u = 0, f = 0, big = 0;
+    blk *b;
+
+    if (!first)
+        heap_init();
+    for (b = first; b; b = next_of(b)) {
+        if (b->free) {
+            f += b->size;
+            if (b->size > big)
+                big = b->size;
+        } else {
+            u += b->size;
+        }
+    }
+    if (start)
+        *start = (int)heap_start;
+    if (end)
+        *end = (int)heap_end;
+    if (used)
+        *used = u;
+    if (free_words)
+        *free_words = f;
+    if (largest)
+        *largest = big;
+}
+
 /* ------------------------------------------------------------- arithmetic */
 
 int abs(int v) { return v < 0 ? -v : v; }
