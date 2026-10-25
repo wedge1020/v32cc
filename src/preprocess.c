@@ -1257,9 +1257,17 @@ static Token *preprocess2(Token *tok)
                     Vec searched;
                     char *found;
                     memset(&searched, 0, sizeof searched);
+                    int k, id = -1;
                     found = cpp_find_data_file(hint, 1, start->file ? start->file->name : NULL, &searched);
-                    vec_push(list, hint);
-                    vec_push(list == &rom_textures ? &rom_texture_src : &rom_sound_src, found);
+                    for (k = 0; k < list->len; k++)
+                        if (!strcmp(list->data[k], hint)) { id = k; break; }     /* the same file again: one id */
+                    if (id < 0) {
+                        id = list->len;
+                        vec_push(list, hint);
+                        vec_push(list == &rom_textures ? &rom_texture_src : &rom_sound_src, found);
+                    }
+                    if (tok->next->kind == TK_IDENT && !tok->next->at_bol)
+                        cpp_define(tok_str(tok->next), xformat("%d", id));     /* NAME is the resource id, per kind, in order */
                 }
                 t = t->next;
             } else {

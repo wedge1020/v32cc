@@ -29,7 +29,7 @@ static void usage(void)
     puts("  -D name[=val]   Define a macro");
     puts("  -U name         Undefine a macro");
     puts("  -e <function>   Entry function (default: main)");
-    puts("  -k <name>       Keep a definition even if nothing refers to it");
+    puts("  -k <name>       Keep a definition even if nothing refers to it (like __attribute__((used)))");
     puts("  --standard      Write only what the stock `assemble` accepts (same as --asm-syntax=standard)");
     puts("  --asm-syntax=<enhanced|standard>  Assembly dialect; default enhanced (needs v32as)");
     puts("  --rom-xml <file>  Write a packrom definition (#texture / #sound files, <output>.vbin as the binary)");
@@ -58,6 +58,12 @@ static void usage(void)
     puts("  --freestanding  Neither the stock Vircon32 headers nor the ISO C library");
     puts("  --nostdinc      Do not search the compiler's include directory");
     puts("  --null <value>  Value of NULL and of the constant 0 as a pointer; a pointer is true when it differs from it (default -1, as in the stock compiler)");
+    puts("  -k 'PREFIX*'    Keep every definition whose name starts with PREFIX (also -k NAME); same for objects and archives");
+    puts("  --print-kept    After linking, list the surviving functions (F, @label), variables (V, address) and ROM data (R) on standard output");
+    puts("  -E              Preprocess only: write the expanded source to standard output or -o");
+    puts("  --pic-data      Write every address of a global as __data_base+N (datasym) so `v32as -r` lists data relocations with kind D");
+    puts("  --rom-xml-ext   --rom-xml names converted resources by changing the extension of the source's path (x.png -> x.vtex, x.wav -> x.vsnd)");
+    puts("  --target-compat=<v32cxx|stock>  v32cxx: the conventions of v32c++ / V32DOS sources (NULL == 0); stock: v32cc's own defaults");
     puts("  --keep-data     Keep all global variables even when unreferenced");
     puts("  --data-base <n> First RAM address used for globals (default 1: address 0 stays null)");
     puts("  --allow-undefined  Do not fail on references to undefined symbols");
@@ -109,6 +115,24 @@ static int defines_symbol(Obj *o)
     return o->is_function ? o->body != NULL : o->is_definition;
 }
 
+/* -k NAME keeps one definition, -k 'PREFIX*' every definition whose name starts with PREFIX. */
+int keep_pattern_matches(const char *name)
+{
+    int i;
+    for (i = 0; i < opt_keep.len; i++) {
+        const char *k = opt_keep.data[i];
+        size_t n = strlen(k);
+        if (n && k[n - 1] == '*' && !strncmp(name, k, n - 1))
+            return 1;
+    }
+    return 0;
+}
+
+static int is_wanted(Map *wanted, const char *name)
+{
+    return map_get(wanted, (char *)name) != NULL || keep_pattern_matches(name);
+}
+
 static void pull_archive_members(Vec *progs, Vec *archives)
 {
     Map defined, wanted;
@@ -149,7 +173,7 @@ static void pull_archive_members(Vec *progs, Vec *archives)
             if (taken.data[i])
                 continue;
             for (o = m->globals; o && !take; o = o->next)
-                if (defines_symbol(o) && map_get(&wanted, o->name) && !map_get(&defined, o->name))
+                if (defines_symbol(o) && is_wanted(&wanted, o->name) && !map_get(&defined, o->name))
                     take = 1;
             if (!take)
                 continue;
@@ -171,6 +195,21 @@ static void pull_archive_members(Vec *progs, Vec *archives)
 }
 
 /* The definition `packrom` reads: the program is assumed to be assembled to OUTPUT with .vbin as its extension. */
+/* -E: the token stream as text, one source line per output line (a new line where a token starts one) */
+static void print_preprocessed(Token *tok, FILE *fp)
+{
+    int first = 1;
+    for (; tok && tok->kind != TK_EOF; tok = tok->next) {
+        if (tok->at_bol && !first)
+            fputc('\n', fp);
+        else if (tok->has_space && !first)
+            fputc(' ', fp);
+        fwrite(tok->loc, 1, (size_t)tok->len, fp);
+        first = 0;
+    }
+    fputc('\n', fp);
+}
+
 static void write_rom_xml(const char *xml_path, const char *output)
 {
     FILE *fp = fopen(xml_path, "w");
@@ -247,7 +286,8 @@ int main(int argc, char **argv)
     int nostdinc = 0, i;
     int compile_only = 0, make_archive = 0;
     const char *rom_xml = NULL;
-    int null_given = 0;
+    FILE *pp_out = NULL;
+    int null_given = 0, print_kept = 0, preprocess_only = 0, target_compat = 0;
     int build_scripts = 0;              /* 1: write them (also without --rom-xml); -1: never */
     const char *script_formats = "sh,bat", *script_dir_opt = NULL;
     int dep_mode = 0;                   /* -MD: every file read; -MMD: not the system headers */
@@ -323,6 +363,17 @@ int main(int argc, char **argv)
         if (!strcmp(a, "--nostdinc")) { nostdinc = 1; continue; }
         if (!strcmp(a, "--rom-xml") && i + 1 < argc) { rom_xml = argv[++i]; continue; }
         if (!strcmp(a, "--keep-data")) { opt_keep_data = 1; continue; }
+        if (!strcmp(a, "--print-kept")) { print_kept = 1; continue; }
+        if (!strcmp(a, "--pic-data")) { opt_pic_data = 1; continue; }
+        if (!strcmp(a, "--rom-xml-ext")) { opt_rom_xml_ext = 1; continue; }
+        if (!strcmp(a, "-E")) { preprocess_only = 1; continue; }
+        if (!strncmp(a, "--target-compat=", 16)) {
+            const char *v = a + 16;
+            if (!strcmp(v, "v32cxx") || !strcmp(v, "v32c++")) target_compat = 1;
+            else if (!strcmp(v, "stock") || !strcmp(v, "v32cc")) target_compat = 0;
+            else fatal("--target-compat takes v32cxx or stock");
+            continue;
+        }
         if (!strcmp(a, "--allow-undefined")) { opt_allow_undefined = 1; continue; }
         if (!strcmp(a, "-c")) { compile_only = 1; continue; }
         if (!strcmp(a, "--archive")) { make_archive = 1; continue; }
@@ -378,15 +429,26 @@ int main(int argc, char **argv)
         fclose(fp);
         return 0;
     }
+    if (target_compat == 1 && !null_given) {
+        /* v32c++ and V32DOS sources: a null pointer is 0, tables are zero-filled */
+        opt_null_value = 0;
+        null_given = 1;
+    }
+    if (preprocess_only)
+        compile_only = 0;
+    if (opt_pic_data && opt_asm_standard)
+        fatal("--pic-data needs the enhanced assembly syntax (datasym is a v32as extension)");
+    if (opt_pic_data && (opt_asm_objects || compile_only))
+        fatal("--pic-data cannot be combined with -c or --asm-objects: the data base is known only when the program is linked");
     if (opt_asm_objects && opt_asm_standard)
         fatal("--asm-objects needs the enhanced assembly syntax (global/extern are v32as extensions)");
     if (compile_only && inputs.len > 1 && output)
         fatal("-o cannot be used with -c and several input files");
-    if (!output && !compile_only)
+    if (!output && !compile_only && !preprocess_only)
         output = replace_ext(inputs.data[0], "asm");
 
     dir = exe_dir(argv[0]);
-    if (opt_hosted && !compile_only) {
+    if (opt_hosted && !compile_only && !preprocess_only) {
         /* the ISO convention is NULL == 0; the library is the archive built for this assembly syntax, and returning
          * from main is exit() through the library's v32_main_exit */
         char *lib = NULL;
@@ -493,6 +555,18 @@ int main(int argc, char **argv)
         cpp_finish();
         if (error_count)
             fatal("preprocessor finished with errors");
+        if (preprocess_only) {
+            if (!pp_out)
+                pp_out = output ? fopen(output, "w") : stdout;
+            if (!pp_out)
+                fatal("cannot open output file \"%s\"", output);
+            print_preprocessed(tok, pp_out);
+            if (dep_mode) {
+                write_deps(dep_file ? dep_file : replace_ext(path, "d"), dep_target ? dep_target : path, dep_mode == 2, NULL);
+                dep_reset();
+            }
+            continue;
+        }
         {
             Program *prog = parse_program(tok, i);
             if (error_count)
@@ -518,6 +592,11 @@ int main(int argc, char **argv)
             }
         }
     }
+    if (preprocess_only) {
+        if (pp_out && pp_out != stdout)
+            fclose(pp_out);
+        return error_count ? 1 : 0;
+    }
     if (compile_only)
         return 0;
     pull_archive_members(&progs, &archives);
@@ -525,6 +604,8 @@ int main(int argc, char **argv)
     img = link_programs(&progs);
     if (error_count)
         fatal("linker finished with errors");
+    if (print_kept)
+        print_kept_symbols(img);
 
     fp = fopen(output, "w");
     if (!fp)

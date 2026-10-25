@@ -139,6 +139,19 @@ them (mark the code in between `no_yield`, or have `yield` return at once while 
   unchanged, use paths relative to the script's directory (the source directory, or its parent for a `src/` + `obj/` layout), and
   the Makefile uses `-MD -MF` dependency files. `--no-build-scripts`, `--build-script-dir=DIR`, `--assembler=PATH` adjust them.
 
+## V32DOS's requests (V32DOS-PROPOSAL, VC-1..VC-8 there)
+
+| request | v32cc |
+|---|---|
+| **VC-1** `#texture NAME "f"` / `#sound NAME "f"` define NAME | done: an object-like macro, the index in its kind's list in order of appearance (the same file again keeps its id; objects linked together merge equal names). With `-c` the numbers are per translation unit: keep the `#texture`/`#sound` lines in one header that every unit includes |
+| **VC-2** converted names in `--rom-xml` | the xml already names `x.vtex`/`x.vsnd` (next to the xml, by base name). `--rom-xml-ext` instead keeps the source's own path with only the extension changed (`gfx/a.png` -> `gfx/a.vtex`) so a Makefile pattern rule can do the conversion |
+| **VC-3** data relocations | `--pic-data` (needs v32as with `datasym`): every global's address is written `__data_base+N`, and `v32as -r` lists those words with kind `D` and code addresses with `C`. Checked equal to the old compile-twice method (words that differ by the data-base difference). Not with `-c`/`--asm-objects`; `address(N)` variables stay absolute |
+| **VC-4** undeclared callee | already a warning at the call (`implicit-function`, on by default, `--warn-error` promotes it) and the link error carries the call's line. New: the implicit declaration is made at file scope, so a `static` function defined later in the unit is that function (as the stock compiler resolves it) |
+| **VC-5** `-E` | done (`-E`, to standard output or `-o`; one source line per output line; `-MD` works with it) |
+| **VC-6** retiring `<v32libc.c>` | not done: moving the v32cxx terminal into v32cc's library is a project decision (option (b) of the proposal) and not a compiler change; v32cc's libc has no 80x24 terminal or OSK |
+| **VC-7** one compatibility switch | `--target-compat=v32cxx` (today: `--null 0`); `--target-compat=stock` is the default. v32cc has no signed-shift lowering, so there is nothing else to bundle |
+| **VC-8** what survives | `--print-kept` lists the surviving functions (F), variables (V) and ROM data (R) in the `.sym` format on standard output; `-k 'PREFIX*'` keeps every definition with that prefix, also in archives |
+
 ## What v32nix is asked for by the C library (docs/POSIX.md)
 
 The POSIX layer of the C library (`libc/posix.c`, `kernel.c`) is written against the numbers in `include/hosted/sys/syscall.h`;

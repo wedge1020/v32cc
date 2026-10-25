@@ -1606,7 +1606,10 @@ static void ref_operand(InitCell *c, char *buf)
     Obj *t = obj_canon(c->ref);
     if (!t->label)
         fatal("internal error: initializer refers to unlinked object '%s'", t->name);
-    strcpy(buf, t->label);
+    if (opt_pic_data && !obj_in_rom(t) && !t->is_function)
+        strcpy(buf, ram_operand(t, 0));
+    else
+        strcpy(buf, t->label);
 }
 
 /* The operand that holds the address a cell refers to, plus its addend.  A RAM target has a known
@@ -1632,6 +1635,8 @@ static int ref_with_addend(InitCell *c, char *buf)
  * variable's %define, so that `v32as -D global_NAME=ADDR` moves the whole variable. */
 char *ram_operand(Obj *o, long off)
 {
+    if (opt_pic_data && !o->has_fixed_addr)            /* an offset from the data base: a data relocation for v32as -r */
+        return xformat("__data_base+%ld", o->addr + off);
     if (opt_asm_standard)
         return xformat("%ld", o->addr + off);
     if (!off)
@@ -1710,10 +1715,7 @@ static void gen_global_init(Obj *o, Buf *text)
                 fmt_imm((long long)(int)u, ib);
             emit("mov R0, %s", ib);
         }
-        if (c->offset == 0)
-            emit("mov [%s], R0", o->label);
-        else
-            emit("mov [%s], R0", ram_operand(o, c->offset));
+        emit("mov [%s], R0", ram_operand(o, c->offset));
     }
 }
 
@@ -1818,7 +1820,10 @@ static void gen_rom_object(Obj *o)
                         error_obj(o, "'%s': address plus offset in read-only data needs the enhanced assembly syntax (v32as)", o->name);
                     refs[c->offset] = c->addend ? xformat("%s%+d", t->label, c->addend) : t->label;
                 } else {
-                    words[c->offset] = (unsigned)(t->addr + c->addend);
+                    if (opt_pic_data && !t->has_fixed_addr)
+                        refs[c->offset] = ram_operand(t, c->addend);
+                    else
+                        words[c->offset] = (unsigned)(t->addr + c->addend);
                 }
             } else {
                 words[c->offset] = cell_bits(c);
@@ -1904,13 +1909,9 @@ static const char *udivmod_routine =
  * A RAM variable's address is final (unless the assembler is given -D global_NAME=ADDR); a function's or ROM datum's
  * address is not known before assembly, so it is the assembly label with a leading '@' and tools/v32sym.py turns it
  * into a number using v32as's -g output.  A function's size is 0 here for the same reason. */
-static void write_symbols(Image *im, const char *asm_path)
+static void symbols_to(Image *im, FILE *fp)
 {
-    char *path = xformat("%s.sym", asm_path);
-    FILE *fp = fopen(path, "w");
     int i;
-    if (!fp)
-        fatal("cannot open symbol file \"%s\"", path);
     long rodata_total = 0;
     fputs("# v32cc symbols v1: kind,name,address,words,cfile,cline\n", fp);
     for (i = 0; i < im->funcs.len; i++) {
@@ -1936,7 +1937,22 @@ static void write_symbols(Image *im, const char *asm_path)
         rodata_total = off;
     }
     fprintf(fp, "# rodata-words %ld\n", rodata_total);
+}
+
+static void write_symbols(Image *im, const char *asm_path)
+{
+    char *path = xformat("%s.sym", asm_path);
+    FILE *fp = fopen(path, "w");
+    if (!fp)
+        fatal("cannot open symbol file \"%s\"", path);
+    symbols_to(im, fp);
     fclose(fp);
+}
+
+/* --print-kept: the surviving functions, variables and ROM data, in the .sym format, on standard output */
+void print_kept_symbols(Image *im)
+{
+    symbols_to(im, stdout);
 }
 
 /* Strip the @@ markers from the assembly text and write the .debug CSV
@@ -2063,6 +2079,8 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
         }
         buf_putc(&pre, '\n');
     }
+    if (opt_pic_data)
+        buf_puts(&pre, "; the data base: addresses of globals are __data_base+N, data relocations for v32as -r\n  datasym __data_base\n\n");
     buf_puts(&pre, "; location of global variables\n");
     for (i = 0; i < im->ram.len; i++) {
         Obj *o = im->ram.data[i];

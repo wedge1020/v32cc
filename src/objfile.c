@@ -235,8 +235,15 @@ Program *read_object(char *data, const char *name)
         if (!strcmp(cmd, "end"))
             break;
         if (!strcmp(cmd, "texture") || !strcmp(cmd, "sound")) {
-            vec_push(cmd[0] == 't' ? &rom_textures : &rom_sounds, xstrdup(line ? line : ""));
-            vec_push(cmd[0] == 't' ? &rom_texture_src : &rom_sound_src, NULL);
+            Vec *rl = cmd[0] == 't' ? &rom_textures : &rom_sounds;
+            int k;
+            for (k = 0; k < rl->len; k++)
+                if (!strcmp(rl->data[k], line ? line : ""))
+                    break;
+            if (k == rl->len) {                 /* the same file in two objects is one resource */
+                vec_push(rl, xstrdup(line ? line : ""));
+                vec_push(cmd[0] == 't' ? &rom_texture_src : &rom_sound_src, NULL);
+            }
             continue;
         }
         pd = xalloc(sizeof(Pending));

@@ -1059,6 +1059,23 @@ int is_const_object(Type *ty)
     return ty->is_const && !ty->is_volatile;
 }
 
+/* A call to an undeclared function: `int f()` declared at file scope (as C89 does), so that a definition later in the
+ * unit - static or not - is the same function, and a second call sees the declaration. */
+Obj *declare_implicit_function(Token *tok)
+{
+    Scope *saved = scope;
+    Type *fty = func_type(ty_int);
+    Obj *fn;
+    fty->is_oldstyle = 1;
+    scope = file_scope;
+    fn = new_gvar(tok_str(tok), fty, 0);
+    scope = saved;
+    fn->is_function = 1;
+    fn->is_extern = 1;
+    fn->tok = tok;
+    return fn;
+}
+
 static void merge_decl(Obj *old, Type *ty, VarAttr *attr, Token *tok)
 {
     /* complete an incomplete array, or take a prototype's parameters */

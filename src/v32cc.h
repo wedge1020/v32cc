@@ -470,6 +470,11 @@ extern Vec rom_textures, rom_sounds;   /* #texture / #sound: files for the ROM d
 extern int opt_allow_undefined;
 extern int opt_bios;
 extern Vec opt_keep;
+void print_kept_symbols(Image *im);
+Obj *declare_implicit_function(Token *tok);
+extern int opt_rom_xml_ext;
+extern int opt_pic_data;
+int keep_pattern_matches(const char *name);
 extern int opt_keep_data;      /* keep all global variables even if unreferenced */
 
 Image *link_programs(Vec *programs);

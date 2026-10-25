@@ -18,7 +18,7 @@
 #include <string.h>
 #include <stdarg.h>
 
-#define V32CC_VERSION "20261024-dev"
+#define V32CC_VERSION "20261025-dev"
 
 typedef struct Type Type;
 typedef struct Node Node;

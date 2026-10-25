@@ -840,15 +840,10 @@ Node *primary(Token **rest, Token *tok)
 
         if (tok->kind == TK_IDENT && tok_equal(tok->next, "(")) {
             /* implicit declaration: int f() */
-            Type *fty = func_type(ty_int);
-            Obj *fn;
             char *name = tok_str(tok);
-            fty->is_oldstyle = 1;
+            Obj *fn;
             warn_kind(tok, "implicit-function", "implicit declaration of function '%s'", name);
-            fn = new_gvar(name, fty, 0);
-            fn->is_function = 1;
-            fn->is_extern = 1;
-            fn->tok = tok;
+            fn = declare_implicit_function(tok);
             *rest = tok->next;
             return new_var_node(fn, start);
         }

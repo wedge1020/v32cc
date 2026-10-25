@@ -17,6 +17,8 @@ int opt_allow_undefined;
 int opt_bios;
 Vec opt_keep;
 int opt_keep_data;
+int opt_rom_xml_ext;
+int opt_pic_data;
 int opt_asm_objects;           /* --asm-objects: global/extern lines, for v32as -C and v32ld */
 Vec asm_externs;               /* function labels the program calls but does not define (with --asm-objects) */
 
@@ -258,10 +260,30 @@ Image *link_programs(Vec *programs)
         mark_live(img->error_handler, &work);
     }
     for (i = 0; i < opt_keep.len; i++) {
-        Obj *k = map_get(&defs, (char *)opt_keep.data[i]);
-        if (!k)
-            fatal("cannot keep '%s': no such definition", (char *)opt_keep.data[i]);
-        mark_live(k, &work);
+        const char *pat = opt_keep.data[i];
+        size_t pn = strlen(pat);
+        if (pn && pat[pn - 1] == '*') {
+            int found = 0;
+            for (pi = 0; pi < programs->len; pi++) {
+                Program *p = programs->data[pi];
+                Obj *o;
+                for (o = p->globals; o; o = o->next)
+                    if (!o->is_string && !o->is_static && o->name[0] && !strncmp(o->name, pat, pn - 1) &&
+                        (!o->def || o->def == o) && (o->is_function ? o->body != NULL : o->is_definition)) {
+                        mark_live(o, &work);
+                        found++;
+                    }
+            }
+            if (!found)
+                fatal("cannot keep '%s': no definition starts with that prefix", pat);
+            continue;
+        }
+        {
+            Obj *k = map_get(&defs, (char *)pat);
+            if (!k)
+                fatal("cannot keep '%s': no such definition", pat);
+            mark_live(k, &work);
+        }
     }
     if (opt_asm_objects) {
         /* the assembly modules may call any C function and read any constant table: keep all of them */
@@ -473,7 +495,7 @@ char *relocate_text(Obj *fn, const char *text)
             fatal("internal error: '%s' has no label (it was not linked)", o->name);
         if (kind == 'M' && off && obj_in_rom(o))
             buf_printf(&b, "%s%+ld", o->label, off);        /* enhanced syntax: label+N */
-        else if (kind == 'M' && off)
+        else if (kind == 'M' && (off || (opt_pic_data && !obj_in_rom(o))))
             buf_puts(&b, ram_operand(o, off));
         else
             buf_puts(&b, o->label);

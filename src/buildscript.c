@@ -41,6 +41,8 @@ char *resource_xml_name(int texture, int i)
     int j, n = 1, clash;
     if (!ends_with(hint, in))
         return xstrdup(hint);
+    if (opt_rom_xml_ext)                /* --rom-xml-ext: the source's own path, extension changed */
+        return xformat("%.*s%s", (int)(strlen(hint) - strlen(in)), hint, out);
     name = xformat("%.*s%s", (int)(strlen(base_name(hint)) - strlen(in)), base_name(hint), out);
     do {
         clash = 0;
