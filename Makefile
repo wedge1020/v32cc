@@ -43,6 +43,7 @@ override CFLAGS += -std=c99 -Wall -Wextra -Wno-unused-parameter -Wno-missing-fie
 LIBS     = -lm
 
 SRC      = src
+INC      = inc
 BUILD    = build
 BIN      = bin
 LIBOUT   = $(BIN)/lib
@@ -82,7 +83,7 @@ CS       ?=
 SRCS     = util tokenize preprocess type parse_expr parse_grammar parse_decl parse_init \
            parse_stmt parse_atomic lint buildscript link gen objfile main
 OBJS     = $(addprefix $(BUILD)/obj/,$(addsuffix .o,$(SRCS)))
-HDRS     = $(SRC)/v32cc.h $(SRC)/parse.h
+HDRS     = $(INC)/v32cc.h $(SRC)/parse.h
 DEPS     = $(OBJS:.o=.d)
 
 # the ISO C library for --hosted: libc/*.c compiled by v32cc itself, once per assembly syntax
@@ -90,7 +91,7 @@ LIBC_SRCS    = $(sort $(wildcard libc/*.c))
 LIBC_NAMES   = $(basename $(notdir $(LIBC_SRCS)))
 LIBC_OBJS    = $(addprefix $(BUILD)/libc/enhanced/,$(addsuffix .v32o,$(LIBC_NAMES)))
 LIBC_STD_OBJS= $(addprefix $(BUILD)/libc/standard/,$(addsuffix .v32o,$(LIBC_NAMES)))
-LIBC_HDRS    = $(wildcard inc/*.h) $(wildcard inc/hosted/*.h) \
+LIBC_HDRS    = $(filter-out $(INC)/v32cc.h,$(wildcard inc/*.h)) $(wildcard inc/hosted/*.h) \
                $(wildcard inc/hosted/*/*.h) $(wildcard inc/vircon32/*.h)
 LIBC_A       = $(LIBOUT)/libc.v32a $(LIBOUT)/libc-std.v32a
 
@@ -115,7 +116,7 @@ $(V32CC): $(OBJS)
 # in the old src/Makefile is not needed
 $(BUILD)/obj/%.o: $(SRC)/%.c $(HDRS)
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+	$(CC) $(CFLAGS) -iquote $(INC) -MMD -MP -c -o $@ $<
 
 -include $(DEPS)
 
@@ -213,6 +214,7 @@ install: all
 	install -m 755 $(V32CC) $(USRLIB)/bin/$(PROJ)
 	install -m 644 $(LIBC_A) $(USRLIB)/bin/lib/
 	cp -R inc/. $(USRLIB)/inc/
+	rm -f $(USRLIB)/inc/v32cc.h
 	@if [ -d $(HOME)/bin/bin.$(ARCH) ]; then d=$(HOME)/bin/bin.$(ARCH); \
 	 else d=$(HOME)/bin; mkdir -p $$d; fi; \
 	 ln -sf $(USRLIB)/bin/$(PROJ) $$d/$(PROJ); \
@@ -229,6 +231,7 @@ sysinstall: all
 	           $(DESTDIR)$(PREFIX)/share/doc/$(PROJ)
 	install -m 755 $(V32CC) $(DESTDIR)$(SYSBIN)/$(PROJ)
 	cp -R inc/. $(DESTDIR)$(SYSINC)/
+	rm -f $(DESTDIR)$(SYSINC)/v32cc.h
 	install -m 644 $(LIBC_A) $(DESTDIR)$(SYSLIBD)/
 	install -m 644 README.md LICENSE docs/*.md $(DESTDIR)$(PREFIX)/share/doc/$(PROJ)/
 	@echo "Installed $(PROJ) to $(SYSBIN); headers in $(SYSINC), libraries in $(SYSLIBD)"
