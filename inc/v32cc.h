@@ -70,6 +70,7 @@ void map_delete(Map *m, const char *key);
 extern const char *prog_name;           /* "v32cc" or "compile" */
 extern int opt_warn_disable;
 extern int opt_verbose;
+extern long stats_alloc, stats_input, stats_output;   /* --stats: bytes (words on the console) allocated; source read; output written */
 extern int error_count;
 extern int warning_count;
 
@@ -148,6 +149,18 @@ int tok_consume(Token **rest, Token *t, const char *op);
 char *tok_str(Token *t);                /* text of a token, newly allocated */
 Token *new_eof(Token *at);
 Token *copy_token(Token *t);
+
+/* ------------------------------------------------------------------ stages.c */
+
+#define S_CPP 1                         /* the stages (docs/STAGES.md): v32cpp, v32cc1, v32ld */
+#define S_CC1 2
+#define S_LD  4
+int option_stages(const char *a);       /* which stages take an option (bit mask), 0 if unknown */
+int driver_main(int argc, char **argv); /* v32cc as a driver of v32cpp | v32cc1 and v32ld */
+
+int tokens_would_join(Token *a, Token *b);   /* printing b right after a would read back differently */
+Token *rom_pragma_line(Token *t);            /* #pragma v32cc texture/sound "file": t follows `v32cc`; returns the next line */
+Token *take_rom_pragmas(Token *tok);         /* remove those lines from a token list that skipped preprocess() */
 
 /* ------------------------------------------------------------- preprocess.c */
 

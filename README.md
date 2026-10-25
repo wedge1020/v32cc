@@ -12,6 +12,12 @@ v32cc a.v32o b.v32o libx.v32a -o game.asm
 v32as game.asm                           # -> game.vbin
 ```
 
+## The compiler as a pipeline
+
+`make stages` also builds `v32cpp`, `v32cc1` and `v32ld` (preprocessor, front end + code generator, linker) from the same sources, and
+`make driver` a `v32cc` that runs them as processes: `v32cpp -E x.c | v32cc1 -c - -o x.v32o`, then `v32ld`. `-` is standard input,
+`-o -` standard output, `-E` writes `# line "file"` markers, `--stats` prints memory use. See docs/STAGES.md.
+
 ## What it does
 
 * The full stock dialect (`asm { "..." }` blocks, `embedded` data files, `#include`, the stock ABI and

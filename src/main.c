@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE 1               /* sbrk (--stats) */
 /* main.c -- v32cc driver.  The command line is a superset of the stock
  * Vircon32 `compile` tool's:  compile [options] file [-o out.asm]  */
 #include "v32cc.h"
@@ -7,9 +8,79 @@
 #include <unistd.h>
 #endif
 
+/* V32CC_STAGE selects what this program is (docs/STAGES.md):
+ *   0 v32cc   everything in one process (the default)
+ *   1 v32cpp  the preprocessor: C source -> expanded text (-E)
+ *   2 v32cc1  the front end and code generator: expanded text -> object (.v32o)
+ *   3 v32ld   the linker: objects and archives -> assembly
+ * The code of the other stages is left out of main(), so the linker's dead-code removal drops it. */
+#ifndef V32CC_STAGE
+#define V32CC_STAGE 0
+#endif
+#define WITH_CPP (V32CC_STAGE == 0 || V32CC_STAGE == 1)
+#define WITH_CC1 (V32CC_STAGE == 0 || V32CC_STAGE == 2)
+#define WITH_LD  (V32CC_STAGE == 0 || V32CC_STAGE == 3)
+
+#if V32CC_STAGE == 4                    /* the driver: runs the others as processes (src/stages.c) */
+int main(int argc, char **argv)
+{
+    return driver_main(argc, argv);
+}
+#else
+
+#if V32CC_STAGE && V32CC_STAGE != 4
+static void stage_check(const char *a)
+{
+    int mask = option_stages(a), mine = V32CC_STAGE == 1 ? S_CPP : V32CC_STAGE == 2 ? S_CC1 : S_LD;
+    if (mask && !(mask & mine)) {
+        char *owner = xformat("%s%s%s", mask & S_CPP ? "v32cpp" : "", (mask & S_CPP) && (mask & ~S_CPP) ? " or " : "",
+                              (mask & S_CC1) && (mask & S_LD) ? "v32cc1 or v32ld" : mask & S_CC1 ? "v32cc1" : mask & S_LD ? "v32ld" : "");
+        fatal("option '%s' is not accepted by %s (it belongs to %s)", a, prog_name, owner);
+    }
+}
+#endif
+
+#if defined(__unix__) || defined(__V32CC__)
+#define HAVE_SBRK 1
+#endif
+static int opt_stats;
+
+/* what a stage wrote, when the output can tell (a file; not a pipe) */
+static void note_output(FILE *fp)
+{
+    long n = ftell(fp);
+    if (n >= 0)
+        stats_output = (stats_output < 0 ? 0 : stats_output) + n;
+}
+#ifdef HAVE_SBRK
+static char *stats_brk0;
+#endif
+
+/* --stats: what this stage used, printed when it ends.  The allocation total counts every request (little is freed,
+ * so it is close to the peak); the break is how far the C library moved the heap.  Units are bytes on a host and
+ * words on the console, where the figure is the one to size a process with. */
+static void print_stats(void)
+{
+#ifdef HAVE_SBRK
+    long brk = (long)((char *)sbrk(0) - stats_brk0);
+#else
+    long brk = -1;
+#endif
+    fprintf(stderr, "%s: stats: input %ld, output %s, allocated %ld, heap break +%ld\n", prog_name, stats_input,
+            stats_output < 0 ? "?" : xformat("%ld", stats_output), stats_alloc, brk);
+}
+
 static void usage(void)
 {
-    puts("USAGE: v32cc [options] file...");
+    printf("USAGE: %s [options] file...\n", prog_name);
+#if V32CC_STAGE == 1
+    puts("  The preprocessor stage of v32cc: C source in, expanded text out (as v32cc -E).");
+#elif V32CC_STAGE == 2
+    puts("  The front-end stage of v32cc: expanded text (v32cpp output, or - for standard input) in, an object (.v32o) out.");
+#elif V32CC_STAGE == 3
+    puts("  The linker stage of v32cc: objects (.v32o) and archives (.v32a) in, assembly out.");
+#endif
+    puts("  An input of - is standard input, -o - is standard output (docs/STAGES.md).");
     puts("  Inputs are C sources, .v32o objects and .v32a archives (see docs/OBJECT-FORMAT.md).");
     puts("Options:");
     puts("  --help          Displays this information");
@@ -19,6 +90,7 @@ static void usage(void)
     puts("  --archive       Pack the .v32o inputs into an archive (.v32a, name given with -o)");
     puts("  -b              Compiles the program as a BIOS (needs error_handler())");
     puts("  -v              Displays additional information (verbose)");
+    puts("  --stats         At the end print input and output sizes and the memory used (bytes on a host, words on the console)");
     puts("  -g              Outputs an additional file with debug info");
     puts("  -w              Inhibit all warnings");
     puts("  -Werror         Treat warnings as errors (same as --warn-error)");
@@ -106,6 +178,7 @@ static char *replace_ext(const char *path, const char *ext)
     return xformat("%.*s.%s", len, path, ext);
 }
 
+#if WITH_LD
 /* Archive members are linked only when they define something that is used and
  * not defined yet; pulling one in can make further members necessary. */
 static int defines_symbol(Obj *o)
@@ -194,22 +267,8 @@ static void pull_archive_members(Vec *progs, Vec *archives)
     }
 }
 
-/* The definition `packrom` reads: the program is assumed to be assembled to OUTPUT with .vbin as its extension. */
-/* -E: the token stream as text, one source line per output line (a new line where a token starts one) */
-static void print_preprocessed(Token *tok, FILE *fp)
-{
-    int first = 1;
-    for (; tok && tok->kind != TK_EOF; tok = tok->next) {
-        if (tok->at_bol && !first)
-            fputc('\n', fp);
-        else if (tok->has_space && !first)
-            fputc(' ', fp);
-        fwrite(tok->loc, 1, (size_t)tok->len, fp);
-        first = 0;
-    }
-    fputc('\n', fp);
-}
 
+/* The definition `packrom` reads: the program is assumed to be assembled to OUTPUT with .vbin as its extension. */
 static void write_rom_xml(const char *xml_path, const char *output)
 {
     FILE *fp = fopen(xml_path, "w");
@@ -243,6 +302,97 @@ static void write_rom_xml(const char *xml_path, const char *output)
     fclose(fp);
 }
 
+#endif /* WITH_LD */
+
+#if WITH_CPP
+/* -E: the token stream as text.  A `# line "file"` marker (flag 1: a header) starts the output and is repeated
+ * wherever the next token is not on the line the output has reached, so a later stage can report the original
+ * file and line; nearby lines are kept by blank lines instead.  Tokens are separated by a space where
+ * they had one or would otherwise read back differently.  The ROM resources #texture / #sound collected so far
+ * follow as `#pragma v32cc texture "file"` lines. */
+static void put_marker(FILE *fp, File *f, int line)
+{
+    const char *c;
+    fprintf(fp, "# %d \"", line);
+    for (c = f->name; *c; c++) {
+        if (*c == '"' || *c == '\\')
+            fputc('\\', fp);
+        fputc(*c, fp);
+    }
+    fputc('"', fp);
+    if (f->is_header)
+        fputs(" 1", fp);
+    fputc('\n', fp);
+}
+
+static void put_rom_pragmas(FILE *fp, const char *kind, Vec *list, int from)
+{
+    for (; from < list->len; from++) {
+        const char *c;
+        fprintf(fp, "#pragma v32cc %s \"", kind);
+        for (c = list->data[from]; *c; c++) {
+            if (*c == '"' || *c == '\\')
+                fputc('\\', fp);
+            fputc(*c, fp);
+        }
+        fputs("\"\n", fp);
+    }
+}
+
+static int pp_textures_done, pp_sounds_done;
+
+static void print_preprocessed(Token *tok, FILE *fp)
+{
+    File *cur = NULL;
+    Token *prev = NULL;
+    int line = 0;                       /* the source line of the output line being written */
+    int fresh = 1;                      /* nothing written on it yet */
+    int any = 0;
+    for (; tok && tok->kind != TK_EOF; tok = tok->next) {
+        File *tf = tok->file ? tok->file : cur;
+        int tl = tok->file ? tok->line : line;
+        if (cur && tf && tf->name[0] == '<') {  /* made by the compiler (<built-in>, <command-line>): where we are */
+            tf = cur;
+            tl = line;
+        }
+        if (!cur || !tf || strcmp(tf->name, cur->name)) {
+            if (!fresh)
+                fputc('\n', fp);
+            if (tf)
+                put_marker(fp, tf, tl);
+            cur = tf;
+            line = tl;
+            fresh = 1;
+        } else if (tl != line) {
+            if (tl > line && tl - line <= 8) {
+                int k;
+                for (k = line; k < tl; k++)
+                    fputc('\n', fp);
+            } else {
+                if (!fresh)
+                    fputc('\n', fp);
+                put_marker(fp, tf, tl);
+            }
+            line = tl;
+            fresh = 1;
+        }
+        if (!fresh && (tok->has_space || tokens_would_join(prev, tok)))
+            fputc(' ', fp);
+        fwrite(tok->loc, 1, (size_t)tok->len, fp);
+        fresh = 0;
+        any = 1;
+        prev = tok;
+    }
+    if (!fresh || !any)
+        fputc('\n', fp);
+    put_rom_pragmas(fp, "texture", &rom_textures, pp_textures_done);
+    put_rom_pragmas(fp, "sound", &rom_sounds, pp_sounds_done);
+    pp_textures_done = rom_textures.len;
+    pp_sounds_done = rom_sounds.len;
+}
+#endif /* WITH_CPP */
+
+#if WITH_CPP || WITH_CC1
 /* -MD / -MF: a Makefile rule `target: every file that was read` (like gcc -MD; paths as the compiler opened them). */
 static void write_deps(const char *dep_path, const char *target, int skip_system, Vec *extra)
 {
@@ -278,6 +428,19 @@ static void write_deps(const char *dep_path, const char *target, int skip_system
     fputc('\n', fp);
     fclose(fp);
 }
+#endif /* WITH_CPP || WITH_CC1 */
+
+static FILE *open_output(const char *path)
+{
+    return !strcmp(path, "-") ? stdout : fopen(path, "w");
+}
+
+#if WITH_CC1 || WITH_LD
+static int close_output(FILE *fp)
+{
+    return fp == stdout ? fflush(fp) : fclose(fp);
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -298,16 +461,22 @@ int main(int argc, char **argv)
     FILE *fp;
     char *dir;
 
+    (void)rom_xml; (void)pp_out; (void)fp; (void)img; (void)script_formats; (void)script_dir_opt; (void)build_scripts;
+    (void)opt_stats; (void)print_kept; (void)make_archive; (void)null_given; (void)dep_mode; (void)dep_file; (void)dep_target;
     memset(&inputs, 0, sizeof inputs);
     memset(&defines, 0, sizeof defines);
     memset(&includes, 0, sizeof includes);
     memset(&progs, 0, sizeof progs);
     memset(&archives, 0, sizeof archives);
-    prog_name = "v32cc";
+    prog_name = V32CC_STAGE == 1 ? "v32cpp" : V32CC_STAGE == 2 ? "v32cc1" : V32CC_STAGE == 3 ? "v32ld" : "v32cc";
     opt_data_base = 1;
 
     for (i = 1; i < argc; i++) {
         const char *a = argv[i];
+#if V32CC_STAGE
+        if (a[0] == '-' && a[1])
+            stage_check(a);
+#endif
         if (!strcmp(a, "--help")) {
             usage();
             return 0;
@@ -317,6 +486,14 @@ int main(int argc, char **argv)
             return 0;
         }
         if (!strcmp(a, "-v")) { opt_verbose = 1; continue; }
+        if (!strcmp(a, "--stats")) {
+            opt_stats = 1;
+#ifdef HAVE_SBRK
+            stats_brk0 = (char *)sbrk(0);
+#endif
+            atexit(print_stats);
+            continue;
+        }
         if (!strcmp(a, "-w")) { opt_warn_disable = 1; continue; }
         if (!strcmp(a, "-Werror") || !strcmp(a, "--warn-error")) { warn_error_list("all"); continue; }
         if (!strncmp(a, "--warn-error=", 13)) { warn_error_list(a + 13); continue; }
@@ -407,6 +584,12 @@ int main(int argc, char **argv)
     }
     if (!inputs.len)
         fatal("no input file");
+#if V32CC_STAGE == 1
+    preprocess_only = 1;
+#elif V32CC_STAGE == 2
+    compile_only = 1;
+#endif
+#if WITH_LD
     if (make_archive) {
         Vec names, datas;
         memset(&names, 0, sizeof names);
@@ -422,13 +605,17 @@ int main(int argc, char **argv)
             vec_push(&names, inputs.data[i]);
             vec_push(&datas, d);
         }
-        fp = fopen(output, "w");
+        fp = open_output(output);
         if (!fp)
             fatal("cannot open output file \"%s\"", output);
         write_archive(&names, &datas, fp);
-        fclose(fp);
+        if (close_output(fp))
+            fatal("error writing \"%s\"", output);
         return 0;
     }
+#else
+    (void)make_archive;
+#endif
     if (target_compat == 1 && !null_given) {
         /* v32c++ and V32DOS sources: a null pointer is 0, tables are zero-filled */
         opt_null_value = 0;
@@ -444,8 +631,22 @@ int main(int argc, char **argv)
         fatal("--asm-objects needs the enhanced assembly syntax (global/extern are v32as extensions)");
     if (compile_only && inputs.len > 1 && output)
         fatal("-o cannot be used with -c and several input files");
-    if (!output && !compile_only && !preprocess_only)
+    if (!output && !compile_only && !preprocess_only) {
+        if (!strcmp(inputs.data[0], "-"))
+            fatal("-o is needed when the first input is standard input");
         output = replace_ext(inputs.data[0], "asm");
+    }
+    {
+        /* standard input and output have no name to derive a dependency file, a debug file or a ROM definition from */
+        int to_stdout = output && !strcmp(output, "-"), from_stdin = 0;
+        for (i = 0; i < inputs.len; i++)
+            if (!strcmp(inputs.data[i], "-"))
+                from_stdin = 1;
+        if (dep_mode && !dep_file && (to_stdout || from_stdin))
+            fatal("-MD needs -MF when reading standard input or writing standard output");
+        if (to_stdout && !compile_only && !preprocess_only && (opt_debug_info || rom_xml || build_scripts > 0 || print_kept))
+            fatal("-o - cannot be combined with -g, --rom-xml, --build-scripts or --print-kept: they need a named output file");
+    }
 
     dir = exe_dir(argv[0]);
     if (opt_hosted && !compile_only && !preprocess_only) {
@@ -509,10 +710,14 @@ int main(int argc, char **argv)
         const char *path = inputs.data[i];
         Token *tok;
         int j;
+        char *text;
+        int is_stdin = !strcmp(path, "-");
         {
             /* objects and archives are read, not compiled */
             char *d = read_file(path);
+            text = d;
             if (d && (objfile_is_object(d) || objfile_is_archive(d))) {
+#if WITH_LD
                 if (compile_only)
                     fatal("\"%s\" is already compiled; -c takes C sources", path);
                 if (objfile_is_object(d)) {
@@ -528,11 +733,19 @@ int main(int argc, char **argv)
                         vec_push(&archives, read_object(md.data[m], xformat("%s(%s)", path, (char *)mn.data[m])));
                 }
                 continue;
+#else
+                fatal("\"%s\" is already compiled; %s takes C sources", path, prog_name);
+#endif
             }
-            free(d);                    /* a C source: the tokenizer reads it again */
+            if (!is_stdin)
+                free(d);                /* a C source: the tokenizer reads it again (standard input cannot be read twice) */
         }
+#if V32CC_STAGE == 3
+        fatal("\"%s\" is not an object or archive; %s links objects (compile C sources with v32cc1)", path, prog_name);
+#endif
         if (opt_verbose)
             fprintf(stderr, "compiling %s\n", path);
+#if WITH_CPP
         cpp_init();
         for (j = 0; j < defines.len; j++) {
             char *d = defines.data[j];
@@ -548,42 +761,61 @@ int main(int argc, char **argv)
                 }
             }
         }
-        tok = tokenize_file(path, NULL);
+#else
+        (void)j;
+#endif
+        if (is_stdin)
+            stats_input += text ? (long)strlen(text) : 0, tok = tokenize(new_file("<stdin>", text ? text : xstrdup("")));
+        else
+            tok = tokenize_file(path, NULL);
         if (!tok)
             fatal("cannot open input file \"%s\"", path);
+#if WITH_CPP
         tok = preprocess(tok);
         cpp_finish();
         if (error_count)
             fatal("preprocessor finished with errors");
         if (preprocess_only) {
             if (!pp_out)
-                pp_out = output ? fopen(output, "w") : stdout;
+                pp_out = output ? open_output(output) : stdout;
             if (!pp_out)
                 fatal("cannot open output file \"%s\"", output);
             print_preprocessed(tok, pp_out);
+            fflush(pp_out);
+            note_output(pp_out);
             if (dep_mode) {
                 write_deps(dep_file ? dep_file : replace_ext(path, "d"), dep_target ? dep_target : path, dep_mode == 2, NULL);
                 dep_reset();
             }
             continue;
         }
+#else
+        /* v32cc1 reads text that is already expanded: nothing to preprocess, but the line markers (the tokenizer
+         * took them) and the resource pragmas -E leaves */
+        tok = take_rom_pragmas(tok);
+        if (error_count)
+            fatal("tokenizer finished with errors");
+#endif
+#if WITH_CC1
         {
             Program *prog = parse_program(tok, i);
             if (error_count)
                 fatal("parser finished with errors");
             if (compile_only) {
-                const char *oname = output ? output : replace_ext(path, "v32o");
-                fp = fopen(oname, "w");
+                const char *oname = output ? output : is_stdin ? "-" : replace_ext(path, "v32o");
+                fp = open_output(oname);
                 if (!fp)
                     fatal("cannot open output file \"%s\"", oname);
                 write_object(prog, fp);
-                if (ferror(fp) || fclose(fp))
+                note_output(fp);
+                if (ferror(fp) || close_output(fp))
                     fatal("error writing \"%s\"", oname);
                 if (error_count) {
-                    remove(oname);
+                    if (strcmp(oname, "-"))
+                        remove(oname);
                     fatal("code generation finished with errors");
                 }
-                if (dep_mode) {
+                if (dep_mode && (V32CC_STAGE == 0 || dep_count() > 0)) {
                     write_deps(dep_file ? dep_file : replace_ext(oname, "d"), dep_target ? dep_target : oname, dep_mode == 2, NULL);
                     dep_reset();
                 }
@@ -591,14 +823,20 @@ int main(int argc, char **argv)
                 vec_push(&progs, prog);
             }
         }
+#endif
     }
+#if WITH_CPP
     if (preprocess_only) {
         if (pp_out && pp_out != stdout)
             fclose(pp_out);
+        else if (pp_out)
+            fflush(pp_out);
         return error_count ? 1 : 0;
     }
+#endif
     if (compile_only)
         return 0;
+#if WITH_LD
     pull_archive_members(&progs, &archives);
 
     img = link_programs(&progs);
@@ -607,11 +845,12 @@ int main(int argc, char **argv)
     if (print_kept)
         print_kept_symbols(img);
 
-    fp = fopen(output, "w");
+    fp = open_output(output);
     if (!fp)
         fatal("cannot open output file \"%s\"", output);
     gen_image(img, fp, output);
-    if (ferror(fp) || fclose(fp))
+    note_output(fp);
+    if (ferror(fp) || close_output(fp))
         fatal("error writing \"%s\"", output);
     if (build_scripts > 0 && !rom_xml)
         rom_xml = replace_ext(output, "xml");
@@ -654,6 +893,7 @@ int main(int argc, char **argv)
         emit_build_scripts(tname, output, rom_xml, inputs.data[0], opt_bios, opt_asm_standard, opt_debug_info,
                            &sargs, &spath, script_dir_opt, script_formats);
     }
+#if V32CC_STAGE == 0
     if (dep_mode) {
         Vec objs;
         memset(&objs, 0, sizeof objs);
@@ -665,9 +905,13 @@ int main(int argc, char **argv)
         }
         write_deps(dep_file ? dep_file : replace_ext(output, "d"), dep_target ? dep_target : output, dep_mode == 2, &objs);
     }
+#endif
     if (error_count) {
-        remove(output);
+        if (strcmp(output, "-"))
+            remove(output);
         fatal("code generation finished with errors");
     }
+#endif /* WITH_LD */
     return 0;
 }
+#endif /* V32CC_STAGE != 4 */

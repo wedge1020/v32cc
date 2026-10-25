@@ -8,12 +8,14 @@
 const char *prog_name = "v32cc";
 int opt_warn_disable;
 int opt_verbose;
+long stats_alloc, stats_input, stats_output = -1;       /* --stats */
 int error_count;
 int warning_count;
 
 void *xalloc(size_t n)
 {
     void *p = calloc(1, n ? n : 1);
+    stats_alloc += (long)n;
     if (!p) {
         fprintf(stderr, "%s: error: out of memory\n", prog_name);
         exit(1);

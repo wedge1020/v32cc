@@ -1113,6 +1113,12 @@ static Token *preprocess2(Token *tok)
 
         if (tok_equal(tok, "pragma")) {
             tok = tok->next;
+            if (tok_equal(tok, "v32cc") && !tok->at_bol) {     /* resources handed over by -E (docs/STAGES.md) */
+                tok = tok->next;
+                if (!tok->at_bol && tok->kind != TK_EOF)
+                    tok = rom_pragma_line(tok);
+                continue;
+            }
             if (tok_equal(tok, "once")) {
                 map_put(&pragma_once, path_normalize(start->file->name), (void *)1);
                 tok = skip_line(tok->next);

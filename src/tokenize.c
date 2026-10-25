@@ -201,12 +201,56 @@ static int read_punct(char *p)
     return ispunct((unsigned char)*p) ? 1 : 0;
 }
 
+
+/* `# 12 "file"` line markers, as written by -E (docs/STAGES.md): the next line is line 12 of "file".  A trailing
+ * flag 1 (entering an include) marks "file" as a header.  Returns the end of the marker line, or NULL when
+ * the text at p is not one (then the preprocessor sees it as before). */
+static Map marker_headers;
+
+static char *read_linemarker(char *p, int *line_out, char **name_out, int *flag_header)
+{
+    char *q = p + 1;
+    Buf b;
+    long n;
+    memset(&b, 0, sizeof b);
+    while (*q == ' ' || *q == '\t')
+        q++;
+    if (!isdigit((unsigned char)*q))
+        return NULL;
+    n = strtol(q, &q, 10);
+    if (*q != ' ' && *q != '\t')
+        return NULL;
+    while (*q == ' ' || *q == '\t')
+        q++;
+    if (*q != '"')
+        return NULL;
+    for (q++; *q && *q != '"' && *q != '\n'; q++) {
+        if (*q == '\\' && q[1] && q[1] != '\n')
+            q++;
+        buf_putc(&b, *q);
+    }
+    if (*q != '"')
+        return NULL;
+    q++;
+    *flag_header = 0;
+    while (*q && *q != '\n') {
+        if (*q == '1')
+            *flag_header = 1;
+        q++;
+    }
+    *line_out = (int)n;
+    *name_out = buf_take(&b);
+    return q;
+}
+
 Token *tokenize(File *f)
 {
     char *p = f->contents;
     char *line_start = p;
     int line = 1;
     int at_bol = 1, has_space = 0;
+    int delta = 0;                      /* added to the physical line: set by a line marker */
+    File *orig = f;
     Token head, *cur = &head;
     memset(&head, 0, sizeof head);
 
@@ -235,12 +279,26 @@ Token *tokenize(File *f)
                 q++;
             }
             if (!*q) {
-                error_at(f, startline, startcol, "unterminated comment");
+                error_at(f, startline + delta, startcol, "unterminated comment");
                 break;
             }
             p = q + 2;
             has_space = 1;
             continue;
+        }
+        if (*p == '#' && at_bol) {
+            int mline, hdr;
+            char *mname;
+            char *e = read_linemarker(p, &mline, &mname, &hdr);
+            if (e) {
+                if (hdr)
+                    map_put(&marker_headers, mname, (void *)1);
+                f = new_file(mname, orig->contents);
+                f->is_header = orig->is_header || map_get(&marker_headers, mname) != NULL;
+                delta = mline - (line + 1);
+                p = e;
+                continue;
+            }
         }
         if (*p == '\n') {
             p++;
@@ -274,7 +332,7 @@ Token *tokenize(File *f)
             int *data = xalloc(sizeof(int) * (size_t)cap);
             while (*q != '"') {
                 if (*q == '\n' || !*q) {
-                    error_at(f, line, col, "unterminated string literal");
+                    error_at(f, line + delta, col, "unterminated string literal");
                     break;
                 }
                 if (n + 2 > cap) {
@@ -285,7 +343,7 @@ Token *tokenize(File *f)
                     free(data);
                     data = nd;
                 }
-                data[n++] = read_escaped(f, line, col, &q);
+                data[n++] = read_escaped(f, line + delta, col, &q);
             }
             if (*q == '"')
                 q++;
@@ -299,16 +357,16 @@ Token *tokenize(File *f)
             int n = 0;
             while (*q != '\'') {
                 if (*q == '\n' || !*q) {
-                    error_at(f, line, col, "unterminated character literal");
+                    error_at(f, line + delta, col, "unterminated character literal");
                     break;
                 }
-                v = (v << 8) | ((unsigned)read_escaped(f, line, col, &q) & 0xFFu);
+                v = (v << 8) | ((unsigned)read_escaped(f, line + delta, col, &q) & 0xFFu);
                 n++;
             }
             if (*q == '\'')
                 q++;
             if (n == 0)
-                error_at(f, line, col, "empty character constant");
+                error_at(f, line + delta, col, "empty character constant");
             t = new_token(TK_NUM, f, p, q);
             /* a single character keeps its full escaped value (\xFF etc.) */
             t->ival = n <= 1 ? (long long)(int)v : (long long)(int)v;
@@ -324,7 +382,7 @@ Token *tokenize(File *f)
         } else {
             int n = read_punct(p);
             if (!n) {
-                error_at(f, line, col, "invalid character '%c'", *p);
+                error_at(f, line + delta, col, "invalid character '%c'", *p);
                 p++;
                 continue;
             }
@@ -332,7 +390,7 @@ Token *tokenize(File *f)
             p += n;
         }
 
-        t->line = line;
+        t->line = line + delta;
         t->col = col;
         t->at_bol = at_bol;
         t->has_space = has_space;
@@ -343,7 +401,7 @@ Token *tokenize(File *f)
 
     cur->next = new_eof(cur->kind == TK_EOF ? cur : NULL);
     cur->next->file = f;
-    cur->next->line = line;
+    cur->next->line = line + delta;
     cur->next->at_bol = 1;
     return head.next;
 }
@@ -352,11 +410,101 @@ Token *tokenize_file(const char *path, File **out)
 {
     char *contents = read_file(path);
     File *f;
+    int is_stdin = !strcmp(path, "-");     /* standard input: no dependency, named <stdin> in messages */
     if (!contents)
         return NULL;
-    dep_add(path);
-    f = new_file(path, contents);
+    stats_input += (long)strlen(contents);
+    if (!is_stdin)
+        dep_add(path);
+    f = new_file(is_stdin ? "<stdin>" : path, contents);
     if (out)
         *out = f;
     return tokenize(f);
+}
+
+
+/* Would printing b directly after a (no space) read back as different tokens?  -E uses it so that its output
+ * can be fed to the front end: `-` `-x` from a macro must not become `--x`. */
+int tokens_would_join(Token *a, Token *b)
+{
+    char buf[64];
+    int la, fb, lb;
+    if (!a || a->len <= 0 || b->len <= 0)
+        return 0;
+    la = (unsigned char)a->loc[a->len - 1];
+    fb = (unsigned char)b->loc[0];
+    lb = (unsigned char)b->loc[b->len - 1];
+    (void)lb;
+    if (is_ident_char(la) && is_ident_char(fb))
+        return 1;
+    if (a->kind == TK_PPNUM && (fb == '.' || ((la == 'e' || la == 'E' || la == 'p' || la == 'P') && (fb == '+' || fb == '-'))))
+        return 1;
+    if (la == '.' && isdigit(fb))
+        return 1;
+    if (a->kind == TK_IDENT && a->len == 1 && la == 'L' && (fb == '"' || fb == '\''))
+        return 1;
+    if (la == '/' && (fb == '/' || fb == '*'))
+        return 1;
+    if (a->kind == TK_PUNCT && ispunct(fb) && a->len < 3 && a->len + 1 < (int)sizeof buf) {
+        memcpy(buf, a->loc, (size_t)a->len);
+        buf[a->len] = (char)fb;
+        buf[a->len + 1] = b->len > 1 ? b->loc[1] : 0;
+        buf[a->len + 2] = 0;
+        return read_punct(buf) > a->len;
+    }
+    return 0;
+}
+
+/* `#pragma v32cc texture "file"` / `sound "file"`: how -E hands the ROM resources the preprocessor collected
+ * (#texture, #sound) to the front end.  t is the token after `v32cc`; returns the first token after the line. */
+Token *rom_pragma_line(Token *t)
+{
+    Vec *list = NULL;
+    Token *s = t->next;
+    if (tok_equal(t, "texture"))
+        list = &rom_textures;
+    else if (tok_equal(t, "sound"))
+        list = &rom_sounds;
+    if (list && s->kind == TK_STR && !s->at_bol) {
+        Buf b;
+        char *hint;
+        int i, k, have = 0;
+        memset(&b, 0, sizeof b);
+        for (i = 0; i < s->slen; i++)
+            buf_putc(&b, s->sdata[i]);
+        hint = buf_take(&b);
+        for (k = 0; k < list->len; k++)
+            if (!strcmp(list->data[k], hint))
+                have = 1;
+        if (!have) {
+            vec_push(list, hint);
+            vec_push(list == &rom_textures ? &rom_texture_src : &rom_sound_src, NULL);
+        }
+    }
+    while (!t->at_bol && t->kind != TK_EOF)
+        t = t->next;
+    return t;
+}
+
+/* Drop the `#pragma v32cc ...` lines from a token list that did not go through preprocess() (the front end
+ * reading -E output), applying them. */
+Token *take_rom_pragmas(Token *tok)
+{
+    Token head, *cur = &head;
+    head.next = tok;
+    while (cur->next && cur->next->kind != TK_EOF) {
+        Token *t = cur->next;
+        if (t->at_bol && tok_equal(t, "#") && tok_equal(t->next, "pragma") && !t->next->at_bol &&
+            tok_equal(t->next->next, "v32cc") && !t->next->next->at_bol) {
+            Token *e = t->next->next->next;
+            if (e->at_bol || e->kind == TK_EOF) {
+                cur->next = e;
+                continue;
+            }
+            cur->next = rom_pragma_line(e);
+            continue;
+        }
+        cur = t;
+    }
+    return head.next;
 }

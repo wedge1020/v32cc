@@ -22,7 +22,12 @@ Tests: self-check programs (+ sep_link/multi_link, libc) each whole/separate/enh
 stock-dialect differential tests (tests/stock) and the stock compiler's own Tests (30/34 identical, 4 known
 differences), tests/linkerr.py, tools/nixcheck.py (v32nix: kernel, user programs, 14 tests + tests/bios).
 
+Stages (docs/STAGES.md, v32nix's VS-1..6): `make stages` builds v32cpp / v32cc1 / v32ld from the same sources, `make driver` a v32cc that runs them as
+processes; `-E` writes `# line "file"` markers, `-` is stdin and `-o -` stdout, `--stats` prints memory use. `make stagetest` (part of `make check`): pipe objects are
+byte-identical to direct ones for tests/c. Measured: the image splits well (~41K / ~95K / ~64K words) but heap, not image, limits a kernel file (tokens are never freed).
+
 TODO (in rough order of value):
+  * streaming v32cpp and a v32cc1 that frees a function's tokens (the heap for src/fs.c is ~hundreds of K words)
   * (v32nix's proposals P-C9 --warn-error=kind and P-C1 --yield-points are done; P-C5 --origin was declined upstream)
   * peephole optimisation belongs in the separate `v32opt` tool
   * real 64-bit long long; truncating plain char/short (they are whole words on purpose)

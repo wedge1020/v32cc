@@ -4,12 +4,16 @@
 #   make compiler     build only bin/v32cc (no C library)
 #   make libc         build only the C library archives (builds the compiler first)
 #   make debug        build the compiler with -g and no optimization
+#   make driver       also build bin/v32cc-driver, the all-in-one's command line running the stages as processes
+#   make stagetest    check that the stages and the driver give the all-in-one's objects, assembly and diagnostics
 #   make test         run the self-checking programs (tests/run.py) and the link diagnostics
 #   make install      install into ~/bin (a launcher link; the support files go to ~/.local/lib/v32cc)
 #   make sysinstall   install system-wide: the compiler in /usr/local/bin, headers and library under
 #                     /usr/local/Vircon32/v32tools/{include,library}/v32cc (may need sudo)
 #   make uninstall / make sysuninstall   remove what the matching install put there
 #   make archive      zip the sources (without build products) to ../v32cc-project.zip
+#   make stages       also build bin/v32cpp, bin/v32cc1 and bin/v32ld: the three stages of the compiler as separate
+#                     programs (docs/STAGES.md); `make` alone builds only the all-in-one v32cc
 #   make clean        remove build/ and bin/ and editor leftovers
 #
 # Layout:  src/ compiler sources   libc/ the ISO C library (C, built by v32cc itself)
@@ -39,8 +43,10 @@ ARCH    := $(shell uname -m)
 
 CC      ?= gcc
 CFLAGS  ?= -O2
-override CFLAGS += -std=c99 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers
-LIBS     = -lm
+override CFLAGS += -ffunction-sections -fdata-sections -std=c99 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers
+LIBS     = -lm $(GCFLAG)
+comma    = ,
+GCFLAG  := $(if $(filter Darwin,$(shell uname -s)),-Wl$(comma)-dead_strip,-Wl$(comma)--gc-sections)
 
 SRC      = src
 INC      = inc
@@ -80,7 +86,7 @@ CS       ?=
 
 # ---- sources -------------------------------------------------------------------------
 
-SRCS     = util tokenize preprocess type parse_expr parse_grammar parse_decl parse_init \
+SRCS     = util stages tokenize preprocess type parse_expr parse_grammar parse_decl parse_init \
            parse_stmt parse_atomic lint buildscript link gen objfile main
 OBJS     = $(addprefix $(BUILD)/obj/,$(addsuffix .o,$(SRCS)))
 HDRS     = $(INC)/v32cc.h $(SRC)/parse.h
@@ -119,6 +125,40 @@ $(BUILD)/obj/%.o: $(SRC)/%.c $(HDRS)
 	$(CC) $(CFLAGS) -iquote $(INC) -MMD -MP -c -o $@ $<
 
 -include $(DEPS)
+
+# ---- the stages as separate programs (docs/STAGES.md) ------------------------------------
+# Every stage is the whole object set with a main.o built for it; the linker drops what its main() cannot reach.
+STAGE_BINS   = $(BIN)/v32cpp $(BIN)/v32cc1 $(BIN)/v32ld
+STAGE_OBJS   = $(filter-out $(BUILD)/obj/main.o,$(OBJS))
+
+stages: $(V32CC) $(STAGE_BINS)
+
+# the driver build: v32cc that runs the three stages as processes (for an OS on the console it is compiled by v32cc --hosted)
+driver: $(BIN)/v32cc-driver
+$(BIN)/v32cc-driver: $(BUILD)/stage/main_drv.o $(STAGE_OBJS)
+	@mkdir -p $(BIN)
+	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
+STAGE_drv = 4
+
+$(BUILD)/stage/main_%.o: $(SRC)/main.c $(HDRS) $(BUILD)/paths.stamp
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -iquote $(INC) -DV32CC_INCDIR='"$(SYSINC)"' -DV32CC_LIBDIR='"$(SYSLIBD)"' \
+	      -DV32CC_STAGE=$(STAGE_$*) -MMD -MP -c -o $@ $<
+
+STAGE_cpp = 1
+STAGE_cc1 = 2
+STAGE_ld  = 3
+
+$(BIN)/v32cpp: $(BUILD)/stage/main_cpp.o $(STAGE_OBJS)
+$(BIN)/v32cc1: $(BUILD)/stage/main_cc1.o $(STAGE_OBJS)
+$(BIN)/v32ld:  $(BUILD)/stage/main_ld.o  $(STAGE_OBJS)
+$(STAGE_BINS):
+	@mkdir -p $(BIN)
+	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
+
+STAGE_DEPS = $(addprefix $(BUILD)/stage/main_,cpp.d cc1.d ld.d drv.d)
+$(STAGE_DEPS): ;
+-include $(STAGE_DEPS)
 
 # main.o carries the installed header and library locations
 $(BUILD)/obj/main.o: override CFLAGS += -DV32CC_INCDIR='"$(SYSINC)"' -DV32CC_LIBDIR='"$(SYSLIBD)"'
@@ -160,10 +200,15 @@ $(BUILD)/vrun: tools/vrun.cpp tools/build-vrun.sh
 	@mkdir -p $(BUILD)
 	sh tools/build-vrun.sh "$(CS)" $@
 
-# the cheap check: the compiler builds, links diagnostics come out right
-check: all
+# the cheap check: the compiler builds, links diagnostics come out right, the stages give the all-in-one's results
+check: all stagetest
 	@mkdir -p $(WORK)/linkerr
 	$(PYTHON) tests/linkerr.py $(V32CC) $(WORK)/linkerr
+
+# the stages as a pipeline: byte-identical objects and assembly, same diagnostics (needs no assembler or console)
+stagetest: stages driver
+	@mkdir -p $(WORK)/stages
+	$(PYTHON) tests/stages.py $(BIN) $(WORK)/stages
 
 # self-checking programs: whole-program and separate builds (and enhanced syntax with V32AS)
 test: all
@@ -249,5 +294,5 @@ clean:
 archive: clean
 	@zip -r ../$(PROJ)-project.zip . -x '.git/*' 'build/*' 'bin/*'
 
-.PHONY: FORCE all compiler libc debug vrun check test selfhost molay card difftest smoke \
+.PHONY: FORCE all compiler stages driver stagetest libc debug vrun check test selfhost molay card difftest smoke \
         install uninstall sysinstall sysuninstall clean archive
