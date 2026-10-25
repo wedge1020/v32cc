@@ -2,7 +2,8 @@
  *
  * Written next to the sources the way v32c++ does it (see v32cxx's buildscript.c): the script re-runs v32cc with the
  * same options, assembles, converts the #texture / #sound images with png2vircon / wav2vircon, and packs the cartridge
- * with packrom.  Every path in a script is relative to the script's own directory (run it from there).  A script that
+ * with packrom.  When v32opt is on the PATH when a script runs, the script also optimizes the assembly (v32opt -O3) and
+ * builds a second cartridge, bin/NAMEOpt.v32, from it; without v32opt only the regular cartridge is made.  Every path in a script is relative to the script's own directory (run it from there).  A script that
  * v32cc did not write (no marker line) is never overwritten; one whose text would not change is left untouched. */
 #include "v32cc.h"
 #ifdef __linux__
@@ -68,6 +69,7 @@ typedef struct {
     char *dir;                  /* absolute directory the scripts live in */
     char *prog;                 /* the name of the cartridge: bin/NAME.v32 */
     char *asm_, *vbin, *xml, *rom, *dbg;
+    char *asm_opt, *vbin_opt, *xml_opt, *rom_opt, *dbg_opt;   /* the v32opt twin of each */
     Vec args;                   /* the compile command's options and inputs, relative to dir */
     Vec dirs;                   /* directories to create */
     Vec conv_tool, conv_in, conv_out;   /* png2vircon / wav2vircon: tool, input, output */
@@ -182,7 +184,7 @@ static char *make_escape(const char *s)         /* a Makefile word: spaces and '
 
 /* ------------------------------------------------------------------ the assembler step */
 
-static const char *assembler_flags(const Plan *pl, char **extra)
+static const char *assembler_flags(const Plan *pl, const char *dbg, char **extra)
 {
     Buf b;
     memset(&b, 0, sizeof b);
@@ -191,7 +193,7 @@ static const char *assembler_flags(const Plan *pl, char **extra)
         if (pl->standard)
             buf_puts(&b, " --standard");
         if (pl->debug)
-            buf_printf(&b, " -g --map %s", pl->dbg);
+            buf_printf(&b, " -g --map %s", dbg);
     } else if (pl->bios) {
         buf_puts(&b, "-b");
     }
@@ -229,6 +231,9 @@ static char *render_sh(const Plan *pl)
         if (!seen)
             buf_printf(&b, "need_tool %s\n", (char *)pl->conv_tool.data[i]);
     }
+    buf_puts(&b, "\n# the optimizer is optional: without it only the regular build is made\nHAVE_OPT=0\n"
+                 "if command -v v32opt >/dev/null 2>&1; then\n    HAVE_OPT=1\nelse\n"
+                 "    echo \"note: v32opt not found in PATH -- skipping the optimized (Opt) build\"\nfi\n");
     buf_puts(&b, "\n# create the output folders, since the development tools will not\nmkdir -p bin\n");
     for (i = 0; i < pl->dirs.len; i++) {
         buf_puts(&b, "mkdir -p ");
@@ -246,16 +251,31 @@ static char *render_sh(const Plan *pl)
     buf_puts(&b, " --rom-xml ");
     put_sh(&b, pl->xml);
     buf_puts(&b, " --no-build-scripts || abort_build\n");
+    buf_puts(&b, "if [ \"$HAVE_OPT\" = 1 ]; then\n    v32opt -O3 ");
+    put_sh(&b, pl->asm_);
+    buf_puts(&b, " -o ");
+    put_sh(&b, pl->asm_opt);
+    buf_puts(&b, " || abort_build\nfi\n");
     sh_section(&b, "Assemble the ASM code");
     put_sh(&b, pl->assembler);
     buf_putc(&b, ' ');
-    assembler_flags(pl, &flags);
+    assembler_flags(pl, pl->dbg, &flags);
     buf_puts(&b, flags);
     buf_putc(&b, ' ');
     put_sh(&b, pl->asm_);
     buf_puts(&b, " -o ");
     put_sh(&b, pl->vbin);
     buf_puts(&b, " || abort_build\n");
+    buf_puts(&b, "if [ \"$HAVE_OPT\" = 1 ]; then\n    ");
+    put_sh(&b, pl->assembler);
+    buf_putc(&b, ' ');
+    assembler_flags(pl, pl->dbg_opt, &flags);
+    buf_puts(&b, flags);
+    buf_putc(&b, ' ');
+    put_sh(&b, pl->asm_opt);
+    buf_puts(&b, " -o ");
+    put_sh(&b, pl->vbin_opt);
+    buf_puts(&b, " || abort_build\nfi\n");
     if (pl->conv_in.len) {
         sh_section(&b, "Convert the textures and sounds");
         for (i = 0; i < pl->conv_in.len; i++) {
@@ -271,7 +291,12 @@ static char *render_sh(const Plan *pl)
     put_sh(&b, pl->xml);
     buf_puts(&b, " -o ");
     put_sh(&b, pl->rom);
-    buf_puts(&b, " || abort_build\n\necho\necho BUILD SUCCESSFUL\n");
+    buf_puts(&b, " || abort_build\n");
+    buf_puts(&b, "if [ \"$HAVE_OPT\" = 1 ]; then\n    packrom ");
+    put_sh(&b, pl->xml_opt);
+    buf_puts(&b, " -o ");
+    put_sh(&b, pl->rom_opt);
+    buf_puts(&b, " || abort_build\nfi\n\necho\necho BUILD SUCCESSFUL\n");
     return buf_take(&b);
 }
 
@@ -302,6 +327,9 @@ static char *render_bat(const Plan *pl)
         if (!i || strcmp(pl->conv_tool.data[i], pl->conv_tool.data[i - 1]))
             buf_printf(&b, "where %s >nul 2>nul\r\nif errorlevel 1 (\r\n    echo ERROR: %s is needed to build, but was not found in PATH\r\n"
                            "    goto :failed\r\n)\r\n", (char *)pl->conv_tool.data[i], (char *)pl->conv_tool.data[i]);
+    buf_puts(&b, "\r\nREM the optimizer is optional: without it only the regular build is made\r\nset HAVE_OPT=0\r\n"
+                 "where v32opt >nul 2>nul\r\nif not errorlevel 1 set HAVE_OPT=1\r\n"
+                 "if \"%HAVE_OPT%\"==\"0\" echo note: v32opt not found in PATH -- skipping the optimized Opt build\r\n");
     buf_puts(&b, "\r\nREM create the output folders, since the development tools will not\r\nif not exist bin mkdir bin\r\n");
     for (i = 0; i < pl->dirs.len; i++) {
         buf_puts(&b, "if not exist ");
@@ -322,15 +350,30 @@ static char *render_bat(const Plan *pl)
     buf_puts(&b, " --rom-xml ");
     put_bat(&b, pl->xml, 1);
     buf_puts(&b, " --no-build-scripts || goto :failed\r\n");
+    buf_puts(&b, "if \"%HAVE_OPT%\"==\"1\" v32opt -O3 ");
+    put_bat(&b, pl->asm_, 1);
+    buf_puts(&b, " -o ");
+    put_bat(&b, pl->asm_opt, 1);
+    buf_puts(&b, " || goto :failed\r\n");
     bat_section(&b, "Assemble the ASM code");
     put_bat(&b, pl->assembler, 0);
     buf_putc(&b, ' ');
-    assembler_flags(pl, &flags);
+    assembler_flags(pl, pl->dbg, &flags);
     buf_puts(&b, flags);
     buf_putc(&b, ' ');
     put_bat(&b, pl->asm_, 1);
     buf_puts(&b, " -o ");
     put_bat(&b, pl->vbin, 1);
+    buf_puts(&b, " || goto :failed\r\n");
+    buf_puts(&b, "if \"%HAVE_OPT%\"==\"1\" ");
+    put_bat(&b, pl->assembler, 0);
+    buf_putc(&b, ' ');
+    assembler_flags(pl, pl->dbg_opt, &flags);
+    buf_puts(&b, flags);
+    buf_putc(&b, ' ');
+    put_bat(&b, pl->asm_opt, 1);
+    buf_puts(&b, " -o ");
+    put_bat(&b, pl->vbin_opt, 1);
     buf_puts(&b, " || goto :failed\r\n");
     if (pl->conv_in.len) {
         bat_section(&b, "Convert the textures and sounds");
@@ -347,6 +390,11 @@ static char *render_bat(const Plan *pl)
     put_bat(&b, pl->xml, 1);
     buf_puts(&b, " -o ");
     put_bat(&b, pl->rom, 1);
+    buf_puts(&b, " || goto :failed\r\n");
+    buf_puts(&b, "if \"%HAVE_OPT%\"==\"1\" packrom ");
+    put_bat(&b, pl->xml_opt, 1);
+    buf_puts(&b, " -o ");
+    put_bat(&b, pl->rom_opt, 1);
     buf_puts(&b, " || goto :failed\r\ngoto :succeeded\r\n\r\n:failed\r\necho.\r\necho BUILD FAILED\r\nexit /b 1\r\n\r\n"
                  ":succeeded\r\necho.\r\necho BUILD SUCCESSFUL\r\nexit /b 0\r\n");
     return buf_take(&b);
@@ -362,17 +410,23 @@ static char *render_make(const Plan *pl)
     int i;
     char *flags, *asm_ = make_escape(pl->asm_), *vbin = make_escape(pl->vbin), *xml = make_escape(pl->xml);
     char *rom = make_escape(pl->rom);
+    char *asm_opt = make_escape(pl->asm_opt), *vbin_opt = make_escape(pl->vbin_opt), *xml_opt = make_escape(pl->xml_opt);
+    char *rom_opt = make_escape(pl->rom_opt);
     memset(&b, 0, sizeof b);
     buf_puts(&b, "# " MARKER ". Edit the sources (or use --no-build-scripts and keep a hand-written Makefile)\n"
                  "# rather than this file: it is rewritten on every v32cc run that writes the ROM definition.\n\n");
+    buf_puts(&b, "# the optimizer is optional: without v32opt in the PATH only the regular cartridge is built\n"
+                 "HAVE_OPT := $(shell command -v v32opt >/dev/null 2>&1 && echo 1)\n"
+                 "ifneq ($(HAVE_OPT),1)\n$(info note: v32opt not found in PATH -- skipping the optimized (Opt) build)\nendif\n\n");
     buf_puts(&b, ".DELETE_ON_ERROR:\n.PHONY: all clean\n\nall: ");
     buf_puts(&b, rom);
-    buf_puts(&b, "\n\nclean:\n\trm -f ");
+    buf_printf(&b, "\nifeq ($(HAVE_OPT),1)\nall: %s\nendif\n\nclean:\n\trm -f ", rom_opt);
     buf_printf(&b, "%s %s %s %s %s", asm_, vbin, xml, rom, make_escape(pl->dep));
+    buf_printf(&b, " %s %s %s %s", asm_opt, vbin_opt, xml_opt, rom_opt);
     for (i = 0; i < pl->conv_out.len; i++)
         buf_printf(&b, " %s", make_escape(pl->conv_out.data[i]));
     buf_puts(&b, "\n\n");
-    buf_printf(&b, "%s %s: ", asm_, xml);
+    buf_printf(&b, "%s %s %s: ", asm_, xml, xml_opt);
     buf_puts(&b, "\n\t@mkdir -p bin");
     for (i = 0; i < pl->dirs.len; i++)
         buf_printf(&b, " %s", make_escape(pl->dirs.data[i]));
@@ -388,16 +442,23 @@ static char *render_make(const Plan *pl)
     buf_puts(&b, " -MD -MF ");
     put_sh(&b, pl->dep);
     buf_puts(&b, " --no-build-scripts\n\n");
-    buf_printf(&b, "%s: %s\n\t", vbin, asm_);
-    put_sh(&b, pl->assembler);
-    buf_putc(&b, ' ');
-    assembler_flags(pl, &flags);
-    buf_puts(&b, flags);
-    buf_putc(&b, ' ');
+    buf_printf(&b, "%s: %s\n\tv32opt -O3 ", asm_opt, asm_);
     put_sh(&b, pl->asm_);
     buf_puts(&b, " -o ");
-    put_sh(&b, pl->vbin);
+    put_sh(&b, pl->asm_opt);
     buf_puts(&b, "\n\n");
+    for (i = 0; i < 2; i++) {
+        buf_printf(&b, "%s: %s\n\t", i ? vbin_opt : vbin, i ? asm_opt : asm_);
+        put_sh(&b, pl->assembler);
+        buf_putc(&b, ' ');
+        assembler_flags(pl, i ? pl->dbg_opt : pl->dbg, &flags);
+        buf_puts(&b, flags);
+        buf_putc(&b, ' ');
+        put_sh(&b, i ? pl->asm_opt : pl->asm_);
+        buf_puts(&b, " -o ");
+        put_sh(&b, i ? pl->vbin_opt : pl->vbin);
+        buf_puts(&b, "\n\n");
+    }
     for (i = 0; i < pl->conv_in.len; i++) {
         buf_printf(&b, "%s: %s\n\t%s ", make_escape(pl->conv_out.data[i]), make_escape(pl->conv_in.data[i]),
                    (char *)pl->conv_tool.data[i]);
@@ -406,14 +467,18 @@ static char *render_make(const Plan *pl)
         put_sh(&b, pl->conv_out.data[i]);
         buf_puts(&b, "\n\n");
     }
-    buf_printf(&b, "%s: %s %s", rom, vbin, xml);
-    for (i = 0; i < pl->conv_out.len; i++)
-        buf_printf(&b, " %s", make_escape(pl->conv_out.data[i]));
-    buf_puts(&b, "\n\tpackrom ");
-    put_sh(&b, pl->xml);
-    buf_puts(&b, " -o ");
-    put_sh(&b, pl->rom);
-    buf_printf(&b, "\n\n-include %s\n", make_escape(pl->dep));
+    for (i = 0; i < 2; i++) {
+        int k;
+        buf_printf(&b, "%s: %s %s", i ? rom_opt : rom, i ? vbin_opt : vbin, i ? xml_opt : xml);
+        for (k = 0; k < pl->conv_out.len; k++)
+            buf_printf(&b, " %s", make_escape(pl->conv_out.data[k]));
+        buf_puts(&b, "\n\tpackrom ");
+        put_sh(&b, i ? pl->xml_opt : pl->xml);
+        buf_puts(&b, " -o ");
+        put_sh(&b, i ? pl->rom_opt : pl->rom);
+        buf_puts(&b, "\n\n");
+    }
+    buf_printf(&b, "-include %s\n", make_escape(pl->dep));
     return buf_take(&b);
 }
 
@@ -478,11 +543,17 @@ void emit_build_scripts(const char *tool, const char *output, const char *xml_pa
     pl.xml = rel(pl.dir, xml_path);
     pl.vbin = xformat("%.*s.vbin", (int)(strlen(pl.asm_) - (ends_with(pl.asm_, ".asm") ? 4 : 0)), pl.asm_);
     pl.dbg = xformat("%s.debug", pl.asm_);
+    /* the v32opt twin: NAME.asm -> NAMEOpt.asm, NAMEOpt.vbin, NAMEOpt.xml, bin/NAMEOpt.v32 */
+    pl.asm_opt = ends_with(pl.asm_, ".asm") ? xformat("%.*sOpt.asm", (int)(strlen(pl.asm_) - 4), pl.asm_) : xformat("%sOpt", pl.asm_);
+    pl.vbin_opt = xformat("%.*sOpt.vbin", (int)(strlen(pl.asm_) - (ends_with(pl.asm_, ".asm") ? 4 : 0)), pl.asm_);
+    pl.dbg_opt = xformat("%s.debug", pl.asm_opt);
+    pl.xml_opt = ends_with(pl.xml, ".xml") ? xformat("%.*sOpt.xml", (int)(strlen(pl.xml) - 4), pl.xml) : xformat("%sOpt.xml", pl.xml);
     base = xstrdup(base_name(asm_abs));
     dot = strrchr(base, '.');
     if (dot)
         base[dot - base] = 0;
     pl.rom = xformat("bin/%s.v32", base);
+    pl.rom_opt = xformat("bin/%sOpt.v32", base);
     pl.dep = xformat("%.*s.d", (int)(strlen(pl.asm_) - (ends_with(pl.asm_, ".asm") ? 4 : 0)), pl.asm_);
     pl.assembler = opt_assembler ? opt_assembler : (getenv("V32CC_ASSEMBLER") ? getenv("V32CC_ASSEMBLER") : "v32as");
     pl.assembler_is_v32as = !strncmp(base_name(pl.assembler), "v32as", 5);

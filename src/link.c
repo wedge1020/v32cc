@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 /* link.c -- whole-program linking inside the compiler.
  *
  * Every translation unit is parsed into its own list of objects.  Linking
@@ -40,34 +41,28 @@ static int is_strong(Obj *o)
     return o->is_definition && !o->is_tentative;
 }
 
-/* Where a compiler header sits below its include directory: "vircon32/video.h", "hosted/stdio.h".  The library archive is built
- * against the compiler's source tree (.../v32cc/inc/vircon32/video.h) and a program against the installed copy of the same headers
- * (/usr/local/Vircon32/v32tools/include/v32cc/vircon32/video.h): two files with the same text, so no path comparison can say they
- * are one (VC-11).  The name below the include directory, together with the line (checked by the caller) and the function's name,
- * does. */
+/* The part of a header's name below the include directory (VC-11): "vircon32/video.h", "hosted/stdio.h".  The library is
+ * built against the source tree's headers (<tree>/inc/...) and a program against the installed copy
+ * (<prefix>/.../include/v32cc/...): the same text in two files, so no path comparison can make them equal. */
 static const char *header_key(const char *path)
 {
-    static const char *roots[] = { "/include/v32cc/", "/inc/", NULL };
-    const char *best = NULL;
-    int i;
-    for (i = 0; roots[i]; i++) {
-        const char *p = path, *hit = NULL, *q;
-        while ((q = strstr(p, roots[i])) != NULL) {
-            hit = q + strlen(roots[i]);
-            p = q + 1;
-        }
-        if (hit && (!best || hit > best))
-            best = hit;
+    const char *p, *key = NULL;
+    for (p = path; *p; p++) {
+        if (!strncmp(p, "/include/v32cc/", 15))
+            key = p + 15;
+        else if (!strncmp(p, "/inc/", 5))
+            key = p + 5;
     }
-    if (!best && !strncmp(path, "inc/", 4))
-        best = path + 4;
-    return best;
+    return key;
 }
 
 /* The same header, whichever way it was reached (VC-10): two objects built through a symlinked include directory and the
- * directory itself name it differently, but it is one file.  Equal spellings are the common case and cost nothing. */
+ * directory itself name it differently, but it is one file.  Equal spellings are the common case and cost nothing.
+ * Failing that, two copies of the include directory (the source tree's and the installed one) are told apart by the name
+ * below it (VC-11); the caller also requires the same function name and line. */
 static int same_source(const char *a, const char *b)
 {
+    const char *ka, *kb;
     if (!strcmp(a, b))
         return 1;
 #ifdef V32CC_HAVE_REALPATH
@@ -77,10 +72,9 @@ static int same_source(const char *a, const char *b)
             return 1;
     }
 #endif
-    {
-        const char *ka = header_key(a), *kb = header_key(b);
-        return ka && kb && !strcmp(ka, kb);
-    }
+    ka = header_key(a);
+    kb = header_key(b);
+    return ka && kb && !strcmp(ka, kb);
 }
 
 static void register_def(Obj *o)

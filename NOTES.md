@@ -29,7 +29,7 @@ byte-identical to direct ones for tests/c. Measured: the image splits well (~41K
 TODO (in rough order of value):
   * streaming v32cpp and a v32cc1 that frees a function's tokens (the heap for src/fs.c is ~hundreds of K words)
   * (v32nix's proposals P-C9 --warn-error=kind and P-C1 --yield-points are done; P-C5 --origin was declined upstream)
-  * peephole optimisation belongs in the separate `v32opt` tool
+  * peephole optimisation belongs in the separate `v32opt` tool (the generated build scripts call it when it is on the PATH, producing bin/NAMEOpt.v32 as well)
   * real 64-bit long long; truncating plain char/short (they are whole words on purpose)
 Known limits: int8_t..uint16_t wrap but still take a word; plain char/short do not wrap; long long is 32-bit; RAM assumed zeroed at start-up; division by zero
 traps on the CPU (infinity and NaN are made from bits).

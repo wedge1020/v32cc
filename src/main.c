@@ -4,10 +4,11 @@
  * Vircon32 `compile` tool's:  compile [options] file [-o out.asm]  */
 #include "v32cc.h"
 
+#if defined(__linux__) || defined(V32CC_HAVE_REALPATH)
 #include <unistd.h>
+#endif
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
-#include <stdint.h>
 #endif
 
 /* V32CC_STAGE selects what this program is (docs/STAGES.md):
@@ -159,60 +160,60 @@ static void usage(void)
     puts("  -s -O1 -O2 -O3 -Wall --debugmode");
 }
 
-/* The directory of the running compiler, as an absolute path with symlinks resolved (VC-11): the include and library
- * directories are named from it, and those names are written into .v32o / .v32a files and compared by the linker.  A
- * relative name ("bin/../inc") means a different file from every other directory the program is built in. */
-static char *exe_dir(const char *argv0)
+/* The directory the executable lives in: absolute and free of symlinks wherever the host allows (VC-11).  Headers are named
+ * from it, so a relative spelling ("bin/../inc") would name them relative to wherever the compiler happened to be started. */
+static char *dir_of_path(const char *path)
 {
-    char buf[4096], real[4096];
-    char *slash;
-    int have = 0;
-#ifdef __linux__
-    {
-        ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
-        if (n > 0) {
-            buf[n] = 0;
-            have = 1;
-        }
-    }
-#elif defined(__APPLE__)
-    {
-        uint32_t size = sizeof buf;
-        if (_NSGetExecutablePath(buf, &size) == 0)
-            have = 1;
-    }
-#endif
-    if (!have) {
-        strncpy(buf, argv0, sizeof buf - 1);
-        buf[sizeof buf - 1] = 0;
-        if (!strchr(buf, '/')) {                    /* started through PATH: find it there */
-            const char *path = getenv("PATH");
-            char cand[4096];
-            while (path && *path) {
-                const char *colon = strchr(path, ':');
-                int len = colon ? (int)(colon - path) : (int)strlen(path);
-                snprintf(cand, sizeof cand, "%.*s/%s", len ? len : 1, len ? path : ".", argv0);
-                if (access(cand, X_OK) == 0) {
-                    strncpy(buf, cand, sizeof buf - 1);
-                    break;
-                }
-                path = colon ? colon + 1 : NULL;
-            }
-        }
-    }
-#ifdef V32CC_HAVE_REALPATH
-    if (realpath(buf, real)) {
-        strncpy(buf, real, sizeof buf - 1);
-        buf[sizeof buf - 1] = 0;
-    }
-#else
-    (void)real;
-#endif
+    char buf[4096], *slash;
+    strncpy(buf, path, sizeof buf - 1);
+    buf[sizeof buf - 1] = 0;
     slash = strrchr(buf, '/');
     if (!slash)
         return xstrdup(".");
+    if (slash == buf)
+        slash++;                        /* "/v32cc": the directory is "/" */
     *slash = 0;
     return xstrdup(buf);
+}
+
+static char *exe_dir(const char *argv0)
+{
+    char buf[4096], real[4096];
+#ifdef __linux__
+    ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
+    if (n > 0) {
+        buf[n] = 0;
+        return dir_of_path(buf);
+    }
+#endif
+#ifdef __APPLE__
+    {
+        uint32_t size = sizeof buf;
+        if (_NSGetExecutablePath(buf, &size) == 0) {
+            if (realpath(buf, real))
+                return dir_of_path(real);
+            return dir_of_path(buf);
+        }
+    }
+#endif
+#ifdef V32CC_HAVE_REALPATH
+    if (!strchr(argv0, '/')) {          /* started through PATH: find the file the shell found */
+        const char *path = getenv("PATH");
+        while (path && *path) {
+            const char *end = strchr(path, ':');
+            size_t len = end ? (size_t)(end - path) : strlen(path);
+            if (len && len + strlen(argv0) + 2 < sizeof buf) {
+                snprintf(buf, sizeof buf, "%.*s/%s", (int)len, path, argv0);
+                if (access(buf, X_OK) == 0 && realpath(buf, real))
+                    return dir_of_path(real);
+            }
+            path = end ? end + 1 : NULL;
+        }
+    }
+    if (realpath(argv0, real))
+        return dir_of_path(real);
+#endif
+    return dir_of_path(argv0);
 }
 
 static char *replace_ext(const char *path, const char *ext)
@@ -316,7 +317,8 @@ static void pull_archive_members(Vec *progs, Vec *archives)
 
 
 /* The definition `packrom` reads: the program is assumed to be assembled to OUTPUT with .vbin as its extension. */
-static void write_rom_xml(const char *xml_path, const char *output)
+/* optimized: the twin for the v32opt build -- binary NAMEOpt.vbin, title "<title> [optimized]" */
+static void write_rom_xml(const char *xml_path, const char *output, int optimized)
 {
     FILE *fp = fopen(xml_path, "w");
     char *vbin = replace_ext(output, "vbin");
@@ -329,12 +331,18 @@ static void write_rom_xml(const char *xml_path, const char *output)
     }
     const char *base = strrchr(output, '/');
     char *title = replace_ext(base ? base + 1 : output, "");
+    if (optimized) {
+        size_t n = strlen(vbin);              /* NAME.vbin -> NAMEOpt.vbin */
+        vbin = xformat("%.*sOpt.vbin", (int)(n - 5), vbin);
+    }
     int i;
     if (!fp)
         fatal("cannot open output file \"%s\"", xml_path);
     title[strlen(title) - 1] = 0;           /* replace_ext(.., "") leaves the dot */
     if (rom_title)
         title = rom_title;
+    if (optimized)
+        title = xformat("%.51s [optimized]", title);
     if (strlen(title) > 63)
         title[63] = 0;
     fprintf(fp, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\" ?>\n<rom-definition version=\"1.0\">\n");
@@ -1025,8 +1033,13 @@ int main(int argc, char **argv)
     if (build_scripts > 0 && !rom_xml)
         rom_xml = replace_ext(output, "xml");
     if (rom_xml)
-        write_rom_xml(rom_xml, output);
+        write_rom_xml(rom_xml, output, 0);
     if (rom_xml && build_scripts >= 0) {
+        /* the optimized twin (NAMEOpt.xml) the build scripts pack when v32opt is available */
+        if (strlen(rom_xml) > 4 && !strcmp(rom_xml + strlen(rom_xml) - 4, ".xml"))
+            write_rom_xml(xformat("%.*sOpt.xml", (int)(strlen(rom_xml) - 4), rom_xml), output, 1);
+        else
+            write_rom_xml(xformat("%sOpt.xml", rom_xml), output, 1);
         Vec sargs, spath;
         const char *tool = strrchr(argv[0], '/') ? strrchr(argv[0], '/') + 1 : argv[0];
         char *tname = xstrdup(tool);
