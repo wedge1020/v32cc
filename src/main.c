@@ -108,6 +108,9 @@ static void usage(void)
     puts("  -v              Displays additional information (verbose)");
     puts("  --stats         At the end print input and output sizes and the memory used (bytes on a host, words on the console)");
     puts("  -g              Outputs an additional file with debug info");
+    puts("  -O0 -O1 -O2 -O3 No other effect than the hints: -O1 and up imply --emit-hints (the compiler does not optimize)");
+    puts("  --emit-hints    Write ;@ comments for v32opt (calling convention, which locals have their address taken,");
+    puts("                  volatile accesses; docs/HINTS.md); --no-emit-hints overrides -O. Give it to -c and to the link");
     puts("  -w              Inhibit all warnings");
     puts("  -Werror         Treat warnings as errors (same as --warn-error)");
     puts("  --warn-error[=list]  Make warnings errors: all of them, or the listed kinds (comma separated; -kind removes one:");
@@ -570,7 +573,7 @@ int main(int argc, char **argv)
     Vec inputs, defines, includes;
     const char *output = NULL;
     int nostdinc = 0, i;
-    int compile_only = 0, make_archive = 0;
+    int compile_only = 0, make_archive = 0, opt_level = 0;
     const char *rom_xml = NULL;
     FILE *pp_out = NULL;
     int null_given = 0, print_kept = 0, preprocess_only = 0, target_compat = 0;
@@ -677,8 +680,11 @@ int main(int argc, char **argv)
         if (!strcmp(a, "--allow-undefined")) { opt_allow_undefined = 1; continue; }
         if (!strcmp(a, "-c")) { compile_only = 1; continue; }
         if (!strcmp(a, "--archive")) { make_archive = 1; continue; }
-        if (!strcmp(a, "-s") || !strcmp(a, "-S") || !strcmp(a, "-O0") || !strcmp(a, "-O1") ||
-            !strcmp(a, "-O2") || !strcmp(a, "-O3") || !strcmp(a, "--debugmode"))
+        if (!strcmp(a, "-O1") || !strcmp(a, "-O2") || !strcmp(a, "-O3")) { opt_level = 1; continue; }
+        if (!strcmp(a, "-O0")) { opt_level = 0; continue; }
+        if (!strcmp(a, "--emit-hints")) { opt_emit_hints = 1; continue; }
+        if (!strcmp(a, "--no-emit-hints")) { opt_emit_hints = 0; continue; }
+        if (!strcmp(a, "-s") || !strcmp(a, "-S") || !strcmp(a, "--debugmode"))
             continue;
         if (!strcmp(a, "-o") || !strcmp(a, "-e") || !strcmp(a, "-k") || !strcmp(a, "-I") || !strcmp(a, "-D") ||
             !strcmp(a, "-U") || !strcmp(a, "--null") || !strcmp(a, "--data-base")) {
@@ -707,6 +713,8 @@ int main(int argc, char **argv)
     }
     if (!inputs.len)
         fatal("no input file");
+    if (opt_emit_hints < 0)                 /* not given: the hints come with optimization (-O1 and up) */
+        opt_emit_hints = opt_level > 0;
 #if V32CC_STAGE == 1
     preprocess_only = 1;
 #elif V32CC_STAGE == 2

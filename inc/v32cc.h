@@ -23,7 +23,7 @@
 #define V32CC_HAVE_REALPATH 1
 #endif
 
-#define V32CC_VERSION "20261025-dev"
+#define V32CC_VERSION "20261026-dev"
 
 typedef struct Type Type;
 typedef struct Node Node;
@@ -560,6 +560,7 @@ Image *link_programs(Vec *programs);
 
 extern int opt_debug_info;
 extern int opt_asm_standard;
+extern int opt_emit_hints;        /* ;@ hints for v32opt (docs/HINTS.md) */
 extern int opt_asm_objects;       /* --asm-objects */
 extern Vec asm_externs;
 extern int opt_yield_loops;       /* --yield-points=loops: entry checks only where a call cycle is possible */

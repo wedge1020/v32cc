@@ -20,6 +20,7 @@
 #include "v32cc.h"
 
 int opt_debug_info;
+int opt_emit_hints = -1;   /* ;@ hints for v32opt (docs/HINTS.md): -1 until main() decides from -O / --emit-hints */
 int opt_yield_points;
 int opt_yield_loops;       /* --yield-points=loops */
 const char *opt_yield_fn = "yield";
@@ -44,6 +45,123 @@ static int reg_base;
 static int temp_cur, temp_max, max_out;
 static int lbl_counter;
 
+/* ------------------------------------------------------------ optimizer hints
+ *
+ * With opt_emit_hints the code carries comments for v32opt (docs/HINTS.md): `;@fn` before each function, `;@v` after
+ * each volatile access.  `;@fn ... escapes=` lists the frame words whose address is formed somewhere in the function.
+ * It is computed from what is emitted: emit() looks at every instruction (note_insn), so no code path that forms a
+ * frame address can be missed; anything that cannot be attributed to a local, a parameter or a temporary with a known
+ * size (and any raw reference to BP or SP in inline asm) turns the list into `escapes=all`. */
+#define ESC_MAX 64
+static int esc_active;              /* inside the body of a function */
+static int esc_lo[ESC_MAX], esc_hi[ESC_MAX], esc_n;
+static int esc_all;                 /* the list cannot be trusted: every word may be reached through a pointer */
+static int fn_calls;                /* a call instruction was emitted (so the function is not a leaf) */
+
+static int obj_words(Obj *o)
+{
+    Type *t = o->ty;
+    int w = t->kind == TY_ARRAY || t->kind == TY_STRUCT || t->kind == TY_UNION ? t->size : type_words(t);
+    return w > 0 ? w : 1;
+}
+
+static void esc_range(int lo, int words)
+{
+    int hi = lo + (words > 0 ? words : 1) - 1, k;
+    for (k = 0; k < esc_n; k++)
+        if (esc_lo[k] <= lo && hi <= esc_hi[k])
+            return;
+    if (esc_n == ESC_MAX) {
+        esc_all = 1;
+        return;
+    }
+    esc_lo[esc_n] = lo;
+    esc_hi[esc_n++] = hi;
+}
+
+/* the address of the frame word `off` was formed: the whole object it belongs to can be reached from it.  Stack slots
+ * are shared between variables of disjoint scopes, so every variable that covers the word counts. */
+static void esc_note(int off)
+{
+    Obj *o;
+    int k, found = 0;
+    for (o = cur_fn->locals; o; o = o->next)
+        if (o->offset <= off && off < o->offset + obj_words(o)) {
+            esc_range(o->offset, obj_words(o));
+            found = 1;
+        }
+    for (o = cur_fn->params; o; o = o->next)
+        if (o->offset <= off && off < o->offset + obj_words(o)) {
+            esc_range(o->offset, obj_words(o));
+            found = 1;
+        }
+    for (k = 0; !found && k < esc_n; k++)       /* a temporary whose size the generating code announced (esc_range) */
+        if (esc_lo[k] <= off && off <= esc_hi[k])
+            found = 1;
+    if (!found)
+        esc_all = 1;
+}
+
+static int ident_char(int c)
+{
+    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+/* does the word w start at p (and end there)? */
+static int word_at(const char *p, const char *w)
+{
+    size_t n = strlen(w);
+    return !strncmp(p, w, n) && !ident_char((unsigned char)p[n]);
+}
+
+/* what an instruction (one line, as emitted) says about the frame */
+static void note_insn(const char *s)
+{
+    const char *p = s, *q;
+    if (!esc_active)
+        return;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (word_at(p, "call"))
+        fn_calls = 1;
+    if (!strncmp(p, "lea ", 4)) {
+        q = strstr(p, "[BP");
+        if (q && (q[3] == ']' || q[3] == '+' || q[3] == '-'))
+            esc_note(q[3] == ']' ? 0 : atoi(q + 3));
+        else if (q)
+            esc_all = 1;
+    } else if (!strncmp(p, "mov ", 4) && p[4] == 'R') {
+        q = strchr(p, ',');                 /* mov Rn, BP: the frame pointer itself */
+        if (q) {
+            q++;
+            while (*q == ' ')
+                q++;
+            if (word_at(q, "BP"))
+                esc_all = 1;
+        }
+    }
+}
+
+/* a line of user assembly: BP or SP used other than as a memory operand may do anything with the frame */
+static void note_asm(const char *t)
+{
+    const char *p;
+    if (!esc_active)
+        return;
+    for (p = t; *p; p++) {
+        if (*p == ';')
+            break;
+        if ((p == t || !ident_char((unsigned char)p[-1])) && (word_at(p, "BP") || word_at(p, "SP")) &&
+            !(p > t && p[-1] == '['))
+            esc_all = 1;
+    }
+}
+
+static const char *vt(int vol)
+{
+    return vol && opt_emit_hints ? "  ;@v" : "";
+}
+
 static void emit(const char *fmt, ...)
 {
     char tmp[2048];
@@ -51,6 +169,8 @@ static void emit(const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(tmp, sizeof tmp, fmt, ap);
     va_end(ap);
+    if (opt_emit_hints)
+        note_insn(tmp);
     buf_puts(out, "  ");
     buf_puts(out, tmp);
     buf_putc(out, '\n');
@@ -189,6 +309,7 @@ typedef struct {
     int reg;
     long off;
     Obj *obj;
+    int vol;                    /* the access is to a volatile lvalue (hint ;@v) */
 } Mem;
 
 static void mem_str(Mem *m, char *buf)
@@ -221,14 +342,14 @@ static void load(int r, Mem *m)
 {
     char s[512];
     mem_str(m, s);
-    emit("mov R%d, [%s]", r, s);
+    emit("mov R%d, [%s]%s", r, s, vt(m->vol));
 }
 
 static void store(Mem *m, int r)
 {
     char s[512];
     mem_str(m, s);
-    emit("mov [%s], R%d", s, r);
+    emit("mov [%s], R%d%s", s, r, vt(m->vol));
 }
 
 /* address of the memory described by m, into register r */
@@ -306,8 +427,18 @@ static void addr_mem(Node *p, int r, Mem *m)
     m->off = 0;
 }
 
-/* describe the memory of an lvalue; may use register r (and above) */
+static void lvalue_mem_core(Node *n, int r, Mem *m);
+
+/* describe the memory of an lvalue; may use register r (and above).  An access through a volatile lvalue, or to a
+ * member of one, is marked volatile. */
 static void lvalue_mem(Node *n, int r, Mem *m)
+{
+    lvalue_mem_core(n, r, m);
+    if (n->ty && n->ty->is_volatile)
+        m->vol = 1;
+}
+
+static void lvalue_mem_core(Node *n, int r, Mem *m)
 {
     memset(m, 0, sizeof *m);
     check_reg(r, n);
@@ -361,27 +492,27 @@ static int alloc_temp(int words)
 
 /* ----------------------------------------------------------- struct copies */
 
-/* copy `words` words from [Rsrc] to [Rdst]; tmp is a scratch register */
-static void copy_words(int dst, int src, int words, int tmp)
+/* copy `words` words from [Rsrc] to [Rdst]; tmp is a scratch register; vol: one side is volatile */
+static void copy_words(int dst, int src, int words, int tmp, int vol)
 {
     int k;
     if (words <= 4) {
         for (k = 0; k < words; k++) {
             if (k)
-                emit("mov R%d, [R%d+%d]", tmp, src, k);
+                emit("mov R%d, [R%d+%d]%s", tmp, src, k, vt(vol));
             else
-                emit("mov R%d, [R%d]", tmp, src);
+                emit("mov R%d, [R%d]%s", tmp, src, vt(vol));
             if (k)
-                emit("mov [R%d+%d], R%d", dst, k, tmp);
+                emit("mov [R%d+%d], R%d%s", dst, k, tmp, vt(vol));
             else
-                emit("mov [R%d], R%d", dst, tmp);
+                emit("mov [R%d], R%d%s", dst, tmp, vt(vol));
         }
         return;
     }
     emit("mov DR, R%d", dst);
     emit("mov SR, R%d", src);
     emit("mov CR, %d", words);
-    emit("movs");
+    emit("movs%s", vt(vol));
 }
 
 /* ------------------------------------------------------------ conversions */
@@ -802,6 +933,9 @@ static void gen_funcall(Node *n, int r)
         callee = n->lhs->lhs->var;
     }
 
+    if (callee && opt_emit_hints && (!strcmp(callee->name, "setjmp") || !strcmp(callee->name, "_setjmp") ||
+                                     !strcmp(callee->name, "sigsetjmp") || !strcmp(callee->name, "__builtin_setjmp")))
+        esc_all = 1;                    /* returns twice: nothing of this frame may be kept in a register */
     base = r;
     if (!direct) {
         gen_expr(n->lhs, r);
@@ -820,8 +954,9 @@ static void gen_funcall(Node *n, int r)
             int w = a->ty->size;
             gen_expr(a, base);
             arg_tmp[i] = alloc_temp(w);
+            esc_range(arg_tmp[i], w);          /* a temporary: its size is known only here */
             emit("lea R%d, [BP%+d]", base + 1, arg_tmp[i]);
-            copy_words(base + 1, base, w, base + 2);
+            copy_words(base + 1, base, w, base + 2, a->ty->is_volatile);
         } else {
             gen_expr(a, base);
             arg_tmp[i] = alloc_temp(1);
@@ -843,14 +978,14 @@ static void gen_funcall(Node *n, int r)
                 gen_expr(a, base);
                 if (w <= 4) {
                     for (k = 0; k < w; k++) {
-                        emit("mov R%d, [R%d%+d]", base + 1, base, k);
+                        emit("mov R%d, [R%d%+d]%s", base + 1, base, k, vt(a->ty->is_volatile));
                         emit("mov [SP%+d], R%d", off + k, base + 1);
                     }
                 } else {
                     emit("lea DR, [SP%+d]", off);
                     emit("mov SR, R%d", base);
                     emit("mov CR, %d", w);
-                    emit("movs");
+                    emit("movs%s", vt(a->ty->is_volatile));
                 }
             } else {
                 gen_expr(a, base);
@@ -1014,7 +1149,7 @@ static void gen_expr_core(Node *n, int r)
             lvalue_mem(n->lhs, r + 1, &d);
             mem_addr(&d, r + 1);
             check_reg(r + 2, n);
-            copy_words(r + 1, r, n->ty->size, r + 2);
+            copy_words(r + 1, r, n->ty->size, r + 2, n->lhs->ty->is_volatile || n->rhs->ty->is_volatile);
             emit("mov R%d, R%d", r, r + 1);
             return;
         }
@@ -1259,6 +1394,8 @@ static void gen_asm(Node *n)
             }
         }
         t = buf_take(&b);
+        if (opt_emit_hints)
+            note_asm(t);
         emit("%s", t);
     }
 }
@@ -1338,7 +1475,7 @@ static void gen_yield_point(void)
         emit("mov [%s], R%d", var, s);
     }
     emit("in R%d, TIM_CycleCounter", s);
-    emit("mov R%d, [%s]", s + 1, mark('M', yield_deadline_obj, 0));
+    emit("mov R%d, [%s]%s", s + 1, mark('M', yield_deadline_obj, 0), vt(1));   /* the scheduler writes it */
     emit("igt R%d, R%d", s, s + 1);
     emit("jf R%d, %s", s, skip);
     for (i = 0; i < s; i++) {
@@ -1502,7 +1639,7 @@ static void gen_stmt(Node *n, int is_tail)
                 gen_expr(n->lhs, b);
                 emit("mov R%d, [BP%+d]", b + 1, cur_fn->retbuf->offset);
                 check_reg(b + 2, n);
-                copy_words(b + 1, b, n->ty->size, b + 2);
+                copy_words(b + 1, b, n->ty->size, b + 2, n->lhs->ty->is_volatile);
                 emit("mov R0, R%d", b + 1);
             } else {
                 gen_expr(n->lhs, b);
@@ -1528,6 +1665,66 @@ static void gen_stmt(Node *n, int is_tail)
 
 /* ---------------------------------------------------------------- functions */
 
+/* The `;@fn` line of fn: the attributes v32opt can use (docs/HINTS.md).  Called when the body has been generated. */
+static void hint_fn_line(Buf *text, Obj *fn)
+{
+    int order[ESC_MAX], i, j, n, first = 1, lo, hi;
+    if (fn->main_args) {
+        /* the link adds a call of v32_main_args that passes the addresses of argc and argv */
+        fn_calls = 1;
+        esc_note(fn->main_argc_off);
+        esc_note(fn->main_argv_off);
+    }
+    n = esc_n;
+    buf_printf(text, ";@fn %s", mark('F', fn, 0));
+    if (fn->is_noinline)
+        buf_puts(text, " noinline");
+    if (fn->is_noreturn)
+        buf_puts(text, " noreturn");
+    if (fn->is_naked)
+        buf_puts(text, " naked");
+    else if (!fn_calls)
+        buf_puts(text, " leaf");
+    if (fn->is_naked || fn->is_variadic || fn->body == NULL) {
+        buf_puts(text, " escapes=all");     /* naked: no frame of ours; variadic: va_list walks the arguments */
+    } else if (esc_all) {
+        buf_puts(text, " escapes=all");
+    } else if (!n) {
+        buf_puts(text, " escapes=none");
+    } else {
+        for (i = 0; i < n; i++)
+            order[i] = i;
+        for (i = 1; i < n; i++) {               /* by first word */
+            int k = order[i];
+            for (j = i; j > 0 && esc_lo[order[j - 1]] > esc_lo[k]; j--)
+                order[j] = order[j - 1];
+            order[j] = k;
+        }
+        buf_puts(text, " escapes=");
+        lo = esc_lo[order[0]];
+        hi = esc_hi[order[0]];
+        for (i = 1; i <= n; i++) {
+            if (i < n && esc_lo[order[i]] <= hi + 1) {          /* overlapping or adjacent: one range */
+                if (esc_hi[order[i]] > hi)
+                    hi = esc_hi[order[i]];
+                continue;
+            }
+            if (!first)
+                buf_putc(text, ',');
+            first = 0;
+            if (lo == hi)
+                buf_printf(text, "%+d", lo);
+            else
+                buf_printf(text, "%+d..%+d", lo, hi);
+            if (i < n) {
+                lo = esc_lo[order[i]];
+                hi = esc_hi[order[i]];
+            }
+        }
+    }
+    buf_putc(text, '\n');
+}
+
 void gen_function_text(Obj *fn)
 {
     Buf body, text;
@@ -1539,6 +1736,8 @@ void gen_function_text(Obj *fn)
     temp_cur = temp_max = max_out = 0;
     reg_base = 0;
     need_udivmod = 0;
+    esc_n = esc_all = fn_calls = 0;
+    esc_active = opt_emit_hints;
     out = &body;
     if (fn->yield_pts && opt_yield_loops && !fn->yield_decided) {
         /* compiled on its own (-c): the rest of the program is not known, so only a leaf function (it calls nothing,
@@ -1554,6 +1753,7 @@ void gen_function_text(Obj *fn)
     if (fn->yield_pts && (!opt_yield_loops || fn->yield_entry))
         gen_yield_point();
     gen_stmt(fn->body, 1);
+    esc_active = 0;                     /* the prologue and epilogue below are not part of the body */
     if (fn->main_args && max_out < 2)
         max_out = 2;                    /* outgoing arguments of the v32_main_args call */
     frame = fn->stack_size + temp_max + max_out;
@@ -1561,6 +1761,8 @@ void gen_function_text(Obj *fn)
     fn->enhanced_asm = !opt_asm_standard;
 
     out = &text;
+    if (opt_emit_hints)
+        hint_fn_line(&text, fn);
     emit_label(mark('F', fn, 0));
     if (opt_debug_info)
         buf_printf(&text, "@@F %d %s|%s\n", fn->line, fn->src_file ? fn->src_file : "?", fn->name);
@@ -2053,6 +2255,11 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
     }
 
     /* the start of the program: it does not depend on the code, so it is known first */
+    if (opt_emit_hints) {
+        /* every function here saves nothing for its caller (docs/HINTS.md); hand-written modules linked in with
+         * --asm-objects are not ours to promise for */
+        buf_puts(&pre, opt_asm_objects ? ";@hints 1\n" : ";@hints 1 abi=caller-save\n");
+    }
     if (opt_bios) {
         buf_puts(&pre, "; hardware error vector\n");
         buf_printf(&pre, "  call %s\n  wait\n  hlt\n\n", im->error_handler->label);

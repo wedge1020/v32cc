@@ -17,6 +17,7 @@ int option_stages(const char *a)
         { "--nostdinc", 0, S_CPP | S_CC1 },
         { "-c", 0, S_CC1 },
         { "-g", 0, S_CC1 | S_LD }, { "-b", 0, S_CC1 | S_LD }, { "-e", 1, S_CC1 | S_LD },
+        { "--emit-hints", 0, S_CC1 | S_LD }, { "--no-emit-hints", 0, S_CC1 | S_LD },
         { "--yield-", 1, S_CC1 | S_LD }, { "--embed-paths=", 1, S_CC1 | S_LD },
         { "-k", 0, S_LD }, { "--data-base", 0, S_LD }, { "--keep-data", 0, S_LD }, { "--allow-undefined", 0, S_LD },
         { "--print-kept", 0, S_LD }, { "--rom-xml", 1, S_LD }, { "--build-script", 1, S_LD }, { "--no-build-scripts", 0, S_LD },

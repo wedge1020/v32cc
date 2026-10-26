@@ -57,7 +57,7 @@ Each option belongs to the stages that use it; the driver sends it there, a stag
 | cpp | `-D -U -E` |
 | cpp, cc1 | `-I -MD -MMD -MF -MT --nostdinc` |
 | cc1 | `-c` |
-| cc1, ld | `-g -b -e --yield-* --embed-paths=` |
+| cc1, ld | `-g -b -e --yield-* --embed-paths= --emit-hints --no-emit-hints` (and `-O1`.. : docs/HINTS.md) |
 | ld | `-k --data-base --keep-data --allow-undefined --print-kept --rom-xml* --build-scripts* --assembler= --pic-data --asm-objects --archive` |
 
 ## Driver (VS-4) and dependency files (VS-5)

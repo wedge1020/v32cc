@@ -6,6 +6,7 @@
 #   make debug        build the compiler with -g and no optimization
 #   make driver       also build bin/v32cc-driver, the all-in-one's command line running the stages as processes
 #   make stagetest    check that the stages and the driver give the all-in-one's objects, assembly and diagnostics
+#   make hintstest    check the optimizer hints (-O1 / --emit-hints; docs/HINTS.md)
 #   make test         run the self-checking programs (tests/run.py) and the link diagnostics
 #   make install      install into ~/bin (a launcher link; the support files go to ~/.local/lib/v32cc)
 #   make sysinstall   install system-wide: the compiler in /usr/local/bin, headers and library under
@@ -201,7 +202,7 @@ $(BUILD)/vrun: tools/vrun.cpp tools/build-vrun.sh
 	sh tools/build-vrun.sh "$(CS)" $@
 
 # the cheap check: the compiler builds, links diagnostics come out right, the stages give the all-in-one's results
-check: all stagetest
+check: all stagetest hintstest
 	@mkdir -p $(WORK)/linkerr
 	$(PYTHON) tests/linkerr.py $(V32CC) $(WORK)/linkerr
 	$(PYTHON) tests/symlinks.py $(V32CC) $(WORK)/symlinks
@@ -210,6 +211,12 @@ check: all stagetest
 stagetest: stages driver
 	@mkdir -p $(WORK)/stages
 	$(PYTHON) tests/stages.py $(BIN) $(WORK)/stages
+
+# the ;@ hints for v32opt (docs/HINTS.md); V32OPT=/path/to/v32opt also runs the optimizer over the result
+V32OPT ?=
+hintstest: stages driver
+	@mkdir -p $(WORK)/hints
+	$(PYTHON) tests/hints.py $(BIN) $(WORK)/hints $(V32OPT)
 
 # self-checking programs: whole-program and separate builds (and enhanced syntax with V32AS)
 test: all
@@ -304,5 +311,5 @@ clean:
 archive: clean
 	@zip -r ../$(PROJ)-project.zip . -x '.git/*' 'build/*' 'bin/*'
 
-.PHONY: FORCE all compiler stages driver stagetest libc debug vrun check test selfhost memtest molay card difftest smoke \
+.PHONY: FORCE all compiler stages driver stagetest hintstest libc debug vrun check test selfhost memtest molay card difftest smoke \
         install uninstall sysinstall sysuninstall clean archive
