@@ -465,6 +465,27 @@ static void printer_emit(Token *tok, void *ctx)
             p->line = tl;
             p->fresh = 1;
         }
+        if (tok->ival && tok->kind == TK_IDENT &&
+            (tok_equal(tok, "for") || tok_equal(tok, "while") || tok_equal(tok, "do"))) {
+            /* loop hints from a pragma (docs/HINTS.md): a line of their own, then the line marker puts the count right */
+            int h = LOOP_HINT_HEAT(tok->ival), u = LOOP_HINT_UNROLL(tok->ival);
+            if (!p->fresh)
+                fputc('\n', fp);
+            fputs("#pragma v32cc loop", fp);
+            if (h)
+                fputs(h == LOOP_HEAT_HOT ? " hot" : " cold", fp);
+            if (u == LOOP_UNROLL_NO)
+                fputs(" nounroll", fp);
+            else if (u == LOOP_UNROLL_FULL)
+                fputs(" unroll full", fp);
+            else if (u)
+                fprintf(fp, " unroll %d", u);
+            fputc('\n', fp);
+            if (tf)
+                put_marker(fp, tf, tl);
+            p->line = tl;
+            p->fresh = 1;
+        }
         if (!p->fresh && (tok->has_space || tokens_would_join(p->have_prev ? &p->prev : NULL, tok)))
             fputc(' ', fp);
         fwrite(tok->loc, 1, (size_t)tok->len, fp);

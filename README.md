@@ -66,7 +66,7 @@ path) and `VRUN` is `tools/vrun` ([tools/build-vrun.sh](tools/build-vrun.sh), ag
 ## More
 
 * [docs/DESIGN.md](docs/DESIGN.md): how the compiler works, the ABI, and the decisions behind it.
-* [docs/HINTS.md](docs/HINTS.md): `-O1` / `--emit-hints`, the `;@` comments that tell `v32opt` the calling convention, which frame words have their address taken, and which accesses are volatile.
+* [docs/HINTS.md](docs/HINTS.md): `-O1` / `--emit-hints`, the `;@` comments that tell `v32opt` the calling convention, which frame words have their address taken, and which accesses are volatile; also what the source asks of the optimizer (`#pragma unroll` / `nounroll`, `inline`, `__attribute__((always_inline, hot, cold))`).
 * [docs/OBJECT-FORMAT.md](docs/OBJECT-FORMAT.md): objects, archives and how linking works.
 * [docs/TOOLS.md](docs/TOOLS.md): what v32cc needs from, and gives to, `v32as`, `v32sim`, `v32dos`, `v32nix`.
 * [NOTES.md](NOTES.md): status and the to-do list.

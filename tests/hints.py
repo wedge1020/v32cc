@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Optimizer hints (docs/HINTS.md): `;@hints`, `;@fn ... escapes=` and `;@v` come with -O1 / --emit-hints and only then;
 they are comments (the code is the code of -O0); an `escapes=` list covers every frame address the code forms; the
-volatile accesses are marked; objects compiled with hints link to the same assembly as the one-step build.
+volatile accesses are marked; objects compiled with hints link to the same assembly as the one-step build.  The
+optimizer requests (`inline`, `alwaysinline`, `hot`, `cold` on `;@fn`; `;@loop` from `#pragma unroll` / `nounroll` /
+`v32cc loop hot|cold`) are checked by SRC2 below.
 
 usage: hints.py <bin dir> <workdir> [v32opt]       No assembler or console is needed (v32opt, if given, must keep the marks).
 """
@@ -28,6 +30,49 @@ int asmbp(void) { int y = 0; asm { "mov R1, BP" } return y; }
 int jmpf(void) { int k = 0; int *p = &k; return sink(p); }
 int main(void) { return addr() + arr(1) + ni(1) + vol() + param(1, 2) + sum(1) + callret() + asmf(1) + asmbp() + jmpf(); }
 '''
+
+SRC2 = r'''
+#define REPEAT(i, n) for (int i = 0; i < (n); i++)
+static inline int kw(int a) { return a + 1; }
+__attribute__((always_inline)) static int ai(int a) { return a + 2; }
+__attribute__((noinline, always_inline)) static int ni_ai(int a) { return a + 3; }
+__attribute__((cold)) int cold_f(int a) { return a + 4; }
+__attribute__((hot)) int hot_f(int a) { return a + 5; }
+__attribute__((cold, hot)) int cold_hot(int a) { return a + 6; }
+__attribute__((cold, always_inline)) static int cold_ai(int a) { return a + 7; }
+int plain(int a) { return a + 8; }
+int loops(int n) {
+    int s = 0;
+#pragma unroll 4
+    for (int i = 0; i < n; i++) s += i;
+#pragma nounroll
+    while (s > 100) s -= 3;
+#pragma unroll
+    do { s++; } while (s < 10);
+#pragma GCC unroll 2
+    for (int i = 0; i < n; i++) s += i;
+#pragma v32cc loop hot unroll 8
+    for (int i = 0; i < n; i++) s += i;
+#pragma v32cc loop cold
+    for (int i = 0; i < n; i++) s += i;
+#pragma unroll 1
+    for (int i = 0; i < n; i++) s += i;
+#pragma unroll 5000
+    for (int i = 0; i < n; i++) s += i;
+#pragma unroll 3
+    s++;
+    for (int i = 0; i < n; i++) s += i;
+#pragma v32cc loop cold
+#pragma unroll 7
+    REPEAT(k, 3) s += k;
+    return s + kw(1) + ai(2) + ni_ai(3) + cold_ai(4);
+}
+int main(void) { return loops(3) + cold_f(1) + hot_f(1) + cold_hot(1) + plain(1); }
+'''
+LOOPS = ['unroll=4', 'nounroll', 'unroll=full', 'unroll=2', 'hot unroll=8', 'cold', 'nounroll', 'unroll=1024',
+         'cold unroll=7']
+FNS = {'kw_s0': ['inline'], 'ai_s0': ['alwaysinline'], 'ni_ai_s0': ['noinline'], 'cold_f': ['cold'], 'hot_f': ['hot'],
+       'cold_hot': ['cold'], 'cold_ai_s0': ['alwaysinline', 'cold'], 'plain': []}
 
 def parse(lst):
     out = set()
@@ -152,6 +197,40 @@ def main():
         if os.path.exists(drv):
             run([drv, '-O2', os.path.join(work, 't.c'), '-o', ol, '--allow-undefined'])
             check(open(ol).read() == a2, 'the driver passes -O2 to the stages')
+
+    # optimizer requests: function attributes and loop pragmas (SRC2)
+    open(os.path.join(work, 't2.c'), 'w').write(SRC2)
+    s0, s2 = asm('s0', '-O0', src=os.path.join(work, 't2.c')), asm('s2', '-O2', src=os.path.join(work, 't2.c'))
+    check(';@' not in s0, 'pragmas and attributes write no hints at -O0')
+    st2 = '\n'.join(l for l in s2.split('\n') if not l.lstrip().startswith(';@'))
+    check(st2 == s0, 'pragmas and attributes change nothing but comments')
+    check(re.findall(r'^;@loop (.*)$', s2, re.M) == LOOPS, 'loop hints: ' + str(re.findall(r'^;@loop (.*)$', s2, re.M)))
+    lines2 = s2.split('\n')
+    after = [lines2[i + 1] for i, l in enumerate(lines2) if l.startswith(';@loop')]
+    check(after and all(re.match(r'\.?_?_?(for|do)_\d+_start', x) for x in after), f'a hint comes right before the loop label: {after}')
+    h2 = fn_hints(s2)
+    for f, w in FNS.items():
+        got = [t for t in h2.get('__function_' + f, []) if t in ('inline', 'alwaysinline', 'noinline', 'hot', 'cold')]
+        check(got == w, f'{f}: {w} (got {got})')
+    check(sum(1 for l in lines2 if l.startswith(';@loop')) == len(LOOPS), 'no hint for a loop without a pragma, none for a pragma before a statement')
+    # the preprocessor hands the loop pragmas to the front end in its output, and the stages give the same assembly
+    e = subprocess.run([cc, '-E', os.path.join(work, 't2.c')], capture_output=True, text=True).stdout
+    check(len(re.findall(r'^#pragma v32cc loop ', e, re.M)) == len(LOOPS), 'v32cc -E writes one pragma line per hinted loop')
+    check('#pragma unroll' not in e and '#pragma GCC' not in e and '#pragma nounroll' not in e, '-E leaves no source-level loop pragma')
+    o2 = os.path.join(work, 't2.v32o')
+    run([cc, '-c', '-O2', os.path.join(work, 't2.c'), '-o', o2])
+    run([cc, '-O2', o2, '-o', ol, '--allow-undefined'])
+    check(open(ol).read() == s2, 'objects with loop and function hints link to the one-step assembly')
+    if all(os.path.exists(p) for p in st.values()):
+        pp = subprocess.run([st['v32cpp'], os.path.join(work, 't2.c')], capture_output=True)
+        e1 = subprocess.run([st['v32cc1'], '-O2', '-', '-o', o2], input=pp.stdout, capture_output=True)
+        run([st['v32ld'], '-O2', o2, '-o', ol, '--allow-undefined'])
+        check(e1.returncode == 0 and open(ol).read() == s2, 'v32cpp | v32cc1 | v32ld gives the same loop hints')
+    if opt:
+        for lvl in ('-O1', '-O2', '-O3', '-Os', '-O3 -floop-unroll-partial'):
+            of = os.path.join(work, 'opt2.asm')
+            p = subprocess.run([opt, os.path.join(work, 's2.asm'), *lvl.split(), '-o', of], capture_output=True, text=True)
+            check(p.returncode == 0 and not p.stderr, f'v32opt {lvl} accepts the loop and function hints ({p.stderr.strip()})')
 
     # the test programs: -O2 is -O0 plus comments, and no frame address escapes its list
     cdir = os.path.join(here, 'c')

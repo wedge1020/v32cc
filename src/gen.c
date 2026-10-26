@@ -219,6 +219,25 @@ static int sym_rom(Obj *o)
     return is_const_object(c->ty);
 }
 
+/* The `;@loop` line before a loop's start label, when #pragma unroll / nounroll / v32cc loop hot|cold gave it hints
+ * (kept in the node's begin = unroll, end_ = heat, see parse_stmt.c); docs/HINTS.md. */
+static void loop_hint_line(Node *n)
+{
+    int u = (int)n->begin, h = (int)n->end_;
+    if (!opt_emit_hints || (!u && !h))
+        return;
+    buf_puts(out, ";@loop");
+    if (h)
+        buf_puts(out, h == LOOP_HEAT_HOT ? " hot" : " cold");
+    if (u == LOOP_UNROLL_NO)
+        buf_puts(out, " nounroll");
+    else if (u == LOOP_UNROLL_FULL)
+        buf_puts(out, " unroll=full");
+    else if (u)
+        buf_printf(out, " unroll=%d", u);
+    buf_putc(out, '\n');
+}
+
 static void emit_label(const char *name)
 {
     buf_puts(out, name);
@@ -1534,6 +1553,7 @@ static void gen_stmt(Node *n, int is_tail)
         loop_label(n, "end", l3);
         if (n->init)
             gen_stmt(n->init, 0);
+        loop_hint_line(n);
         emit_label(l1);
         if (n->cond)
             gen_branch(n->cond, reg_base, l3, 0);
@@ -1551,6 +1571,7 @@ static void gen_stmt(Node *n, int is_tail)
         loop_label(n, "start", l1);
         loop_label(n, "continue", l2);
         loop_label(n, "end", l3);
+        loop_hint_line(n);
         emit_label(l1);
         gen_stmt(n->then, 0);
         emit_label(l2);
@@ -1679,6 +1700,14 @@ static void hint_fn_line(Buf *text, Obj *fn)
     buf_printf(text, ";@fn %s", mark('F', fn, 0));
     if (fn->is_noinline)
         buf_puts(text, " noinline");
+    else if (fn->is_always_inline)
+        buf_puts(text, " alwaysinline");
+    else if (fn->is_inline)
+        buf_puts(text, " inline");
+    if (fn->is_cold)                    /* cold wins over hot, noinline over the inline requests */
+        buf_puts(text, " cold");
+    else if (fn->is_hot)
+        buf_puts(text, " hot");
     if (fn->is_noreturn)
         buf_puts(text, " noreturn");
     if (fn->is_naked)

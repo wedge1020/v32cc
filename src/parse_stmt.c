@@ -209,6 +209,10 @@ static Node *loop_node(NodeKind kind, Token *tok)
 {
     Node *n = new_node(kind, tok);
     n->id = next_label_id++;
+    if ((kind == ND_FOR || kind == ND_DO) && tok->ival) {   /* #pragma unroll / hot / cold: kept in begin/end_ (unused by loops) */
+        n->begin = LOOP_HINT_UNROLL(tok->ival);
+        n->end_ = LOOP_HINT_HEAT(tok->ival);
+    }
     return n;
 }
 

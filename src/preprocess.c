@@ -531,7 +531,7 @@ static Token *subst(Token *tok, MacroArg *args)
     return head.next;
 }
 
-static int expand_macro(Token **rest, Token *tok)
+static int expand_macro1(Token **rest, Token *tok)
 {
     Macro *m;
     Hideset *hs;
@@ -582,6 +582,20 @@ static int expand_macro(Token **rest, Token *tok)
         (*rest)->has_space = macro_token->has_space;
     }
     return 1;
+}
+
+/* The arguments of a macro are expanded by runs of the preprocessor of their own, which would take a pending loop pragma
+ * for themselves; it waits for the first token of the expansion instead (`#pragma unroll 4` before `FOREACH(i, 8)`). */
+static int expand_macro(Token **rest, Token *tok)
+{
+    long long sv = loop_pending;
+    int r;
+    if (!sv)
+        return expand_macro1(rest, tok);
+    loop_pending = 0;
+    r = expand_macro1(rest, tok);
+    loop_pending = sv;
+    return r;
 }
 
 /* ----------------------------------------------------------------- #if */
@@ -1282,6 +1296,8 @@ static Token *preprocess_run(Token *tok, Stream *st)
             continue;
 
         if (!is_hash(tok)) {
+            if (loop_pending)
+                loop_pragma_apply(tok);
             cur = cur->next = tok;
             tok = tok->next;
             continue;
@@ -1391,6 +1407,14 @@ static Token *preprocess_run(Token *tok, Stream *st)
                 tok = tok->next;
                 if (!tok->at_bol && tok->kind != TK_EOF)
                     tok = rom_pragma_line(tok);
+                continue;
+            }
+            if (!tok->at_bol && (tok_equal(tok, "unroll") || tok_equal(tok, "nounroll"))) {      /* #pragma unroll [N], #pragma nounroll */
+                tok = loop_pragma_line(tok);
+                continue;
+            }
+            if (!tok->at_bol && tok_equal(tok, "GCC") && tok_equal(tok->next, "unroll") && !tok->next->at_bol) {   /* #pragma GCC unroll N */
+                tok = loop_pragma_line(tok->next);
                 continue;
             }
             if (tok_equal(tok, "once")) {

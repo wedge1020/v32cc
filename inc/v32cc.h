@@ -215,6 +215,22 @@ int option_stages(const char *a);       /* which stages take an option (bit mask
 int driver_main(int argc, char **argv); /* v32cc as a driver of v32cpp | v32cc1 and v32ld */
 
 int tokens_would_join(Token *a, Token *b);   /* printing b right after a would read back differently */
+/* Loop hints (docs/HINTS.md): `#pragma unroll [N|full]`, `#pragma nounroll`, `#pragma GCC unroll N` and
+ * `#pragma v32cc loop hot|cold|unroll [N|full]|nounroll` apply to the `for`, `while` or `do` that follows.  The
+ * preprocessor stores them in the `ival` of that token (a keyword has no value of its own), -E writes them back as
+ * `#pragma v32cc loop ...` and the front end reads them from there; the parser moves them to the loop node's
+ * begin/end_ (which only case labels use) and gen.c writes a `;@loop` line.  Encoding: LOOP_HINT(heat, unroll). */
+#define LOOP_UNROLL_NO    1             /* nounroll, or unroll 1 */
+#define LOOP_UNROLL_FULL  0xFFFFFF      /* unroll full */
+#define LOOP_UNROLL_MAXN  1024          /* unroll N: larger counts are clamped */
+#define LOOP_HEAT_HOT     1
+#define LOOP_HEAT_COLD    2
+#define LOOP_HINT(heat, unroll)  (((long long)(heat) << 24) | (long long)(unroll))
+#define LOOP_HINT_UNROLL(h)      ((int)((h) & 0xFFFFFF))
+#define LOOP_HINT_HEAT(h)        ((int)(((h) >> 24) & 0xFF))
+extern long long loop_pending;              /* hints read from a pragma, waiting for the next token */
+Token *loop_pragma_line(Token *t);          /* t: the first word after `unroll` / `loop`...: parse the line; returns the next line */
+void loop_pragma_apply(Token *t);           /* give loop_pending to t if t is for/while/do (else drop it) */
 Token *rom_pragma_line(Token *t);            /* #pragma v32cc texture/sound "file": t follows `v32cc`; returns the next line */
 Token *take_rom_pragmas(Token *tok);         /* remove those lines from a token list that skipped preprocess() */
 
@@ -426,6 +442,7 @@ struct Obj {
     long fixed_addr;
     int is_naked;               /* no prologue/epilogue: body is hand-written asm */
     int is_noinline, is_no_yield, is_used, is_noreturn;
+    int is_always_inline, is_hot, is_cold;   /* __attribute__((always_inline / hot / cold)): hints for v32opt (docs/HINTS.md) */
     int is_embedded;            /* `embedded` : data comes from a file */
     int is_const_data;          /* lives in ROM */
     int is_string;              /* string literal object */

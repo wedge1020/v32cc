@@ -275,12 +275,12 @@ static void convert_keywords(Token *tok)
 
 /* Attributes seen since the last declaration was bound; declare_global()
  * and function_definition() move them onto the Obj. */
-static struct { int naked, noinline, no_yield, used, noreturn, has_addr; long addr; } pend_attr;
+static struct { int naked, noinline, no_yield, used, noreturn, always_inline, hot, cold, has_addr; long addr; } pend_attr;
 
 /* Attributes that are accepted and have no effect here (nothing to warn about); anything else is reported. */
 static const char *ignored_attrs[] = {
-    "unused", "always_inline", "const", "pure", "deprecated", "format", "format_arg", "nonnull", "malloc", "cold",
-    "hot", "fallthrough", "visibility", "warn_unused_result", "aligned", "packed", "nothrow", "leaf",
+    "unused", "const", "pure", "deprecated", "format", "format_arg", "nonnull", "malloc",
+    "fallthrough", "visibility", "warn_unused_result", "aligned", "packed", "nothrow", "leaf",
     "returns_nonnull", "optimize", "artificial", "gnu_inline", "flatten", "noclone", "may_alias", "externally_visible",
     NULL
 };
@@ -300,6 +300,9 @@ static int note_attribute(Token *tok)
     else if (len == 8 && !strncmp(p, "no_yield", 8)) pend_attr.no_yield = 1;
     else if (len == 4 && !strncmp(p, "used", 4)) pend_attr.used = 1;
     else if (len == 8 && !strncmp(p, "noreturn", 8)) pend_attr.noreturn = 1;
+    else if (len == 13 && !strncmp(p, "always_inline", 13)) pend_attr.always_inline = 1;
+    else if (len == 3 && !strncmp(p, "hot", 3)) pend_attr.hot = 1;
+    else if (len == 4 && !strncmp(p, "cold", 4)) pend_attr.cold = 1;
     else if (len == 7 && !strncmp(p, "address", 7)) return 1;
     else {
         for (i = 0; ignored_attrs[i]; i++)
@@ -321,6 +324,9 @@ static void apply_pending_attrs(Obj *o)
     o->is_no_yield |= pend_attr.no_yield;
     o->is_used |= pend_attr.used;
     o->is_noreturn |= pend_attr.noreturn;
+    o->is_always_inline |= pend_attr.always_inline;
+    o->is_hot |= pend_attr.hot;
+    o->is_cold |= pend_attr.cold;
     if (pend_attr.has_addr && !o->is_function) {
         o->has_fixed_addr = 1;
         o->fixed_addr = pend_attr.addr;

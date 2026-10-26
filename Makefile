@@ -218,6 +218,18 @@ hintstest: stages driver
 	@mkdir -p $(WORK)/hints
 	$(PYTHON) tests/hints.py $(BIN) $(WORK)/hints $(V32OPT)
 
+# the self-checking programs again, each run unoptimized and through v32opt at several levels (compiled with hints, as
+# `-O1` does): the optimizer must not change what they compute, whatever the hints ask of it (docs/HINTS.md).
+# Needs v32opt as well as the tools `make test` needs:  make optexec V32OPT=/path/to/v32opt
+OPTLEVELS ?= -O1,-O2,-O3,-Os,-O3 -floop-unroll-partial
+optexec: all
+	@test -x "$(V32OPT)" || { echo "make optexec: set V32OPT=/path/to/v32opt"; exit 2; }
+	@command -v $(ASSEMBLE) >/dev/null 2>&1 || test -x "$(ASSEMBLE)" || \
+	    { echo "make optexec: stock 'assemble' not found; set ASSEMBLE=/path/to/assemble"; exit 2; }
+	@test -x "$(VRUN)" || { echo "make optexec: vrun not found at '$(VRUN)'; set VRUN= or run 'make vrun CS=...'"; exit 2; }
+	@mkdir -p $(WORK)/optexec
+	$(PYTHON) tests/optexec.py $(V32CC) $(V32OPT) $(ASSEMBLE) $(VRUN) $(WORK)/optexec "$(OPTLEVELS)" tests/c/t_*.c
+
 # self-checking programs: whole-program and separate builds (and enhanced syntax with V32AS)
 test: all
 	@command -v $(ASSEMBLE) >/dev/null 2>&1 || test -x "$(ASSEMBLE)" || \
@@ -311,5 +323,5 @@ clean:
 archive: clean
 	@zip -r ../$(PROJ)-project.zip . -x '.git/*' 'build/*' 'bin/*'
 
-.PHONY: FORCE all compiler stages driver stagetest hintstest libc debug vrun check test selfhost memtest molay card difftest smoke \
+.PHONY: FORCE all compiler stages driver stagetest hintstest optexec libc debug vrun check test selfhost memtest molay card difftest smoke \
         install uninstall sysinstall sysuninstall clean archive

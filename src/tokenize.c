@@ -687,12 +687,61 @@ int tokens_would_join(Token *a, Token *b)
     return 0;
 }
 
+/* ---- loop hints (docs/HINTS.md) ---------------------------------------------------------------------------- */
+
+long long loop_pending;
+
+/* The words of a loop pragma, from t to the end of the line: hot, cold, nounroll, unroll [N|full].  `unroll` alone
+ * means "as far as it can go"; a count of 0 or 1 means no unrolling.  Later words win; the result waits in loop_pending
+ * for the next token. */
+Token *loop_pragma_line(Token *t)
+{
+    int heat = LOOP_HINT_HEAT(loop_pending), unroll = LOOP_HINT_UNROLL(loop_pending);
+    while (!t->at_bol && t->kind != TK_EOF) {
+        if (tok_equal(t, "hot")) {
+            heat = LOOP_HEAT_HOT;
+        } else if (tok_equal(t, "cold")) {
+            heat = LOOP_HEAT_COLD;
+        } else if (tok_equal(t, "nounroll")) {
+            unroll = LOOP_UNROLL_NO;
+        } else if (tok_equal(t, "unroll")) {
+            Token *a = t->next;
+            unroll = LOOP_UNROLL_FULL;
+            if (!a->at_bol && a->kind != TK_EOF) {
+                if (tok_equal(a, "full")) {
+                    t = a;
+                } else if (a->kind == TK_PPNUM || a->kind == TK_NUM) {
+                    long n = strtol(tok_str(a), NULL, 0);
+                    unroll = n <= 1 ? LOOP_UNROLL_NO : n > LOOP_UNROLL_MAXN ? LOOP_UNROLL_MAXN : (int)n;
+                    t = a;
+                }
+            }
+        }                                       /* anything else on the line is ignored */
+        t = t->next;
+    }
+    loop_pending = LOOP_HINT(heat, unroll);
+    return t;
+}
+
+/* The token after the pragma(s): a loop keyword takes the hints, anything else drops them. */
+void loop_pragma_apply(Token *t)
+{
+    if (!loop_pending)
+        return;
+    if ((t->kind == TK_IDENT || t->kind == TK_KEYWORD) &&
+        (tok_equal(t, "for") || tok_equal(t, "while") || tok_equal(t, "do")))
+        t->ival = loop_pending;
+    loop_pending = 0;
+}
+
 /* `#pragma v32cc texture "file"` / `sound "file"`: how -E hands the ROM resources the preprocessor collected
  * (#texture, #sound) to the front end.  t is the token after `v32cc`; returns the first token after the line. */
 Token *rom_pragma_line(Token *t)
 {
     Vec *list = NULL;
     Token *s = t->next;
+    if (tok_equal(t, "loop"))               /* `#pragma v32cc loop hot|cold|unroll [N]|nounroll` */
+        return loop_pragma_line(s);
     if (tok_equal(t, "texture"))
         list = &rom_textures;
     else if (tok_equal(t, "sound"))
@@ -739,6 +788,7 @@ Token *take_rom_pragmas(Token *tok)
             cur->next = rom_pragma_line(e);
             continue;
         }
+        loop_pragma_apply(t);
         cur = t;
     }
     return head.next;

@@ -33,7 +33,9 @@ Tokens that came from a macro body keep the body's file and line, as they do whe
 
 Not carried over: **columns** (a diagnostic through the pipe has the column of the expanded text), and `#title` / `#version` (they were
 never in objects). `#texture` / `#sound` file lists follow the text as `#pragma v32cc texture "file"` lines, which `v32cc1` (and the
-preprocessor) read; the ids were already substituted.
+preprocessor) read; the ids were already substituted. Loop pragmas (`#pragma unroll`, docs/HINTS.md) become one
+`#pragma v32cc loop hot unroll 4` line before the loop, followed by a line marker; `v32cc1` attaches it to the next
+token.
 
 ## Standard input and output (VS-2)
 
