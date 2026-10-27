@@ -223,11 +223,18 @@ static Token *add_hideset(Token *tok, Hideset *hs)
 
 /* ----------------------------------------------------------------- macros */
 
+static Macro *predef_find(const char *loc, int len);
+static int npredef;
+
 static Macro *find_macro(Token *tok)
 {
+    Macro *m;
     if (tok->kind != TK_IDENT)
         return NULL;
-    return map_get_n(&macros, tok->loc, tok->len);
+    m = map_get_n(&macros, tok->loc, tok->len);
+    if (!m && npredef)
+        m = predef_find(tok->loc, tok->len);
+    return m;
 }
 
 static Macro *add_macro(const char *name, int is_objlike, Token *body)
@@ -262,8 +269,11 @@ static Token *copy_line_perm(Token **rest, Token *tok)
     return head.next;
 }
 
+static void predef_forget(const char *name, int len);
+
 static void undef_macro(const char *name)
 {
+    predef_forget(name, (int)strlen(name));
     map_delete(&macros, name);
 }
 
@@ -1654,7 +1664,51 @@ static Token *preprocess2(Token *tok)
     return r;
 }
 
+/* Predefined macros are made when first looked up (most programs use none of them): each costs a format, a tokenize and a
+ * #define directive, ~20 K cycles on the console, and cpp_init made 22 of them = 38% of a small file's preprocessing. */
+#define NPREDEF 32
+static const char *predef_name[NPREDEF];
+static char *predef_value[NPREDEF];
+static int predef_lazy;
+
+static void predef_forget(const char *name, int len)
+{
+    int i;
+    for (i = 0; i < npredef; i++)
+        if (predef_name[i] && (int)strlen(predef_name[i]) == len && !memcmp(predef_name[i], name, (size_t)len))
+            predef_name[i] = NULL;
+}
+
+static void define_now(const char *name, const char *value);
+
+static Macro *predef_find(const char *loc, int len)
+{
+    int i;
+    for (i = 0; i < npredef; i++) {
+        const char *nm = predef_name[i];
+        if (nm && nm[0] == loc[0] && (int)strlen(nm) == len && !memcmp(nm, loc, (size_t)len)) {
+            predef_name[i] = NULL;
+            define_now(nm, predef_value[i]);
+            return map_get_n(&macros, loc, len);
+        }
+    }
+    return NULL;
+}
+
 void cpp_define(const char *name, const char *value)
+{
+    if (predef_lazy && npredef < NPREDEF) {
+        Arena *sv = perm_enter();
+        predef_name[npredef] = xstrdup(name);
+        predef_value[npredef++] = xstrdup(value);
+        perm_leave(sv);
+        return;
+    }
+    predef_forget(name, (int)strlen(name));       /* -D after a predefined one: the command line wins */
+    define_now(name, value);
+}
+
+static void define_now(const char *name, const char *value)
 {
     Arena *sv = perm_enter();
     char *src = xformat("#define %s %s\n", name, value);
@@ -1666,6 +1720,7 @@ void cpp_define(const char *name, const char *value)
 
 void cpp_undef(const char *name)
 {
+    predef_forget(name, (int)strlen(name));
     undef_macro(name);
 }
 
@@ -1688,6 +1743,8 @@ void cpp_init(void)
     add_builtin("__BASE_FILE__", base_file_macro);
     add_builtin("__INCLUDE_LEVEL__", include_level_macro);
 
+    npredef = 0;
+    predef_lazy = 1;
     cpp_define("__V32CC__", "1");
     cpp_define("__VIRCON32__", "1");
     cpp_define("__STDC__", "1");
@@ -1716,6 +1773,7 @@ void cpp_init(void)
         snprintf(buf, sizeof buf, "\"%02d:%02d:%02d\"", tm->tm_hour, tm->tm_min, tm->tm_sec);
         cpp_define("__TIME__", buf);
     }
+    predef_lazy = 0;
 }
 
 /* preprocess f (-E) reading a line at a time; emit() gets the finished tokens as a list ending with NULL or an end

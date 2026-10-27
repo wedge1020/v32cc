@@ -168,8 +168,11 @@ static void usage(void)
 static char *dir_of_path(const char *path)
 {
     char buf[4096], *slash;
-    strncpy(buf, path, sizeof buf - 1);
-    buf[sizeof buf - 1] = 0;
+    size_t n = strlen(path);
+    if (n > sizeof buf - 1)
+        n = sizeof buf - 1;
+    memcpy(buf, path, n);                   /* (strncpy would zero-fill all 4096 words: ~65 K cycles on the console) */
+    buf[n] = 0;
     slash = strrchr(buf, '/');
     if (!slash)
         return xstrdup(".");

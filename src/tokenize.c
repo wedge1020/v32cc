@@ -29,8 +29,13 @@ File *new_temp_file(const char *name, char *contents)
 
 int tok_equal(Token *t, const char *op)
 {
-    return (int)strlen(op) == t->len && !memcmp(t->loc, op, (size_t)t->len) &&
-           (t->kind == TK_PUNCT || t->kind == TK_IDENT || t->kind == TK_KEYWORD);
+    int i, n = t->len;
+    if (n <= 0 || t->loc[0] != op[0])           /* most calls fail on the first character */
+        return 0;
+    for (i = 1; i < n; i++)
+        if (t->loc[i] != op[i])                 /* op's NUL differs from any token character: no read past op */
+            return 0;
+    return op[n] == 0 && (t->kind == TK_PUNCT || t->kind == TK_IDENT || t->kind == TK_KEYWORD);
 }
 
 Token *tok_skip(Token *t, const char *op)
@@ -224,12 +229,18 @@ static const char *puncts[] = {
 
 static int read_punct(char *p)
 {
-    int i;
+    int i, n;
+    const char *q;
     for (i = 0; puncts[i]; i++) {
-        int n = (int)strlen(puncts[i]);
-        if (!strncmp(p, puncts[i], (size_t)n))
-            return n;
+        q = puncts[i];
+        if (q[0] != p[0] || q[1] != p[1])     /* every entry is 2 or 3 characters */
+            continue;
+        if (q[2] == 0)
+            return 2;
+        if (q[2] == p[2])
+            return 3;
     }
+    (void)n;
     return ispunct((unsigned char)*p) ? 1 : 0;
 }
 
@@ -245,8 +256,13 @@ static char *read_linemarker(char *p, int *line_out, char **name_out, int *flag_
     char *q = p + 1;
     static Buf b;                       /* scratch, reused: the name is looked up, not kept (VM-1) */
     long n;
-    if (!b.data)
-        buf_putc(&b, 0);
+    if (!b.data) {                      /* the scratch outlives every line: allocate it (and any growth, below) permanently */
+        Arena *sv = perm_enter();
+        int i;
+        for (i = 0; i < 256; i++)       /* room for any file name (a longer one would grow it in the line's arena) */
+            buf_putc(&b, 0);
+        perm_leave(sv);
+    }
     b.len = 0;
     b.data[0] = 0;
     while (*q == ' ' || *q == '\t')
