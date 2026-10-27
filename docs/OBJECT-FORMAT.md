@@ -66,6 +66,25 @@ absolute paths.
 
 ## `.v32a`
 
+`--archive` writes `V32A 2` (2026-10-27, for linking on v32nix, where a process cannot hold a whole C library):
+
+```
+V32A 2
+members M
+m OFFSET LENGTH NAME          M lines: where member NAME's text starts in the file (10 digits) and how long it is
+symbols S
+s MEMBER NAME                 S lines: member MEMBER (0-based) defines NAME (what the linker counts as a definition)
+member LENGTH NAME            then the members, exactly as in V32A 1
+...
+end
+```
+
+Every object given to `--archive` is first **cut into the pieces that can be linked alone**: records that refer to each other's
+file-local symbols (`~key`) stay together, string literals are copied into every piece that uses them (the link merges equal strings),
+and an object with a `k` (used) record stays whole. A piece is named `NAME:K`. The linker reads only the index of a `V32A 2` archive and
+`fseek`s to the pieces it takes, so a link holds the pieces it needs, not the library (a hello world: 20 pieces, 110 K characters, of
+libc's 469 and 543 K). `V32A 1` (no index; the whole file is read) is still accepted.
+
 `V32A 1`, then `member LEN NAME` followed by LEN bytes (one `.v32o`) and a newline, then `end`.
 At link time a member is used only if it defines a symbol that something already linked needs and
 nothing defines yet; using a member can make more members necessary. Members that are not needed

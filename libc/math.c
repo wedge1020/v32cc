@@ -215,6 +215,8 @@ double modf(double x, double *ip)
 float fabsf(float x) { return (float)fabs(x); }
 float floorf(float x) { return (float)floor(x); }
 float ceilf(float x) { return (float)ceil(x); }
+float truncf(float x) { return (float)trunc(x); }
+float roundf(float x) { return (float)round(x); }
 float sqrtf(float x) { return (float)sqrt(x); }
 float sinf(float x) { return (float)sin(x); }
 float cosf(float x) { return (float)cos(x); }

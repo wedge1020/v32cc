@@ -263,13 +263,30 @@ static char *read_linemarker(char *p, int *line_out, char **name_out, int *flag_
             buf_putc(&b, 0);
         perm_leave(sv);
     }
+    int is_line = 0;
     b.len = 0;
     b.data[0] = 0;
     while (*q == ' ' || *q == '\t')
         q++;
+    if (!strncmp(q, "line", 4) && (q[4] == ' ' || q[4] == '\t')) {
+        /* ISO C's #line N ["file"] (C99 6.10.4), as flex and bison write it; read like a marker, so it applies even in a
+         * group that #if skips, and its operands are not macro-expanded (both are rare; docs/DESIGN.md) */
+        is_line = 1;
+        q += 4;
+        while (*q == ' ' || *q == '\t')
+            q++;
+    }
     if (!isdigit((unsigned char)*q))
         return NULL;
     n = strtol(q, &q, 10);
+    if (is_line && (*q == '\n' || *q == 0 || ((*q == ' ' || *q == '\t') && q[strspn(q, " \t")] == '\n'))) {
+        while (*q && *q != '\n')
+            q++;
+        *flag_header = 0;
+        *line_out = (int)n;
+        *name_out = NULL;           /* #line N: the same file */
+        return q;
+    }
     if (*q != ' ' && *q != '\t')
         return NULL;
     while (*q == ' ' || *q == '\t')
@@ -362,6 +379,11 @@ static Token *lex_token(Lexer *L)
             int mline, hdr;
             char *mname;
             char *e = read_linemarker(p, &mline, &mname, &hdr);
+            if (e && !mname) {
+                delta = mline - (line + 1);     /* #line N */
+                p = e;
+                continue;
+            }
             if (e) {
                 /* one File per name, not one per marker (VM-1): fs.c has 386 markers and about 40 files */
                 f = map_get(marker_files, mname);

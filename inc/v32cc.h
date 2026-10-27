@@ -66,6 +66,7 @@ extern Arena *cur_arena;        /* what xalloc allocates from; the permanent are
 void *arena_alloc(Arena *a, size_t n);
 ArenaMark arena_mark(Arena *a);
 int *text_pack(const char *s, int len);                 /* 4 characters to a word, for text that is kept a long time */
+char *text_unpack(const int *packed, int len);          /* back to a string (a new one) */
 void text_write(FILE *fp, const int *packed, int len);  /* fwrite() of the unpacked text */
 void arena_free(Arena *a);
 int xresize_last(void *p, size_t oldn, size_t newn);   /* grow/shrink the newest block in place; 0 when it is not the newest */
@@ -568,6 +569,7 @@ void print_kept_symbols(Image *im);
 Obj *declare_implicit_function(Token *tok);
 extern int opt_rom_xml_ext;
 extern int opt_pic_data;
+extern int opt_data_after_text;     /* --data-after-text: globals at __data_base+N, the label after the last word of the image (D45 of v32nix) */
 int keep_pattern_matches(const char *name);
 extern int opt_keep_data;      /* keep all global variables even if unreferenced */
 
@@ -597,13 +599,25 @@ char *sym_key(Obj *o);                  /* key naming o inside its unit; "~..." 
 /* --------------------------------------------------------------- objfile.c */
 
 #define V32O_MAGIC "V32O 1"
-#define V32A_MAGIC "V32A 1"
+#define V32A_MAGIC "V32A "          /* "V32A 1": members only; "V32A 2": an index first (members on demand) */
+#define V32A_MAGIC2 "V32A 2"
 int objfile_is_object(const char *data);
 int objfile_is_archive(const char *data);
 void write_object(Program *prog, FILE *fp);
 Program *read_object(char *data, const char *name);   /* takes the buffer: parses it in place and frees it */
 void write_archive(Vec *names, Vec *datas, FILE *fp);
 void read_archive(const char *data, Vec *names, Vec *datas);
+/* An indexed archive (V32A 2) read on demand: the index only, then one member at a time (the linker on the console cannot hold
+ * a whole C library, docs/OBJECT-FORMAT.md) */
+typedef struct ArchiveIndex {
+    char *path;
+    int nmem;
+    long *off, *len;            /* where each member's text is in the file, and its length */
+    char **mname;
+    Vec *defs;                  /* per member: the names it defines (the linker's defines_symbol), in object order */
+} ArchiveIndex;
+ArchiveIndex *archive_open_index(const char *path);  /* NULL if the file is not an indexed archive */
+char *archive_read_member(ArchiveIndex *ai, int m);  /* the member's text (for read_object), or fatal */
 
 /* link.c: resolve a marker key as seen from unit `unit` (NULL when undefined) */
 Obj *link_lookup(int unit, const char *key);

@@ -153,6 +153,8 @@ static void usage(void)
     puts("  --print-kept    After linking, list the surviving functions (F, @label), variables (V, address) and ROM data (R) on standard output");
     puts("  -E              Preprocess only: write the expanded source to standard output or -o");
     puts("  --pic-data      Write every address of a global as __data_base+N (datasym) so `v32as -r` lists data relocations with kind D");
+    puts("  --data-after-text  Place the globals right after the program: __data_base+N, with __data_base a label after the");
+    puts("                  last word, and %define __V32X_DATAWORDS for `v32as --v32x` (one pass, no --data-base needed)");
     puts("  --rom-xml-ext   --rom-xml names converted resources by changing the extension of the source's path (x.png -> x.vtex, x.wav -> x.vsnd)");
     puts("  --target-compat=<v32cxx|stock>  v32cxx: the conventions of v32c++ / V32DOS sources (NULL == 0); stock: v32cc's own defaults");
     puts("  --keep-data     Keep all global variables even when unreferenced");
@@ -260,6 +262,28 @@ static int is_wanted(Map *wanted, const char *name)
     return map_get(wanted, (char *)name) != NULL || keep_pattern_matches(name);
 }
 
+/* An archive member the link may pull in: already parsed (a V32A 1 archive is read whole), or only named in an index (V32A 2: parsed
+ * when it is taken, so the linker holds the index and the members it uses, not the whole library) */
+typedef struct ArMember {
+    Program *prog;
+    ArchiveIndex *ai;
+    int m;
+} ArMember;
+
+static Vec ar_names_scratch;
+
+static Vec *member_defs(ArMember *e)
+{
+    Obj *o;
+    if (e->ai)
+        return &e->ai->defs[e->m];
+    ar_names_scratch.len = 0;
+    for (o = e->prog->globals; o; o = o->next)
+        if (defines_symbol(o))
+            vec_push(&ar_names_scratch, o->name);
+    return &ar_names_scratch;
+}
+
 static void pull_archive_members(Vec *progs, Vec *archives)
 {
     Map defined, wanted;
@@ -294,16 +318,24 @@ static void pull_archive_members(Vec *progs, Vec *archives)
     while (changed) {
         changed = 0;
         for (i = 0; i < archives->len; i++) {
-            Program *m = archives->data[i];
+            ArMember *e = archives->data[i];
+            Program *m;
+            Vec *defs;
             Obj *o;
-            int take = 0;
+            int take = 0, k;
             if (taken.data[i])
                 continue;
-            for (o = m->globals; o && !take; o = o->next)
-                if (defines_symbol(o) && is_wanted(&wanted, o->name) && !map_get(&defined, o->name))
+            defs = member_defs(e);
+            for (k = 0; k < defs->len && !take; k++)
+                if (is_wanted(&wanted, defs->data[k]) && !map_get(&defined, defs->data[k]))
                     take = 1;
             if (!take)
                 continue;
+            if (!e->prog)
+                e->prog = read_object(archive_read_member(e->ai, e->m), xformat("%s(%s)", e->ai->path, e->ai->mname[e->m]));
+            m = e->prog;
+            if (opt_verbose && e->ai)
+                fprintf(stderr, "member %s(%s): %ld\n", e->ai->path, e->ai->mname[e->m], e->ai->len[e->m]);
             taken.data[i] = (void *)1;
             changed = 1;
             vec_push(progs, m);
@@ -597,6 +629,7 @@ int main(int argc, char **argv)
     Vec inputs, defines, includes;
     const char *output = NULL;
     int nostdinc = 0, i;
+    int data_base_given;
     int compile_only = 0, make_archive = 0, opt_level = 0;
     const char *rom_xml = NULL;
     FILE *pp_out = NULL;
@@ -605,7 +638,7 @@ int main(int argc, char **argv)
     const char *script_formats = "sh,bat", *script_dir_opt = NULL;
     int dep_mode = 0;                   /* -MD: every file read; -MMD: not the system headers */
     const char *dep_file = NULL, *dep_target = NULL;
-    Vec archives;                       /* Program* members not yet pulled in */
+    Vec archives;                       /* ArMember*: members not yet pulled in */
     Vec progs;
     Image *img;
     FILE *fp;
@@ -620,6 +653,7 @@ int main(int argc, char **argv)
     memset(&archives, 0, sizeof archives);
     prog_name = V32CC_STAGE == 1 ? "v32cpp" : V32CC_STAGE == 2 ? "v32cc1" : V32CC_STAGE == 3 ? "v32ld" : "v32cc";
     opt_data_base = 1;
+    data_base_given = 0;
 
     for (i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -692,6 +726,7 @@ int main(int argc, char **argv)
         if (!strcmp(a, "--keep-data")) { opt_keep_data = 1; continue; }
         if (!strcmp(a, "--print-kept")) { print_kept = 1; continue; }
         if (!strcmp(a, "--pic-data")) { opt_pic_data = 1; continue; }
+        if (!strcmp(a, "--data-after-text")) { opt_data_after_text = opt_pic_data = 1; continue; }
         if (!strcmp(a, "--rom-xml-ext")) { opt_rom_xml_ext = 1; continue; }
         if (!strcmp(a, "-E")) { preprocess_only = 1; continue; }
         if (!strncmp(a, "--target-compat=", 16)) {
@@ -722,7 +757,7 @@ int main(int argc, char **argv)
             else if (!strcmp(a, "-D")) vec_push(&defines, xformat("D%s", argv[i]));
             else if (!strcmp(a, "-U")) vec_push(&defines, xformat("U%s", argv[i]));
             else if (!strcmp(a, "--null")) { opt_null_value = (int)strtol(argv[i], NULL, 0); null_given = 1; }
-            else opt_data_base = strtol(argv[i], NULL, 0);
+            else { opt_data_base = strtol(argv[i], NULL, 0); data_base_given = 1; }
             continue;
         }
         if (!strncmp(a, "-I", 2) && a[2]) { vec_push(&includes, (void *)(a + 2)); continue; }
@@ -778,6 +813,10 @@ int main(int argc, char **argv)
     }
     if (preprocess_only)
         compile_only = 0;
+    if (opt_data_after_text && data_base_given)
+        fatal("--data-after-text places the data itself: it cannot be combined with --data-base");
+    if (opt_data_after_text)
+        opt_data_base = 0;
     if (opt_pic_data && opt_asm_standard)
         fatal("--pic-data needs the enhanced assembly syntax (datasym is a v32as extension)");
     if (opt_pic_data && (opt_asm_objects || compile_only))
@@ -876,8 +915,25 @@ int main(int argc, char **argv)
 #endif
         int is_stdin = !strcmp(path, "-");
         {
-            /* objects and archives are read, not compiled */
-            char *d = read_file(path);
+            /* objects and archives are read, not compiled; an indexed archive only by its index (D44 of v32nix) */
+            char *d;
+#if WITH_LD
+            ArchiveIndex *ai = is_stdin ? NULL : archive_open_index(path);
+            if (ai) {
+                int m;
+                if (compile_only)
+                    fatal("\"%s\" is already compiled; -c takes C sources", path);
+                for (m = 0; m < ai->nmem; m++) {
+                    ArMember *e = xalloc(sizeof(ArMember));
+                    e->prog = NULL;
+                    e->ai = ai;
+                    e->m = m;
+                    vec_push(&archives, e);
+                }
+                continue;
+            }
+#endif
+            d = read_file(path);
             text = d;
             if (d && (objfile_is_object(d) || objfile_is_archive(d))) {
 #if WITH_LD
@@ -892,8 +948,13 @@ int main(int argc, char **argv)
                     memset(&md, 0, sizeof md);
                     read_archive(d, &mn, &md);
                     xfree(d, strlen(d) + 1);
-                    for (m = 0; m < mn.len; m++)
-                        vec_push(&archives, read_object(md.data[m], xformat("%s(%s)", path, (char *)mn.data[m])));
+                    for (m = 0; m < mn.len; m++) {
+                        ArMember *e = xalloc(sizeof(ArMember));
+                        e->prog = read_object(md.data[m], xformat("%s(%s)", path, (char *)mn.data[m]));
+                        e->ai = NULL;
+                        e->m = m;
+                        vec_push(&archives, e);
+                    }
                 }
                 continue;
 #else

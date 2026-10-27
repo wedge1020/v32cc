@@ -112,7 +112,11 @@ sys/ioctl sys/utsname sys/param sys/socket sys/un netinet/in arpa/inet netdb pol
 
 Console extras: `v32term curses v32card`.
 
-**Not provided** (so far): `regex.h`, `glob.h`/`fnmatch.h`, `getopt_long`, wide characters (`wchar.h`, `wctype.h`), `dlfcn`,
+`getopt_long`/`getopt_long_only` (`<getopt.h>`, no permutation), `realpath` (a kernel without `getcwd` leaves a relative name relative,
+normalized), `truncf`/`roundf` and the `int_least*_t`/`int_fast*_t` types were added for v32as on v32nix (2026-10-27). Under a kernel,
+`malloc` takes its heap from `sbrk` as it needs it, unless `v32_set_heap` set a region.
+
+**Not provided** (so far): `regex.h`, `glob.h`/`fnmatch.h`, wide characters (`wchar.h`, `wctype.h`), `dlfcn`,
 System V IPC (`shmget msgget semget`), `mmap`, `syslog`, `ftw/nftw`, `hsearch`, `langinfo`, `iconv`, `fenv`, `complex`,
 real sockets and threads.
 

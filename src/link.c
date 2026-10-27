@@ -20,6 +20,7 @@ Vec opt_keep;
 int opt_keep_data;
 int opt_rom_xml_ext;
 int opt_pic_data;
+int opt_data_after_text;
 int opt_asm_objects;           /* --asm-objects: global/extern lines, for v32as -C and v32ld */
 Vec asm_externs;               /* function labels the program calls but does not define (with --asm-objects) */
 
@@ -215,7 +216,7 @@ void link_decide_yield_entries(Image *img)
         if (f->makes_indirect_call)
             f->yield_entry = 1;
         /* a function compiled earlier (from an object) has its text already: nothing to decide */
-        f->yield_decided = f->asm_text ? 0 : 1;
+        f->yield_decided = (f->asm_text || f->asm_packed) ? 0 : 1;
     }
 }
 
@@ -500,11 +501,13 @@ char *relocate_text(Obj *fn, const char *text)
                     buf_printf(&b, "__function_%s", sanitize(nm));
                     if (opt_asm_objects) {
                         static Map seen;
+                        Arena *sv = perm_enter();       /* kept: gen_image may be running in a scratch arena */
                         char *lbl = xformat("__function_%s", sanitize(nm));
                         if (!map_get(&seen, lbl)) {
                             map_put(&seen, lbl, (void *)1);
                             vec_push(&asm_externs, lbl);
                         }
+                        perm_leave(sv);
                     }
                 }
                 else

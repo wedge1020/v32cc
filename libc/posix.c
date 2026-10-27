@@ -14,6 +14,7 @@
 #include <signal.h>
 #include <termios.h>
 #include <poll.h>
+#include <limits.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/ioctl.h>
@@ -219,6 +220,74 @@ char *getcwd(char *buf, size_t size)
     return buf;
 }
 
+/* realpath(3): the absolute name of path with "." and ".." resolved (there are no symbolic links to follow).  A kernel without
+ * getcwd (v32nix today) leaves a relative name relative, still normalized: the same file always gets the same name, which is what
+ * the callers here (v32as's include-once test) need. */
+char *realpath(const char *path, char *resolved)
+{
+    char full[2 * PATH_MAX], out[2 * PATH_MAX];
+    const char *p;
+    size_t o = 0;
+    int abs;
+    if (!path || !path[0]) {
+        errno = path ? ENOENT : EINVAL;
+        return NULL;
+    }
+    full[0] = 0;
+    if (path[0] != '/' && __v32_have_kernel()) {         /* (the memory files of a bare console have no directories) */
+        if (!getcwd(full, PATH_MAX))
+            full[0] = 0;
+        if (full[0] && strlen(full) + 1 < sizeof full)
+            strcat(full, "/");
+    }
+    if (strlen(full) + strlen(path) >= sizeof full) {
+        errno = ENAMETOOLONG;
+        return NULL;
+    }
+    strcat(full, path);
+    abs = full[0] == '/';
+    for (p = full; *p; ) {
+        const char *e;
+        size_t n;
+        while (*p == '/')
+            p++;
+        e = p;
+        while (*e && *e != '/')
+            e++;
+        n = (size_t)(e - p);
+        if (n == 0 || (n == 1 && p[0] == '.')) {
+            /* nothing */
+        } else if (n == 2 && p[0] == '.' && p[1] == '.' && o > 0 && !(o >= 2 && out[o - 1] == '.' && out[o - 2] == '.' && (o == 2 || out[o - 3] == '/'))) {
+            while (o > 0 && out[o - 1] != '/')
+                o--;
+            if (o > 0)
+                o--;                            /* the slash before it */
+        } else if (n == 2 && p[0] == '.' && p[1] == '.' && abs && o == 0) {
+            /* /.. is / */
+        } else {
+            if (o > 0 || abs)
+                out[o++] = '/';
+            memcpy(out + o, p, n);
+            o += n;
+        }
+        p = e;
+    }
+    if (o == 0)
+        out[o++] = abs ? '/' : '.';
+    out[o] = 0;
+    if (access(out, 0) < 0 && errno != ENOSYS)
+        return NULL;                            /* errno from access: ENOENT */
+    if (!resolved) {
+        resolved = malloc(o + 1);
+        if (!resolved) {
+            errno = ENOMEM;
+            return NULL;
+        }
+    }
+    strcpy(resolved, out);
+    return resolved;
+}
+
 /* ------------------------------------------------------------ processes */
 
 pid_t fork(void)   { NOKERNEL(-1); return CALL(EAGAIN, SYS_fork, 0, 0, 0); }
@@ -422,7 +491,7 @@ void *sbrk(int increment)
         return (void *)-1;
     }
     r = SYS(SYS_sbrk, increment, 0, 0);
-    if (r == -1) {
+    if (r < 0) {                            /* -1 (xv6), or -ENOSYS from a kernel without sbrk: a break is never negative */
         errno = ENOMEM;
         return (void *)-1;
     }

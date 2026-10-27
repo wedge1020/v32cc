@@ -304,6 +304,16 @@ int *text_pack(const char *s, int len)
     return p;
 }
 
+char *text_unpack(const int *packed, int len)
+{
+    char *s = xalloc((size_t)len + 1);
+    int i;
+    for (i = 0; i < len; i++)
+        s[i] = (char)((unsigned)packed[i >> 2] >> ((i & 3) * 8) & 0xFF);
+    s[len] = 0;
+    return s;
+}
+
 void text_write(FILE *fp, const int *packed, int len)
 {
     char tmp[256];

@@ -1,4 +1,9 @@
-# v32cc status snapshot (2026-10-24)
+# v32cc status snapshot (2026-10-24; additions 2026-10-27 below)
+
+2026-10-27 (for v32nix's on-system toolchain, its D44-D46): `--data-after-text`; `V32A 2` archives (an index, objects cut into the
+pieces that link alone, members read on demand) and a linker that keeps function text packed and releases its scratch; `malloc` over
+`sbrk` under a kernel; `#line`; `<getopt.h>` (`getopt_long`), `realpath`, `truncf`, `roundf`, `int_least*_t`; the lazy predefined
+macros and the `read_linemarker` fix (2026-10-26).  Linked hello world on the console: the link's peak 963 K -> 111 K words.
 
 Done: the full C front end (stock Vircon dialect + standard C + GNU bits + #embed), whole-program linking
 and separate compilation (`-c`, .v32o, `--archive` .v32a; docs/OBJECT-FORMAT.md), stock-ABI codegen,

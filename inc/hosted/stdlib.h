@@ -46,6 +46,7 @@ void *bsearch(const void *key, const void *base, size_t n, size_t size, int (*cm
 void exit(int status);
 void _Exit(int status);
 void abort(void);
+char *realpath(const char *path, char *resolved);     /* POSIX; see libc/posix.c for a kernel without getcwd */
 int atexit(void (*fn)(void));
 char *getenv(const char *name);
 int setenv(const char *name, const char *value, int overwrite);

@@ -2243,6 +2243,8 @@ static void write_with_debug(char *s, FILE *fp, const char *asm_path)
     fclose(df);
 }
 
+static Arena fn_scratch;               /* gen_image: one function at a time */
+
 void gen_image(Image *im, FILE *fp, const char *asm_path)
 {
     Obj *img_exit_hook = im->exit_hook;
@@ -2315,12 +2317,23 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
         }
         buf_putc(&pre, '\n');
     }
-    if (opt_pic_data)
+    if (opt_data_after_text) {
+        long words = 0;
+        for (i = 0; i < im->ram.len; i++) {
+            Obj *o = im->ram.data[i];
+            if (!o->has_fixed_addr && o->addr + o->ty->size > words)
+                words = o->addr + o->ty->size;
+        }
+        buf_printf(&pre, "; the globals follow the program: __data_base is the label after its last word; %ld words, zeroed by the loader\n"
+                         "  %%define __V32X_DATAWORDS %ld\n\n", words, words);
+    } else if (opt_pic_data)
         buf_puts(&pre, "; the data base: addresses of globals are __data_base+N, data relocations for v32as -r\n  datasym __data_base\n\n");
     buf_puts(&pre, "; location of global variables\n");
     for (i = 0; i < im->ram.len; i++) {
         Obj *o = im->ram.data[i];
-        if (opt_asm_standard)
+        if (opt_data_after_text && !o->has_fixed_addr)
+            buf_printf(&pre, "  %%define %s __data_base+%ld\n", o->label, o->addr);
+        else if (opt_asm_standard)
             buf_printf(&pre, "  %%define %s %ld\n", o->label, o->addr);
         else            /* v32as -D global_NAME=ADDR places a variable (the first definition wins) */
             buf_printf(&pre, "  %%ifndef %s\n  %%define %s %ld\n  %%endif\n", o->label, o->label, o->addr);
@@ -2341,6 +2354,15 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
         for (i = 0; i < im->funcs.len; i++) {
             Obj *fn = im->funcs.data[i];
             char *code;
+            Arena *save = cur_arena;
+            ArenaMark mk = arena_mark(&fn_scratch);
+            /* a function read from an object is only unpacked, relocated and written: all of that is gone once written (the
+             * code generator, for a function compiled here, may leave things behind, e.g. in rodata, so it keeps the arena) */
+            int scratch = stream && fn->asm_packed && !fn->asm_text;
+            if (scratch)
+                cur_arena = &fn_scratch;
+            if (!fn->asm_text && fn->asm_packed)
+                fn->asm_text = text_unpack(fn->asm_packed, fn->asm_len);     /* a function from an object */
             if (!fn->asm_text)
                 gen_function_text(fn);
             if (fn->uses_udivmod)
@@ -2350,8 +2372,13 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
                 fputs(code, fp);
             else
                 buf_puts(&text, code);
-            xfree(code, strlen(code) + 1);
-            xfree(fn->asm_text, strlen(fn->asm_text) + 1);
+            if (scratch) {
+                cur_arena = save;
+                arena_release(&fn_scratch, mk);
+            } else {
+                xfree(code, strlen(code) + 1);
+                xfree(fn->asm_text, strlen(fn->asm_text) + 1);
+            }
             fn->asm_text = NULL;
         }
         need_udivmod = any_udivmod;
@@ -2381,6 +2408,12 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
             buf_puts(&text, "; read-only data\n");
             buf_puts(&text, rodata.data);
         }
+    }
+    if (opt_data_after_text) {
+        if (stream)
+            fputs("; the end of the program: the globals start here\n__data_base:\n", fp);
+        else
+            buf_puts(&text, "; the end of the program: the globals start here\n__data_base:\n");
     }
     if (stream)
         return;
