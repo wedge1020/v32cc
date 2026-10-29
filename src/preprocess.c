@@ -1,3 +1,5 @@
+#define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE 1               /* realpath: XSI, hidden by -std=c99 on glibc */
 /* preprocess.c -- the C preprocessor: #include, #define (object- and
  * function-like, # and ##, variadics), conditionals, #pragma once, #error.
  *

@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE 1               /* realpath: XSI, hidden by a bare _POSIX_C_SOURCE under -std=c99 on glibc */
 /* link.c -- whole-program linking inside the compiler.
  *
  * Every translation unit is parsed into its own list of objects.  Linking

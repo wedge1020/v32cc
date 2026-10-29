@@ -161,7 +161,6 @@ static int param_cap, param_used;
 Type *intern_param(Type *src, Type *next)
 {
     unsigned h;
-    int i;
     Type *node;
     if (param_used * 2 >= param_cap) {
         ParamEnt *old = param_tab;
@@ -181,7 +180,7 @@ Type *intern_param(Type *src, Type *next)
         xfree(old, sizeof(ParamEnt) * (size_t)oc);
     }
     h = (unsigned)((size_t)src * 31u + (size_t)next) % (unsigned)param_cap;
-    for (i = 0; param_tab[h].node; i++) {
+    while (param_tab[h].node) {
         if (param_tab[h].src == src && param_tab[h].next == next)
             return param_tab[h].node;
         h = (h + 1) % (unsigned)param_cap;
