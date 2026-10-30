@@ -499,6 +499,7 @@ Node *compound_stmt(Token **rest, Token *tok)
     leave_scope();
     frame_cursor_set(sv_off);
     n->body = head.next;
+    n->end_ = tok->kind == TK_EOF ? 0 : tok->line;     /* the line of the '}': also what tells a compound statement from a declaration's block (-g) */
     *rest = tok->kind == TK_EOF ? tok : tok->next;
     return n;
 }

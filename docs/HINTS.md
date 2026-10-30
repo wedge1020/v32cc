@@ -22,6 +22,7 @@ stock callee-save convention, which only costs it some speed). The library archi
 ```
 ;@hints 1 abi=caller-save                         first line of the file
 ;@fn __function_f noinline noreturn leaf escapes=-5..-3,-1     before each function's label
+                                                   (with -g also `lines=FIRST..LAST`, docs/DEBUG.md)
 ;@loop hot unroll=4                               before the start label of a loop that has a pragma
   mov R0, [global_flag]  ;@v                      on each volatile access
 ```

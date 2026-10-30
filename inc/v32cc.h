@@ -23,7 +23,7 @@
 #define V32CC_HAVE_REALPATH 1
 #endif
 
-#define V32CC_VERSION "20261029-dev"
+#define V32CC_VERSION "20261030-dev"
 
 typedef struct Type Type;
 typedef struct Node Node;
@@ -479,6 +479,7 @@ struct Obj {
     int is_variadic;
     int ret_in_mem;             /* struct return through hidden pointer */
     int line;
+    int end_line;               /* functions: the line of the closing brace (-g: ;@fn lines=A..B) */
 
     /* reachability / linking */
     Vec refs;                   /* Objs this one refers to */

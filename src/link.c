@@ -450,7 +450,8 @@ char *relocate_text(Obj *fn, const char *text)
         char kind, *body, *plus;
         long off = 0;
         Obj *o;
-        if (!opt_debug_info && p[0] == '@' && p[1] == '@' && (p == text || p[-1] == '\n')) {
+        if (!opt_debug_info && p[0] == ';' && p[1] == '@' && (p == text || p[-1] == '\n') &&
+            (!strncmp(p + 2, "src ", 4) || !strncmp(p + 2, "var ", 4) || !strncmp(p + 2, "scope ", 6))) {
             /* debug lines recorded by `-c -g` are only wanted when linking with -g */
             while (p[1] && p[1] != '\n')
                 p++;

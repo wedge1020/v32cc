@@ -107,7 +107,7 @@ static void usage(void)
     puts("  -b              Compiles the program as a BIOS (needs error_handler())");
     puts("  -v              Displays additional information (verbose)");
     puts("  --stats         At the end print input and output sizes and the memory used (bytes on a host, words on the console)");
-    puts("  -g              Outputs an additional file with debug info");
+    puts("  -g              Debug info: ;@src / ;@var / ;@scope lines in the assembly (docs/DEBUG.md) and FILE.asm.debug");
     puts("  -O0 -O1 -O2 -O3 No other effect than the hints: -O1 and up imply --emit-hints (the compiler does not optimize)");
     puts("  --emit-hints    Write ;@ comments for v32opt (calling convention, which locals have their address taken,");
     puts("                  volatile accesses; docs/HINTS.md); --no-emit-hints overrides -O. Give it to -c and to the link");

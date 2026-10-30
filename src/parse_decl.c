@@ -1561,6 +1561,7 @@ static void function_definition(Token **rest, Token *tok, Type *ty, Token *name,
     }
     body = compound_stmt(rest, tok->next);
     fn->body = body;
+    fn->end_line = body->end_;
     fn->stack_size = max_off;
     {
         Obj *po;
@@ -1666,6 +1667,11 @@ Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr)
         }
         var = new_lvar(tok_str(name), ty);
         var->tok = name;
+        if (opt_debug_info) {
+            /* where the name comes into scope: gen.c writes its ;@var line here (docs/DEBUG.md) */
+            cur = cur->next = new_node(ND_NULL_EXPR, name);
+            cur->var = var;
+        }
         if (tok_equal(tok, "=")) {
             Node *init = lvar_initializer(&tok, tok->next, var);
             cur = cur->next = new_unary(ND_EXPR_STMT, init, tok);

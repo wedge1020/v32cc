@@ -202,7 +202,7 @@ $(BUILD)/vrun: tools/vrun.cpp tools/build-vrun.sh
 	sh tools/build-vrun.sh "$(CS)" $@
 
 # the cheap check: the compiler builds, links diagnostics come out right, the stages give the all-in-one's results
-check: all stagetest hintstest
+check: all stagetest hintstest debugtest
 	@mkdir -p $(WORK)/linkerr
 	$(PYTHON) tests/linkerr.py $(V32CC) $(WORK)/linkerr
 	$(PYTHON) tests/symlinks.py $(V32CC) $(WORK)/symlinks
@@ -217,6 +217,11 @@ V32OPT ?=
 hintstest: stages driver
 	@mkdir -p $(WORK)/hints
 	$(PYTHON) tests/hints.py $(BIN) $(WORK)/hints $(V32OPT)
+
+# the ;@src / ;@var / ;@scope markers of -g (docs/DEBUG.md); V32AS=/path/to/v32as and V32OPT=/path/to/v32opt also run those tools over them
+debugtest: stages driver
+	@mkdir -p $(WORK)/debuginfo
+	$(PYTHON) tests/debuginfo.py $(BIN) $(WORK)/debuginfo "$(V32AS)" "$(V32OPT)"
 
 # the self-checking programs again, each run unoptimized and through v32opt at several levels (compiled with hints, as
 # `-O1` does): the optimizer must not change what they compute, whatever the hints ask of it (docs/HINTS.md).

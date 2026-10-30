@@ -1510,21 +1510,108 @@ static void gen_yield_point(void)
         emit_label(skip_n);
 }
 
+/* ---------------------------------------------------------------- debug markers (docs/DEBUG.md)
+ * With -g the code carries comment lines for the debugger tools: `;@src FILE:LINE` before the instructions of each
+ * statement, `;@var NAME loc=BP-3 type=int` where a variable comes into scope, `;@scope {` / `;@scope }` around the
+ * blocks that declare some.  Nothing is keyed by assembly line number: the .asm.debug side file is made from the markers
+ * of the finished file (write_with_debug), and v32opt / v32as read them. */
+
+static const char *dbg_file;            /* the last ;@src written in this function (NULL: none yet) */
+static int dbg_line;
+static Node *dbg_body;                  /* the function's own block: its variables need no scope of their own */
+
+static void dbg_src(Node *n)
+{
+    const char *f = n->tok && n->tok->file && n->tok->file->name ? n->tok->file->name
+                  : cur_fn && cur_fn->src_file ? cur_fn->src_file : "?";
+    if (dbg_file && dbg_line == n->line && !strcmp(dbg_file, f))
+        return;
+    dbg_file = f;
+    dbg_line = n->line;
+    buf_printf(out, ";@src %s:%d\n", f, n->line);
+}
+
+/* The type of a variable as the debugger is told: int uint float bool ptr, T[N], struct:TAG:WORDS, union:TAG:WORDS */
+static void dbg_type(Type *t, Buf *b)
+{
+    switch (t->kind) {
+    case TY_BOOL:
+        buf_puts(b, "bool");
+        break;
+    case TY_FLOAT:
+        buf_puts(b, "float");
+        break;
+    case TY_PTR:
+    case TY_FUNC:
+        buf_puts(b, "ptr");
+        break;
+    case TY_ARRAY:
+        dbg_type(t->base, b);
+        if (t->array_len >= 0)
+            buf_printf(b, "[%d]", t->array_len);
+        else
+            buf_puts(b, "[]");
+        break;
+    case TY_STRUCT:
+    case TY_UNION:
+        buf_printf(b, "%s:%s:%d", t->kind == TY_STRUCT ? "struct" : "union", t->tag && t->tag[0] ? t->tag : "-", t->size);
+        break;
+    case TY_INT:
+        buf_puts(b, t->is_unsigned ? "uint" : "int");    /* char, short, int8_t.. are words of an int type (bits only wraps the value) */
+        break;
+    default:                            /* enum, void */
+        buf_puts(b, "int");
+        break;
+    }
+}
+
+static void dbg_var(Obj *v)
+{
+    Buf ty;
+    if (!v->name || !v->name[0] || !v->is_local)
+        return;
+    memset(&ty, 0, sizeof ty);
+    dbg_type(v->ty, &ty);
+    buf_printf(out, ";@var %s loc=BP%+d type=%s\n", v->name, v->offset, ty.data ? ty.data : "int");
+}
+
+/* does the block declare a variable of its own (directly, not in a nested block)? */
+static int dbg_declares(Node *blk)
+{
+    Node *s, *t;
+    for (s = blk ? blk->body : NULL; s; s = s->next) {
+        if (s->kind == ND_NULL_EXPR && s->var)
+            return 1;
+        if (s->kind == ND_BLOCK && !s->end_)
+            for (t = s->body; t; t = t->next)
+                if (t->kind == ND_NULL_EXPR && t->var)
+                    return 1;
+    }
+    return 0;
+}
+
 static void gen_stmt(Node *n, int is_tail)
 {
     char l1[96], l2[96], l3[96];
     if (!n)
         return;
     if (opt_debug_info && n->line && n->kind != ND_BLOCK && n->kind != ND_NULL_EXPR)
-        buf_printf(out, "@@S %d\n", n->line);
+        dbg_src(n);
     switch (n->kind) {
     case ND_NULL_EXPR:
+        if (opt_debug_info && n->var)
+            dbg_var(n->var);            /* a declaration (parse_decl.c) */
         return;
 
     case ND_BLOCK: {
         Node *s;
+        int scope = opt_debug_info && n->end_ && n != dbg_body && dbg_declares(n);
+        if (scope)
+            buf_puts(out, ";@scope {\n");
         for (s = n->body; s; s = s->next)
             gen_stmt(s, is_tail && !s->next);
+        if (scope)
+            buf_puts(out, ";@scope }\n");
         return;
     }
 
@@ -1551,20 +1638,27 @@ static void gen_stmt(Node *n, int is_tail)
         loop_label(n, "start", l1);
         loop_label(n, "continue", l2);
         loop_label(n, "end", l3);
-        if (n->init)
-            gen_stmt(n->init, 0);
-        loop_hint_line(n);
-        emit_label(l1);
-        if (n->cond)
-            gen_branch(n->cond, reg_base, l3, 0);
-        gen_stmt(n->then, 0);
-        emit_label(l2);
-        if (n->inc)
-            gen_expr(n->inc, reg_base);
-        if (cur_fn->yield_pts)              /* the back-edge: once per completed iteration */
-            gen_yield_point();
-        emit("jmp %s", l1);
-        emit_label(l3);
+        {
+            int scope = opt_debug_info && n->init && n->init->kind == ND_BLOCK && !n->init->end_ && dbg_declares(n->init);
+            if (scope)
+                buf_puts(out, ";@scope {\n");      /* for (int i = ...): i is visible in the whole loop */
+            if (n->init)
+                gen_stmt(n->init, 0);
+            loop_hint_line(n);
+            emit_label(l1);
+            if (n->cond)
+                gen_branch(n->cond, reg_base, l3, 0);
+            gen_stmt(n->then, 0);
+            emit_label(l2);
+            if (n->inc)
+                gen_expr(n->inc, reg_base);
+            if (cur_fn->yield_pts)              /* the back-edge: once per completed iteration */
+                gen_yield_point();
+            emit("jmp %s", l1);
+            emit_label(l3);
+            if (scope)
+                buf_puts(out, ";@scope }\n");
+        }
         return;
 
     case ND_DO:
@@ -1698,6 +1792,8 @@ static void hint_fn_line(Buf *text, Obj *fn)
     }
     n = esc_n;
     buf_printf(text, ";@fn %s", mark('F', fn, 0));
+    if (opt_debug_info && fn->line && fn->end_line >= fn->line)
+        buf_printf(text, " lines=%d..%d", fn->line, fn->end_line);
     if (fn->is_noinline)
         buf_puts(text, " noinline");
     else if (fn->is_always_inline)
@@ -1758,6 +1854,8 @@ void gen_function_text(Obj *fn)
 {
     Buf body, text;
     int frame;
+    Obj *pend_main_var[2];
+    int npend_main = 0;
     memset(&body, 0, sizeof body);
     memset(&text, 0, sizeof text);
 
@@ -1781,6 +1879,9 @@ void gen_function_text(Obj *fn)
     }
     if (fn->yield_pts && (!opt_yield_loops || fn->yield_entry))
         gen_yield_point();
+    dbg_file = NULL;
+    dbg_line = 0;
+    dbg_body = fn->body;
     gen_stmt(fn->body, 1);
     esc_active = 0;                     /* the prologue and epilogue below are not part of the body */
     if (fn->main_args && max_out < 2)
@@ -1794,7 +1895,7 @@ void gen_function_text(Obj *fn)
         hint_fn_line(&text, fn);
     emit_label(mark('F', fn, 0));
     if (opt_debug_info)
-        buf_printf(&text, "@@F %d %s|%s\n", fn->line, fn->src_file ? fn->src_file : "?", fn->name);
+        buf_printf(&text, ";@src %s:%d\n", fn->src_file ? fn->src_file : "?", fn->line);
     if (fn->is_naked) {
         /* no frame: the body is hand-written asm and supplies its own ret */
         buf_puts(&text, body.data ? body.data : "");
@@ -1812,7 +1913,21 @@ void gen_function_text(Obj *fn)
             emit("mov [BP%+d], R0", fn->main_argv_off);
             buf_printf(&text, "\x01H%d,%d\x02", fn->main_argc_off, fn->main_argv_off);
         }
+        if (opt_debug_info) {
+            /* the parameters live at BP+2.. once the frame is set up; the entry function's are locals (argc, argv) */
+            Obj *p;
+            for (p = fn->params; p; p = p->next)
+                dbg_var(p);
+            if (fn->main_args)
+                for (p = fn->locals; p; p = p->next)       /* newest first: the order is the reverse of the declaration */
+                    if (npend_main < 2 && p->is_local && !p->is_param && (p->offset == fn->main_argc_off || p->offset == fn->main_argv_off))
+                        pend_main_var[npend_main++] = p;
+            while (npend_main > 0)
+                dbg_var(pend_main_var[--npend_main]);
+        }
         buf_puts(&text, body.data ? body.data : "");
+        if (opt_debug_info && fn->end_line)
+            buf_printf(&text, ";@src %s:%d\n", fn->src_file ? fn->src_file : "?", fn->end_line);     /* the epilogue is the closing brace */
         buf_printf(&text, "%s:\n", return_label(fn));
         emit("mov SP, BP");
         emit("pop BP");
@@ -2186,56 +2301,69 @@ void print_kept_symbols(Image *im)
     symbols_to(im, stdout);
 }
 
-/* Strip the @@ markers from the assembly text and write the .debug CSV
- * (stock format: asmfile,asmline,cfile,cline[,function]). */
-static void write_with_debug(char *s, FILE *fp, const char *asm_path)
+/* The .debug side file (stock format: asmfile,asmline,cfile,cline[,function]) made from the ;@src markers of the
+ * finished assembly text, so the line numbers are those of the file as written.  An entry goes to the first instruction
+ * after a marker (labels, comments and blank lines do not count); the first entry after a function's label also names
+ * the function.  The text is written as it is, markers included.  v32as -g reads the markers directly; this file is for
+ * the tools that still want the old one. */
+static void write_with_debug(char *s, FILE *fp, const char *asm_path, Image *im)
 {
     char *dbg_path = xformat("%s.debug", asm_path);
     FILE *df = fopen(dbg_path, "w");
     const char *base = strrchr(asm_path, '/');
-    struct { int kind, line; char *file, *func; } pend[4096];
-    int npend = 0, outline = 0;
-    const char *cfile = "?";
+    Map names;
+    char *pfile = NULL;                 /* the marker waiting for an instruction (NULL: none, or ";@src -") */
+    int pline = 0, outline = 0, i;
+    const char *fname = NULL;           /* set by a function label, used by the next entry */
     char *p = s;
+    memset(&names, 0, sizeof names);
     base = base ? base + 1 : asm_path;
     if (!df)
         fatal("cannot open debug file \"%s\"", dbg_path);
+    for (i = 0; i < im->funcs.len; i++) {
+        Obj *o = im->funcs.data[i];
+        if (o->label)
+            map_put(&names, o->label, o->name);
+    }
     while (*p) {
         char *e = strchr(p, '\n');
         int len = e ? (int)(e - p) : (int)strlen(p);
-        if (!strncmp(p, "@@", 2)) {
-            if (p[2] == 'F') {
-                int ln = atoi(p + 4);
-                char *f = strchr(p + 4, ' ');
-                char *bar = f ? memchr(f, '|', (size_t)(p + len - f)) : NULL;
-                if (f && bar && npend < 4096) {
-                    pend[npend].kind = 1;
-                    pend[npend].line = ln;
-                    pend[npend].file = xstrndup(f + 1, (int)(bar - f - 1));
-                    pend[npend].func = xstrndup(bar + 1, (int)(p + len - bar - 1));
-                    cfile = pend[npend].file;
-                    npend++;
+        char *q = p;
+        outline++;
+        while (q < p + len && (*q == ' ' || *q == '\t'))
+            q++;
+        if (q < p + len && *q == ';') {
+            if (!strncmp(q, ";@src ", 6)) {
+                char *t = q + 6, *te = p + len, *colon = NULL, *c;
+                for (c = t; c < te; c++)
+                    if (*c == ':')
+                        colon = c;
+                pfile = NULL;
+                if (te - t == 1 && *t == '-') {
+                    /* no source for what follows */
+                } else if (colon && colon > t) {
+                    pfile = xstrndup(t, (int)(colon - t));
+                    pline = atoi(colon + 1);
                 }
-            } else if (npend < 4096) {
-                pend[npend].kind = 0;
-                pend[npend].line = atoi(p + 4);
-                pend[npend].file = (char *)cfile;
-                pend[npend].func = NULL;
-                npend++;
             }
-        } else {
-            int k;
-            outline++;
-            for (k = 0; k < npend; k++) {
-                fprintf(df, "%s,%d,%s,%d", base, outline, pend[k].file, pend[k].line);
-                if (pend[k].kind)
-                    fprintf(df, ",%s", pend[k].func);
+        } else if (q < p + len) {
+            if (q[len - (int)(q - p) - 1] == ':' && !memchr(q, ' ', (size_t)(len - (int)(q - p)))) {
+                /* a label; a function's tells the next entry whose function it is */
+                char *lab = xstrndup(q, len - (int)(q - p) - 1);
+                const char *nm = map_get(&names, lab);
+                if (nm)
+                    fname = nm;
+            } else if (pfile) {
+                fprintf(df, "%s,%d,%s,%d", base, outline, pfile, pline);
+                if (fname)
+                    fprintf(df, ",%s", fname);
                 fputc('\n', df);
+                fname = NULL;
+                pfile = NULL;
             }
-            npend = 0;
-            fwrite(p, 1, (size_t)len, fp);
-            fputc('\n', fp);
         }
+        fwrite(p, 1, (size_t)len, fp);
+        fputc('\n', fp);
         if (!e)
             break;
         p = e + 1;
@@ -2291,6 +2419,8 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
          * --asm-objects are not ours to promise for */
         buf_puts(&pre, opt_asm_objects ? ";@hints 1\n" : ";@hints 1 abi=caller-save\n");
     }
+    if (opt_debug_info)                 /* the source language, and no source for the startup code (docs/DEBUG.md) */
+        buf_puts(&pre, ";@lang c\n;@src -\n");
     if (opt_bios) {
         buf_puts(&pre, "; hardware error vector\n");
         buf_printf(&pre, "  call %s\n  wait\n  hlt\n\n", im->error_handler->label);
@@ -2346,6 +2476,8 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
         fputs(pre.data, fp);
         fputs(init_fn.data ? init_fn.data : "", fp);
     } else {
+        if (init_fn.data)
+            buf_puts(&text, ";@src -\n");
         buf_puts(&text, init_fn.data ? init_fn.data : "");
     }
 
@@ -2370,8 +2502,12 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
             code = relocate_text(fn, fn->asm_text);
             if (stream)
                 fputs(code, fp);
-            else
+            else {
+                /* a function compiled without -g (the library's) has no markers of its own: it must not inherit a line */
+                if (opt_debug_info && !strstr(code, ";@src "))
+                    buf_puts(&text, ";@src -\n");
                 buf_puts(&text, code);
+            }
             if (scratch) {
                 cur_arena = save;
                 arena_release(&fn_scratch, mk);
@@ -2387,8 +2523,11 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
     if (need_udivmod) {
         if (stream)
             fputs(udivmod_routine, fp);
-        else
+        else {
+            if (opt_debug_info)
+                buf_puts(&text, ";@src -\n");
             buf_puts(&text, udivmod_routine);
+        }
     }
 
     for (i = 0; i < im->rom.len; i++)
@@ -2419,6 +2558,6 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
         return;
     buf_puts(&pre, text.data ? text.data : "");
     s = buf_take(&pre);
-    write_with_debug(s, fp, asm_path);
+    write_with_debug(s, fp, asm_path, im);
     write_symbols(im, asm_path);
 }
