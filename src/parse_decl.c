@@ -1528,6 +1528,8 @@ static void function_definition(Token **rest, Token *tok, Type *ty, Token *name,
                 fn->main_argc_off = po->offset;
             else if (k == 1)
                 fn->main_argv_off = po->offset;
+            else if (k == 2)
+                fn->main_envp_off = po->offset;     /* a third parameter: envp, from v32_main_envp (docs/DESIGN.md) */
         }
         fn->main_args = 1;
         off = 2;

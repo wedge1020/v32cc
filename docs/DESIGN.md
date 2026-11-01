@@ -97,7 +97,7 @@ pointers. ISO C wants `NULL == 0`, so `--hosted` (and v32nix) use `--null 0`, wh
   with the error vector. Names: functions `__function_NAME`, RAM variables `global_NAME` (assembler `%define`s for their
   address), constants `__const_NAME`, string literals `__literal_string_N`.
 * `main(argc, argv)`: the start-up code passes nothing, so the parameters of the entry function are locals that
-  `v32_main_args` fills in if the program defines it; if it defines `v32_main_exit(status)` the start-up code calls that with
+  `v32_main_args` fills in if the program defines it (a third parameter, `envp`, is filled in by `char **v32_main_envp(void)`, NULL without it); if it defines `v32_main_exit(status)` the start-up code calls that with
   `main`'s value instead of halting. (With `--hosted` the library provides `v32_main_exit`, so returning from `main` runs
   the `atexit` handlers.)
 

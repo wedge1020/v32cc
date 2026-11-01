@@ -287,6 +287,9 @@ Image *link_programs(Vec *programs)
         Obj *h = map_get(&defs, "v32_main_args");
         if (h && h->is_function && h->body)
             mark_live(h, &work);
+        h = map_get(&defs, "v32_main_envp");        /* main(argc, argv, envp): where envp comes from */
+        if (h && h->is_function && h->body)
+            mark_live(h, &work);
     }
     img->exit_hook = map_get(&defs, "v32_main_exit");
     if (img->exit_hook && !(img->exit_hook->is_function && img->exit_hook->body))
@@ -470,15 +473,25 @@ char *relocate_text(Obj *fn, const char *text)
         if (kind == 'H') {
             /* the v32_main_args call of main's prologue: nothing when the program has no such function */
             Obj *h = map_get(&defs, "v32_main_args");
-            int argc_off = atoi(p + 2), argv_off = 0;
+            int argc_off = atoi(p + 2), argv_off = 0, envp_off = 0;
             const char *comma = strchr(p + 2, ',');
-            if (comma)
+            if (comma) {
+                const char *comma2;
                 argv_off = atoi(comma + 1);
+                comma2 = strchr(comma + 1, ',');
+                if (comma2)
+                    envp_off = atoi(comma2 + 1);
+            }
             if (h && h->is_function && h->body && h->label)
                 buf_printf(&b,
                            "  lea R0, [BP%+d]\n  mov [SP], R0\n  mov R0, [BP%+d]\n  mov [SP+1], R0\n"
                            "  call %s\n  mov [BP%+d], R0\n",
                            argc_off, argv_off, h->label, argv_off);
+            if (envp_off) {
+                Obj *he = map_get(&defs, "v32_main_envp");
+                if (he && he->is_function && he->body && he->label)
+                    buf_printf(&b, "  call %s\n  mov [BP%+d], R0\n", he->label, envp_off);
+            }
             p = end;
             continue;
         }

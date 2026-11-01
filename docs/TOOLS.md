@@ -71,7 +71,8 @@ All pass. What `v32cc` does natively that `tools/mkuser.sh` and the sources work
 
 - `main(argc, argv)`: when `main` has parameters they are locals set to `argc = 0`, `argv = NULL`, then passed to the
   program's `char **v32_main_args(int *argc, char **argv)` if it defines one (v32c++'s hook, same name and signature).
-  The first two parameters only.
+  A third parameter, `main(argc, argv, envp)`, is a local too: NULL, or the result of the program's `char **v32_main_envp(void)` if it defines one
+  (called after `v32_main_args`). Further parameters are not filled in.
 - `void v32_main_exit(int status)`: if defined, the start-up code calls it with `main`'s value instead of halting
   (V32CXX-GAPS G13). `user/ulib.c`'s `_exit0` and the `sed` that patches the start-up `hlt` in `mkuser.sh` are then unnecessary.
 - `--data-base N` replaces the `int __v32x_pad[N]` array, `-k NAME` keeps `_exit0` and `__v32x_end`.

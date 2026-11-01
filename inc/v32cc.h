@@ -504,6 +504,7 @@ struct Obj {
     int uses_udivmod;           /* the code calls the __v32cc_udivmod helper */
     int main_args;              /* entry function with parameters: they are locals, filled in by v32_main_args */
     int main_argc_off, main_argv_off;
+    int main_envp_off;          /* main(argc, argv, envp): the third parameter's slot (0: main has none); filled in by v32_main_envp */
     int enhanced_asm;           /* the code uses v32as .local labels (not for the stock assembler) */
 };
 

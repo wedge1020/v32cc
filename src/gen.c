@@ -1789,6 +1789,8 @@ static void hint_fn_line(Buf *text, Obj *fn)
         fn_calls = 1;
         esc_note(fn->main_argc_off);
         esc_note(fn->main_argv_off);
+        if (fn->main_envp_off)
+            esc_note(fn->main_envp_off);
     }
     n = esc_n;
     buf_printf(text, ";@fn %s", mark('F', fn, 0));
@@ -1854,7 +1856,7 @@ void gen_function_text(Obj *fn)
 {
     Buf body, text;
     int frame;
-    Obj *pend_main_var[2];
+    Obj *pend_main_var[3];
     int npend_main = 0;
     memset(&body, 0, sizeof body);
     memset(&text, 0, sizeof text);
@@ -1911,7 +1913,12 @@ void gen_function_text(Obj *fn)
             emit("mov [BP%+d], R0", fn->main_argc_off);
             emit("mov R0, %d", opt_null_value);
             emit("mov [BP%+d], R0", fn->main_argv_off);
-            buf_printf(&text, "\x01H%d,%d\x02", fn->main_argc_off, fn->main_argv_off);
+            if (fn->main_envp_off) {
+                emit("mov R0, %d", opt_null_value);
+                emit("mov [BP%+d], R0", fn->main_envp_off);
+                buf_printf(&text, "\x01H%d,%d,%d\x02", fn->main_argc_off, fn->main_argv_off, fn->main_envp_off);
+            } else
+                buf_printf(&text, "\x01H%d,%d\x02", fn->main_argc_off, fn->main_argv_off);
         }
         if (opt_debug_info) {
             /* the parameters live at BP+2.. once the frame is set up; the entry function's are locals (argc, argv) */
@@ -1920,7 +1927,7 @@ void gen_function_text(Obj *fn)
                 dbg_var(p);
             if (fn->main_args)
                 for (p = fn->locals; p; p = p->next)       /* newest first: the order is the reverse of the declaration */
-                    if (npend_main < 2 && p->is_local && !p->is_param && (p->offset == fn->main_argc_off || p->offset == fn->main_argv_off))
+                    if (npend_main < 3 && p->is_local && !p->is_param && (p->offset == fn->main_argc_off || p->offset == fn->main_argv_off || (fn->main_envp_off && p->offset == fn->main_envp_off)))
                         pend_main_var[npend_main++] = p;
             while (npend_main > 0)
                 dbg_var(pend_main_var[--npend_main]);
