@@ -8,7 +8,9 @@
 
 /* ------------------------------------------------------------------ malloc
  * Blocks follow each other in [heap_start, heap_end]; each has a header of three words: its payload size, whether it
- * is free, and the block before it.  Next fit, split on allocation, merge with both neighbours on free.
+ * is free, and the block before it.  Split on allocation, merge with both neighbours on free (two neighbours are never both
+ * free).  The free blocks are also on a list, linked through their payload, so a search looks at the holes and not at every block;
+ * the smallest hole that fits is taken (best fit), which keeps the heap from growing while there is room in it.
  *
  * Where the heap is:
  *   - a fixed region, when the program (or a harness) called v32_set_heap, or when there is no kernel: by default all RAM
@@ -16,7 +18,10 @@
  *   - grown on demand with sbrk, when there is a kernel (v32nix) and nobody set a region.  The heap then starts empty at the
  *     break and grows by at least GROW_WORDS at a time; a free block at the end of at least TRIM_WORDS is given back.  Under a
  *     window-and-swap kernel the break is what moves at every switch, so a program's image is the heap it uses, not the heap
- *     it might use (v32nix D46). */
+ *     it might use (v32nix D46).
+ *
+ * (Until 2026-11 the search was next-fit over all blocks, limited to 64 of them in sbrk mode so that it stayed linear; holes further
+ * back were never reused and v32as's heap on v32nix grew to 1.4 times what it holds.) */
 
 typedef struct blk {
     int size;
@@ -24,6 +29,7 @@ typedef struct blk {
     struct blk *prev;
 } blk;
 #define HDR 3
+#define MINPAY 2                    /* a free block's payload holds the two links of the free list */
 #define GROW_WORDS 4096
 #define TRIM_WORDS 16384
 
@@ -31,9 +37,12 @@ static int *heap_start = (int *)(1 * 1024 * 1024);
 static int *heap_end = (int *)(4 * 1024 * 1024 - 256 * 1024 - 1);        /* the last 256K words are the stack */
 static blk *first;
 static blk *last;           /* the block at the end of the heap */
-static blk *rover;          /* where the last search ended: next-fit, so allocating many small blocks stays linear */
+static blk *flist;          /* the free blocks: the first one; payload word 0 = the next one, word 1 = the one before */
 static int heap_fixed;      /* v32_set_heap was called */
 static int heap_mode;       /* 0 = not decided yet, 1 = fixed region, 2 = sbrk */
+
+#define FNEXT(b) (((blk **)((int *)(b) + HDR))[0])
+#define FPREV(b) (((blk **)((int *)(b) + HDR))[1])
 
 int __v32_have_kernel(void);
 void *sbrk(int increment);
@@ -42,7 +51,7 @@ void v32_set_heap(void *start, void *end)
 {
     heap_start = (int *)start;
     heap_end = (int *)end;
-    first = last = rover = NULL;
+    first = last = flist = NULL;
     heap_fixed = 1;
     heap_mode = 0;
 }
@@ -53,6 +62,25 @@ static blk *next_of(blk *b)
     return n + HDR <= heap_end ? (blk *)n : NULL;
 }
 
+static void fl_add(blk *b)
+{
+    FNEXT(b) = flist;
+    FPREV(b) = NULL;
+    if (flist)
+        FPREV(flist) = b;
+    flist = b;
+}
+
+static void fl_del(blk *b)
+{
+    if (FPREV(b))
+        FNEXT(FPREV(b)) = FNEXT(b);
+    else
+        flist = FNEXT(b);
+    if (FNEXT(b))
+        FPREV(FNEXT(b)) = FPREV(b);
+}
+
 static void heap_init(void)
 {
     if (!heap_fixed && __v32_have_kernel()) {
@@ -61,7 +89,7 @@ static void heap_init(void)
             heap_mode = 2;                  /* empty until the first malloc grows it */
             heap_start = brk;
             heap_end = brk - 1;
-            first = last = rover = NULL;
+            first = last = flist = NULL;
             return;
         }
     }
@@ -70,7 +98,9 @@ static void heap_init(void)
     first->size = (heap_end - heap_start + 1) - HDR;
     first->free = 1;
     first->prev = NULL;
-    last = rover = first;
+    last = first;
+    flist = NULL;
+    fl_add(first);
 }
 
 /* sbrk mode: make room for a block of n words at the end; 1 if done */
@@ -108,7 +138,7 @@ static int heap_grow(int n)
         }
     }
     if (last && last->free) {
-        last->size += want;
+        last->size += want;                 /* (already on the free list) */
     } else {
         blk *b = (blk *)(heap_end + 1);
         b->size = want - HDR;
@@ -117,10 +147,9 @@ static int heap_grow(int n)
         if (!first)
             first = b;
         last = b;
+        fl_add(b);
     }
     heap_end += want;
-    if (!rover)
-        rover = first;
     return 1;
 }
 
@@ -137,9 +166,11 @@ static void heap_trim(void)
     heap_end -= give;
 }
 
+/* Cut a block that is not on the free list (a used one, or one just taken off it) to n words; what is left becomes a free block, joined
+ * to the free block behind it if there is one. */
 static void carve(blk *b, int n)
 {
-    if (b->size >= n + HDR + 1) {
+    if (b->size >= n + HDR + MINPAY) {
         blk *rest = (blk *)((int *)b + HDR + n);
         blk *after;
         rest->size = b->size - n - HDR;
@@ -147,77 +178,65 @@ static void carve(blk *b, int n)
         rest->prev = b;
         b->size = n;
         after = next_of(rest);
+        if (after && after->free) {
+            fl_del(after);
+            if (last == after)
+                last = rest;
+            rest->size += HDR + after->size;
+            after = next_of(rest);
+        }
         if (after)
             after->prev = rest;
         if (last == b)
             last = rest;
+        fl_add(rest);
     }
 }
 
-/* next fit from rover, looking at no more than `limit` blocks (0: all of them) */
-static void *find(int n, int limit)
+/* the smallest free block of at least n words (an exact fit ends the search), or NULL */
+static blk *best_fit(int n)
 {
-    blk *b = rover;
-    int seen = 0;
-    if (!b)
-        return NULL;
-    do {
-        if (limit && ++seen > limit)
-            return NULL;
-        if (b->free && b->size >= n) {
-            blk *nx;
-            carve(b, n);
-            b->free = 0;
-            nx = next_of(b);
-            rover = nx ? nx : first;
-            return (int *)b + HDR;
+    blk *b, *best = NULL;
+    for (b = flist; b; b = FNEXT(b)) {
+        if (b->size >= n && (!best || b->size < best->size)) {
+            best = b;
+            if (b->size == n)
+                break;
         }
-        b = next_of(b);
-        if (!b)
-            b = first;
-    } while (b != rover);
-    return NULL;
+    }
+    return best;
 }
-
-/* With the heap grown on demand, most allocations fit nowhere but at the end; a search of every block before each growth made
- * malloc quadratic (v32as on v32nix spent a third of its time here).  So: a short next-fit search, then the free block at the end,
- * then growth, and a search of everything only before giving up. */
-#define FIND_LIMIT 64
 
 void *malloc(size_t n)
 {
-    void *p;
+    blk *b;
     if (!heap_mode)
         heap_init();
-    if (n == 0)
-        n = 1;
-    p = find((int)n, heap_mode == 2 ? FIND_LIMIT : 0);
-    if (!p && heap_mode == 2 && last && last->free && last->size >= (int)n) {
-        rover = last;
-        p = find((int)n, 1);
-    }
-    if (!p && heap_grow((int)n)) {
-        rover = last;                       /* the new room is at the end */
-        p = find((int)n, 1);
-    }
-    if (!p && heap_mode == 2)
-        p = find((int)n, 0);                /* the heap cannot grow: any hole that fits */
-    if (!p)
+    if (n < MINPAY)
+        n = MINPAY;
+    b = best_fit((int)n);
+    if (!b && heap_grow((int)n))
+        b = best_fit((int)n);
+    if (!b) {
         errno = ENOMEM;
-    return p;
+        return NULL;
+    }
+    fl_del(b);
+    carve(b, (int)n);
+    b->free = 0;
+    return (int *)b + HDR;
 }
 
 void free(void *p)
 {
-    blk *b, *nx;
+    blk *b, *nx, *pv;
     if (!p)
         return;
     b = (blk *)((int *)p - HDR);
     b->free = 1;
     nx = next_of(b);
     if (nx && nx->free) {
-        if (rover == nx)
-            rover = b;
+        fl_del(nx);
         if (last == nx)
             last = b;
         b->size += HDR + nx->size;
@@ -225,19 +244,18 @@ void free(void *p)
         if (nx)
             nx->prev = b;
     }
-    if (b->prev && b->prev->free) {
-        if (rover == b)
-            rover = b->prev;
+    pv = b->prev;
+    if (pv && pv->free) {
         if (last == b)
-            last = b->prev;
-        b->prev->size += HDR + b->size;
-        nx = next_of(b->prev);
+            last = pv;
+        pv->size += HDR + b->size;          /* pv is on the list already */
+        nx = next_of(pv);
         if (nx)
-            nx->prev = b->prev;
-        b = b->prev;
+            nx->prev = pv;
+        b = pv;
+    } else {
+        fl_add(b);
     }
-    if (b < rover)
-        rover = b;                          /* the earliest hole is searched first again */
     if (b == last)
         heap_trim();
 }
@@ -256,9 +274,49 @@ void *calloc(size_t count, size_t size)
     return p;
 }
 
+/* Make the used block b hold n words by merging it with the free blocks next to it, without a second allocation: the free block after
+ * it (it grows in place), and the free block before it (the data slides down).  Returns the payload, or NULL when the neighbours are
+ * too small.  malloc + copy + free needs the old and the new block at once and, at the end of an sbrk heap, grows the heap by a whole new
+ * block while the hole below stays empty (v32as on v32nix: a buffer growing past a hole left by an earlier one). */
+static void *merge_here(blk *b, int n)
+{
+    blk *nx = next_of(b), *pv = b->prev, *after;
+    int fwd = nx && nx->free ? HDR + nx->size : 0;
+    int back = pv && pv->free ? HDR + pv->size : 0;
+    int len = b->size;
+    if (len + fwd >= n)
+        back = 0;                           /* the block does not have to move */
+    else if (len + fwd + back < n)
+        return NULL;
+    if (fwd) {
+        fl_del(nx);
+        if (last == nx)
+            last = b;
+        b->size += fwd;
+        after = next_of(b);
+        if (after)
+            after->prev = b;
+    }
+    if (back) {
+        int total = pv->size + HDR + b->size;
+        fl_del(pv);
+        memmove((int *)pv + HDR, (int *)b + HDR, len);      /* b's header is overwritten: everything it held is in locals */
+        if (last == b)
+            last = pv;
+        pv->size = total;
+        pv->free = 0;
+        after = next_of(pv);
+        if (after)
+            after->prev = pv;
+        b = pv;
+    }
+    carve(b, n);
+    return (int *)b + HDR;
+}
+
 void *realloc(void *p, size_t n)
 {
-    blk *b, *nx;
+    blk *b, *nx, *pv;
     void *q;
     if (!p)
         return malloc(n);
@@ -266,31 +324,31 @@ void *realloc(void *p, size_t n)
         free(p);
         return NULL;
     }
+    if (n < MINPAY)
+        n = MINPAY;
     b = (blk *)((int *)p - HDR);
     if (b->size >= (int)n) {
-        carve(b, n);
+        carve(b, (int)n);
+        if (last && last->free)
+            heap_trim();                    /* the tail that was cut off may be the end of the heap */
         return p;
     }
+    q = merge_here(b, (int)n);
+    if (q)
+        return q;
     nx = next_of(b);
-    if (heap_mode == 2 && (!nx || (nx->free && !next_of(nx)) ) &&
-        !(nx && b->size + HDR + nx->size >= (int)n)) {
-        /* sbrk mode, the block is the last one (or only a free block follows it): grow the heap behind it, in place, instead of
-         * malloc + copy, which needs the old and the new block at once (a buffer that doubles: v32as reading its input) */
-        if (heap_grow((int)n - b->size))
-            nx = next_of(b);
-    }
-    if (nx && nx->free && b->size + HDR + nx->size >= (int)n) {
-        blk *after;
-        if (rover == nx)
-            rover = b;
-        if (last == nx)
-            last = b;
-        b->size += HDR + nx->size;
-        after = next_of(b);
-        if (after)
-            after->prev = b;
-        carve(b, n);
-        return p;
+    pv = b->prev;
+    if (heap_mode == 2 && (!nx || (nx->free && !next_of(nx)))) {
+        /* sbrk mode, the block is the last one (or only a free block follows it): grow the heap behind it, and merge, instead of
+         * malloc + copy (a buffer that doubles: v32as reading its input).  A free block before it is used first: only the rest is grown. */
+        int need = (int)n - b->size - (pv && pv->free ? HDR + pv->size : 0);
+        if (need < 1)
+            need = 1;
+        if (heap_grow(need)) {
+            q = merge_here(b, (int)n);
+            if (q)
+                return q;
+        }
     }
     q = malloc(n);
     if (!q)

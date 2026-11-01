@@ -45,6 +45,7 @@ int main(void)
     free(p);
     r = malloc(5);
     CHECK(r == p);                                          /* the freed block is reused */
+    for (i = 0; i < 5; i++) r[i] = i;                       /* (a freed block's first words belong to the allocator) */
     r = realloc(r, 40);
     CHECK(r && r[0] == 0 && r[4] == 4);
     free(q);
