@@ -118,6 +118,30 @@ struct group *getgrent(void)
     return NULL;
 }
 
+/* initgroups: the groups that list `user` as a member, plus `group`, become the process's supplementary groups (needs the superuser; at most 16) */
+int initgroups(const char *user, gid_t group)
+{
+    gid_t list[16];
+    struct group *g;
+    int n = 0, i, j, seen;
+
+    list[n++] = group;
+    setgrent();
+    while ((g = getgrent()) != NULL && n < 16) {
+        seen = 0;
+        for (i = 0; g->gr_mem[i]; i++)
+            if (strcmp(g->gr_mem[i], user) == 0)
+                seen = 1;
+        for (j = 0; j < n; j++)
+            if (list[j] == g->gr_gid)
+                seen = 0;
+        if (seen)
+            list[n++] = g->gr_gid;
+    }
+    endgrent();
+    return setgroups(n, list);
+}
+
 struct group *getgrnam(const char *name)
 {
     struct group *g;

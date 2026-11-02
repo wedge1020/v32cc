@@ -77,5 +77,10 @@
 #define SYS_setpgid   67
 #define SYS_setsid    68
 #define SYS_nice      69
+/* 70 is v32nix's yield; 71..74 are v32nix's (D61): the effective ids alone, and the supplementary groups */
+#define SYS_seteuid   71
+#define SYS_setegid   72
+#define SYS_getgroups 73                /* getgroups(n, list): the count; n = 0 only counts */
+#define SYS_setgroups 74                /* setgroups(n, list): the superuser only */
 
 #endif

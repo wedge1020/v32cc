@@ -62,6 +62,9 @@ gid_t getgid(void);
 gid_t getegid(void);
 int setuid(uid_t uid);
 int setgid(gid_t gid);
+int seteuid(uid_t uid);                 /* the effective user only (v32nix D61: root, or the real, effective or saved id) */
+int setegid(gid_t gid);
+int getgroups(int size, gid_t list[]);  /* the supplementary groups: their number; size 0 only counts */
 char *getlogin(void);
 int nice(int inc);
 extern char **environ;

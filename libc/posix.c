@@ -302,6 +302,15 @@ gid_t getgid(void)  { if (!__v32_have_kernel()) return 0; return SYS(SYS_getgid,
 gid_t getegid(void) { if (!__v32_have_kernel()) return 0; return SYS(SYS_getegid, 0, 0, 0); }
 int setuid(uid_t uid) { NOKERNEL(-1); return CALL(EPERM, SYS_setuid, uid, 0, 0); }
 int setgid(gid_t gid) { NOKERNEL(-1); return CALL(EPERM, SYS_setgid, gid, 0, 0); }
+int seteuid(uid_t uid) { NOKERNEL(-1); return CALL(EPERM, SYS_seteuid, uid, 0, 0); }
+int setegid(gid_t gid) { NOKERNEL(-1); return CALL(EPERM, SYS_setegid, gid, 0, 0); }
+int getgroups(int size, gid_t list[])
+{
+    if (!__v32_have_kernel())
+        return 0;
+    return CALL(EINVAL, SYS_getgroups, size, list, 0);
+}
+int setgroups(int size, const gid_t *list) { NOKERNEL(-1); return CALL(EPERM, SYS_setgroups, size, list, 0); }
 int nice(int inc)     { NOKERNEL(-1); return CALL(EPERM, SYS_nice, inc, 0, 0); }
 
 void _exit(int status)

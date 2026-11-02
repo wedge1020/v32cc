@@ -13,4 +13,6 @@ struct group *getgrgid(gid_t gid);
 struct group *getgrent(void);
 void setgrent(void);
 void endgrent(void);
+int setgroups(int size, const gid_t *list);         /* the superuser only (v32nix D61) */
+int initgroups(const char *user, gid_t group);      /* the groups of /etc/group that list user as a member, plus group; needs the superuser */
 #endif
