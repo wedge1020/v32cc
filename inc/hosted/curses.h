@@ -8,15 +8,16 @@
  *  v32term_key_source (the on-screen keyboard unless the program installs
  *  its own mapping).
  *
- *  Declarations only; the code is in v32curses.c, which the program's one
- *  translation unit #includes once, after <v32libc.c>.
+ *  Declarations only; the code is in libc/curses.c (the windows) over a back end: libc/curses_term.c (this
+ *  screen, in the standard libc.v32a) or libc/curses_tty.c (a terminal that understands cursor addressing, in the
+ *  v32nix flavour libc-v32nix.v32a).
  *
  *  What is here: initscr endwin isendwin, newwin subwin delwin mvwin,
  *  move/addch/addstr/printw/inch/clear/erase/clrtoeol/clrtobot/standout/
  *  standend/refresh/getch/getnstr and their w-, mv- and mvw- forms, box,
  *  touchwin, clearok, getyx/getmaxyx, unctrl, and the terminal-mode calls
- *  (raw, noecho, keypad, ...), which have nothing to do on a console and
- *  do nothing.
+ *  (raw, noecho, keypad, ...), which have nothing to do on a bare console and
+ *  set the termios of the tty under v32nix.
  *
  *  What is different from a real terminal:
  *    - a chtype is the character plus A_STANDOUT (reverse video) and an
@@ -52,6 +53,23 @@ typedef int chtype;
 
 #define KEY_BACKSPACE 8
 #define KEY_ENTER     '\n'
+
+/* What getch() returns for the special keys once keypad() is on, on the tty back end (v32nix's console sends them as
+ * ESC [ A..D, H, F, n~ and ESC O P..S).  The values are ncurses'. */
+#define KEY_MIN       0401
+#define KEY_DOWN      0402
+#define KEY_UP        0403
+#define KEY_LEFT      0404
+#define KEY_RIGHT     0405
+#define KEY_HOME      0406
+#define KEY_F0        0410
+#define KEY_F(n)      (KEY_F0 + (n))
+#define KEY_DC        0512              /* Delete */
+#define KEY_IC        0513              /* Insert */
+#define KEY_NPAGE     0522              /* Page Down */
+#define KEY_PPAGE     0523              /* Page Up */
+#define KEY_END       0550
+#define KEY_MAX       0777
 
 typedef struct _win_st {
     int _cury, _curx;       /* cursor */
@@ -156,8 +174,23 @@ int killchar(void);
 #define getmaxx(win)          ((win)->_maxx)
 #define getbegyx(win, y, x)   (y = (win)->_begy, x = (win)->_begx)
 
-/* Terminal modes: nothing to switch on a console. */
-#define curs_set(v)           (1)
+/* Terminal modes.  On a bare cartridge (the v32term back end) they have nothing to switch; under v32nix (the tty
+ * back end, libc-v32nix.v32a) they set the console's termios.  nodelay() and keypad() are global here, not per window. */
+int cbreak(void);
+int nocbreak(void);
+int crmode(void);
+int nocrmode(void);
+int raw(void);
+int noraw(void);
+int echo(void);
+int noecho(void);
+int nl(void);
+int nonl(void);
+int nodelay(WINDOW *win, int flag);     /* getch() returns ERR at once when no key is waiting */
+int halfdelay(int tenths);              /* getch() waits at most tenths/10 s (1..255), then returns ERR; implies cbreak */
+int keypad(WINDOW *win, int flag);      /* getch() returns KEY_UP ... for the console's escape sequences */
+int curs_set(int visibility);           /* 0, 1 or 2; returns the previous setting */
+
 #define attrset(a)            (stdscr->_attrs = (a), OK)
 #define wattrset(w, a)        ((w)->_attrs = (a), OK)
 #define addnstr(s, n)         waddnstr(stdscr, s, n)
@@ -165,22 +198,9 @@ int killchar(void);
 #define delch()               wdelch(stdscr)
 #define mvinsch(y, x, c)      (wmove(stdscr, y, x), winsch(stdscr, c))
 #define mvdelch(y, x)         (wmove(stdscr, y, x), wdelch(stdscr))
-#define raw()                 (OK)
-#define noraw()               (OK)
-#define cbreak()              (OK)
-#define nocbreak()            (OK)
-#define crmode()              (OK)
-#define nocrmode()            (OK)
-#define echo()                (OK)
-#define noecho()              (OK)
-#define nl()                  (OK)
-#define nonl()                (OK)
-#define keypad(win, flag)     (OK)
 #define idlok(win, flag)      (OK)
 #define leaveok(win, flag)    (OK)
 #define scrollok(win, flag)   (OK)
-#define nodelay(win, flag)    (OK)
 #define typeahead(fd)         (OK)
-#define halfdelay(tenths)     (OK)
 
 #endif /* V32_CURSES_H */

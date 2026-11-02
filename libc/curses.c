@@ -1,8 +1,10 @@
-/* curses.c -- curses on the v32term screen; see inc/hosted/curses.h.  Linked only by programs that use it. */
+/* curses.c -- curses: windows of characters over a back end (curses_be.h); see inc/hosted/curses.h.  Linked only by
+ * programs that use it. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdarg.h>
 #include <curses.h>
+#include "curses_be.h"
 
 WINDOW *stdscr = NULL;
 WINDOW *curscr = NULL;
@@ -11,6 +13,16 @@ int COLS = V32TERM_COLS;
 
 int (*curses_ink_hook)(WINDOW *win, int y, int x, int ch) = NULL;
 WINDOW *curses_shown = NULL;
+
+/* the terminal modes (curses_be.h): the calls below set them, the back end applies them */
+int curses_m_cbreak = 0;
+int curses_m_raw = 0;
+int curses_m_echo = 1;
+int curses_m_nl = -1;
+int curses_m_nodelay = 0;
+int curses_m_delay = 0;
+int curses_m_keypad = 0;
+static int curses_cursor = 1;
 
 static int curses_ended = 1;
 static int curses_clear_next = 0;       /* clearok(curscr): wipe the screen at the next refresh */
@@ -120,8 +132,10 @@ int mvwin(WINDOW *win, int y, int x)
 
 WINDOW *initscr(void)
 {
-    v32term_init();
-    v32term_clear();
+    if (curses_be_init() < 0)
+        return NULL;
+    curses_be_resume();
+    curses_be_clear();
     if (stdscr == NULL)
         stdscr = newwin(LINES, COLS, 0, 0);
     if (curscr == NULL) {
@@ -149,11 +163,7 @@ WINDOW *initscr(void)
 int endwin(void)
 {
     curses_ended = 1;
-    /* like a terminal leaving curses mode: the picture stays, and plain
-     * output continues from the bottom line */
-    v32term_goto(V32TERM_ROWS - 1, 0);
-    v32term_attr(0);
-    v32term_flush();
+    curses_be_end();
     return OK;
 }
 
@@ -376,27 +386,24 @@ int clearok(WINDOW *win, int flag)
 /* Makes the screen match the window. Only rows changed since the last
  * refresh are copied -- which is why a program must touchwin() a window
  * that another one was drawn over, exactly as on a real terminal. */
-int wrefresh(WINDOW *win)
+static void curses_refresh_one(WINDOW *win)
 {
     int y, x, cell, ink;
     chtype *row;
 
-    if (win == NULL)
-        return ERR;
-    curses_ended = 0;
     if (win == curscr) {
         /* "redraw the screen as curses believes it is" */
-        v32term_redraw();
-        v32term_flush();
-        return OK;
+        curses_be_redraw();
+        curses_be_flush(curscr->_cury, curscr->_curx);
+        return;
     }
     if (curses_clear_next || win->_clear) {
         if (curses_clear_next || (win->_maxy == LINES && win->_maxx == COLS))
-            v32term_clear();
+            curses_be_clear();
         curses_clear_next = 0;
         win->_clear = 0;
         curses_touch_all(win);
-        v32term_redraw();
+        curses_be_redraw();
     }
     for (y = 0; y < win->_maxy; y++) {
         if (!win->_dirty[y])
@@ -411,14 +418,54 @@ int wrefresh(WINDOW *win)
                 if (ink >= 0)
                     cell = (cell & ~V32TERM_COLOR) | V32TERM_INK(ink);
             }
-            v32term_set(win->_begy + y, win->_begx + x, cell);
+            curses_be_set(win->_begy + y, win->_begx + x, cell);
         }
     }
     if (curscr != NULL) {
         curscr->_cury = win->_begy + win->_cury;
         curscr->_curx = win->_begx + win->_curx;
     }
-    v32term_flush();
+    curses_be_flush(win->_begy + win->_cury, win->_begx + win->_curx);
+}
+
+/* A signal handler may call refresh() while the program is inside one (bounce draws from SIGALRM).  The state a refresh
+ * builds -- the back end's picture, the rows' dirty flags -- is not re-entrant, so a refresh that arrives during another is
+ * only noted, and the outer one performs it when it has finished.  (A handler runs when a system call returns, which is
+ * inside curses_refresh_one, never between the check of the queue and the clearing of in_refresh.) */
+#define CURSES_PENDING 4
+static int curses_in_refresh;
+static WINDOW *curses_pending[CURSES_PENDING];
+static int curses_pending_head, curses_pending_tail;
+
+int wrefresh(WINDOW *win)
+{
+    int k;
+
+    if (win == NULL)
+        return ERR;
+    if (curses_in_refresh) {
+        for (k = curses_pending_head; k != curses_pending_tail; k = (k + 1) % CURSES_PENDING)
+            if (curses_pending[k] == win)
+                return OK;
+        if ((curses_pending_tail + 1) % CURSES_PENDING != curses_pending_head) {
+            curses_pending[curses_pending_tail] = win;
+            curses_pending_tail = (curses_pending_tail + 1) % CURSES_PENDING;
+        }
+        /* a full queue loses nothing: the rows stay dirty for the next refresh */
+        return OK;
+    }
+    curses_in_refresh = 1;
+    if (curses_ended) {
+        curses_ended = 0;
+        curses_be_resume();
+    }
+    curses_refresh_one(win);
+    while (curses_pending_head != curses_pending_tail) {
+        win = curses_pending[curses_pending_head];
+        curses_pending_head = (curses_pending_head + 1) % CURSES_PENDING;
+        curses_refresh_one(win);
+    }
+    curses_in_refresh = 0;
     return OK;
 }
 
@@ -462,21 +509,40 @@ chtype mvwinch(WINDOW *win, int y, int x)
     return winch(win);
 }
 
-int wgetch(WINDOW *win)
+static int curses_getkey(WINDOW *win)
 {
     wrefresh(win);
-    return v32term_getkey();
+    return curses_be_getkey();
 }
 
-/* Reads a line into buf, echoing it in the window. Backspace edits. */
+int wgetch(WINDOW *win)
+{
+    int c = curses_getkey(win);
+
+    /* a terminal back end has switched the terminal's echo off: curses shows the key itself, as it does everywhere */
+    if (curses_be_echoes && curses_m_echo && c >= 0 && c < 256 && c != 8 && c != 127) {
+        waddch(win, (chtype)c);
+        wrefresh(win);
+    }
+    return c;
+}
+
+/* Reads a line into buf, echoing it in the window. Backspace edits.  Keys arrive one at a time while it runs, and the
+ * function keys are decoded (and ignored), whatever the program set. */
 int wgetnstr(WINDOW *win, char *buf, int n)
 {
     int len = 0;
     int c;
+    int cbreak_was = curses_m_cbreak, nodelay_was = curses_m_nodelay, delay_was = curses_m_delay, keypad_was = curses_m_keypad;
 
+    curses_m_cbreak = 1;
+    curses_m_nodelay = 0;
+    curses_m_delay = 0;
+    curses_m_keypad = 1;
+    curses_be_modes();
     for (;;) {
-        c = wgetch(win);
-        if (c == '\n' || c == '\r' || c == V32KEY_ESC)
+        c = curses_getkey(win);
+        if (c == ERR || c == '\n' || c == '\r' || c == V32KEY_ESC)
             break;
         if (c == KEY_BACKSPACE || c == 127) {
             if (len > 0 && win->_curx > 0) {
@@ -492,6 +558,11 @@ int wgetnstr(WINDOW *win, char *buf, int n)
         }
     }
     buf[len] = '\0';
+    curses_m_cbreak = cbreak_was;
+    curses_m_nodelay = nodelay_was;
+    curses_m_delay = delay_was;
+    curses_m_keypad = keypad_was;
+    curses_be_modes();
     wrefresh(win);
     return OK;
 }
@@ -521,7 +592,7 @@ int mvcur(int old_y, int old_x, int new_y, int new_x)
 {
     old_y = old_y;
     old_x = old_x;
-    v32term_goto(new_y, new_x);
+    curses_be_goto(new_y, new_x);
     return OK;
 }
 
@@ -532,6 +603,7 @@ int beep(void)
 
 int flushinp(void)
 {
+    curses_be_flushinp();
     return OK;
 }
 
@@ -557,9 +629,7 @@ int flash(void)
 
 int napms(int ms)
 {
-    int frames = (ms * 60 + 999) / 1000;
-    while (frames-- > 0)
-        v32term_frame();
+    curses_be_wait(ms);
     return OK;
 }
 
@@ -591,4 +661,107 @@ int wdelch(WINDOW *win)
         curses_put(win, win->_cury, x, win->_cells[win->_cury * win->_stride + x + 1]);
     curses_put(win, win->_cury, win->_maxx - 1, ' ');
     return OK;
+}
+
+/* ---- terminal modes -------------------------------------------------------------------------------------------- */
+
+int cbreak(void)
+{
+    curses_m_cbreak = 1;
+    curses_m_delay = 0;
+    curses_be_modes();
+    return OK;
+}
+
+int nocbreak(void)
+{
+    curses_m_cbreak = 0;
+    curses_m_delay = 0;
+    curses_be_modes();
+    return OK;
+}
+
+int crmode(void)
+{
+    return cbreak();
+}
+
+int nocrmode(void)
+{
+    return nocbreak();
+}
+
+int raw(void)
+{
+    curses_m_raw = 1;
+    curses_be_modes();
+    return OK;
+}
+
+int noraw(void)
+{
+    curses_m_raw = 0;
+    curses_be_modes();
+    return OK;
+}
+
+int echo(void)
+{
+    curses_m_echo = 1;
+    return OK;
+}
+
+int noecho(void)
+{
+    curses_m_echo = 0;
+    return OK;
+}
+
+int nl(void)
+{
+    curses_m_nl = 1;
+    curses_be_modes();
+    return OK;
+}
+
+int nonl(void)
+{
+    curses_m_nl = 0;
+    curses_be_modes();
+    return OK;
+}
+
+int nodelay(WINDOW *win, int flag)
+{
+    (void)win;
+    curses_m_nodelay = flag != 0;
+    return OK;
+}
+
+int halfdelay(int tenths)
+{
+    if (tenths < 1 || tenths > 255)
+        return ERR;
+    curses_m_cbreak = 1;
+    curses_m_delay = tenths;
+    curses_be_modes();
+    return OK;
+}
+
+int keypad(WINDOW *win, int flag)
+{
+    (void)win;
+    curses_m_keypad = flag != 0;
+    return OK;
+}
+
+int curs_set(int visibility)
+{
+    int was = curses_cursor;
+
+    if (visibility < 0 || visibility > 2)
+        return ERR;
+    curses_cursor = visibility;
+    curses_be_cursor(visibility);
+    return was;
 }

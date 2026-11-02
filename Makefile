@@ -1,6 +1,7 @@
 # v32cc: an alternate C compiler for the Vircon32 console
 #
-#   make              build bin/v32cc and the ISO C library (bin/lib/libc.v32a, libc-std.v32a)
+#   make              build bin/v32cc and the ISO C library (bin/lib/libc.v32a, libc-std.v32a; and for v32nix,
+#                     whose console is the kernel's: libc-v32nix.v32a, libc-v32nix-std.v32a -- curses on a tty, no v32term)
 #   make compiler     build only bin/v32cc (no C library)
 #   make libc         build only the C library archives (builds the compiler first)
 #   make debug        build the compiler with -g and no optimization
@@ -95,12 +96,18 @@ DEPS     = $(OBJS:.o=.d)
 
 # the ISO C library for --hosted: libc/*.c compiled by v32cc itself, once per assembly syntax
 LIBC_SRCS    = $(sort $(wildcard libc/*.c))
-LIBC_NAMES   = $(basename $(notdir $(LIBC_SRCS)))
+LIBC_ALL     = $(basename $(notdir $(LIBC_SRCS)))
+# a bare cartridge draws curses and the terminal itself (curses_term.c, term.c); under v32nix the kernel owns the console and
+# curses writes to the tty (curses_tty.c): the two libraries differ in those three files, no runtime switch
+LIBC_NAMES   = $(filter-out curses_tty,$(LIBC_ALL))
+LIBC_NIX_NAMES = $(filter-out term curses_term,$(LIBC_ALL))
 LIBC_OBJS    = $(addprefix $(BUILD)/libc/enhanced/,$(addsuffix .v32o,$(LIBC_NAMES)))
 LIBC_STD_OBJS= $(addprefix $(BUILD)/libc/standard/,$(addsuffix .v32o,$(LIBC_NAMES)))
+LIBC_NIX_OBJS     = $(addprefix $(BUILD)/libc/enhanced/,$(addsuffix .v32o,$(LIBC_NIX_NAMES)))
+LIBC_NIX_STD_OBJS = $(addprefix $(BUILD)/libc/standard/,$(addsuffix .v32o,$(LIBC_NIX_NAMES)))
 LIBC_HDRS    = $(filter-out $(INC)/v32cc.h,$(wildcard inc/*.h)) $(wildcard inc/hosted/*.h) \
                $(wildcard inc/hosted/*/*.h) $(wildcard inc/vircon32/*.h)
-LIBC_A       = $(LIBOUT)/libc.v32a $(LIBOUT)/libc-std.v32a
+LIBC_A       = $(LIBOUT)/libc.v32a $(LIBOUT)/libc-std.v32a $(LIBOUT)/libc-v32nix.v32a $(LIBOUT)/libc-v32nix-std.v32a
 
 V32CC        = $(BIN)/$(PROJ)
 
@@ -178,11 +185,19 @@ $(LIBOUT)/libc-std.v32a: $(LIBC_STD_OBJS) | $(V32CC)
 	@mkdir -p $(LIBOUT)
 	$(V32CC) --archive -o $@ $(LIBC_STD_OBJS)
 
-$(BUILD)/libc/enhanced/%.v32o: libc/%.c $(V32CC) $(LIBC_HDRS)
+$(LIBOUT)/libc-v32nix.v32a: $(LIBC_NIX_OBJS) | $(V32CC)
+	@mkdir -p $(LIBOUT)
+	$(V32CC) --archive -o $@ $(LIBC_NIX_OBJS)
+
+$(LIBOUT)/libc-v32nix-std.v32a: $(LIBC_NIX_STD_OBJS) | $(V32CC)
+	@mkdir -p $(LIBOUT)
+	$(V32CC) --archive -o $@ $(LIBC_NIX_STD_OBJS)
+
+$(BUILD)/libc/enhanced/%.v32o: libc/%.c $(V32CC) $(LIBC_HDRS) $(wildcard libc/*.h)
 	@mkdir -p $(dir $@)
 	$(V32CC) -c --hosted --null 0 -w $< -o $@
 
-$(BUILD)/libc/standard/%.v32o: libc/%.c $(V32CC) $(LIBC_HDRS)
+$(BUILD)/libc/standard/%.v32o: libc/%.c $(V32CC) $(LIBC_HDRS) $(wildcard libc/*.h)
 	@mkdir -p $(dir $@)
 	$(V32CC) -c --hosted --null 0 --standard -w $< -o $@
 

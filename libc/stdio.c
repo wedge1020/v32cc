@@ -272,6 +272,14 @@ static int fd_putc(int c, FILE *f)
     return c;
 }
 
+/* is this stream a terminal?  (asked of the kernel once) */
+static int fd_istty(FILE *f)
+{
+    if (!f->tty)
+        f->tty = fd_is_tty(f->fd) ? 1 : 2;
+    return f->tty == 1;
+}
+
 static int fd_getc(FILE *f)
 {
     int n;
@@ -283,8 +291,8 @@ static int fd_getc(FILE *f)
     if (f->wlen)
         fd_flush(f);
     if (f->rpos >= f->rlen) {
-        if (f->fd == 0 && __v32_stdio[1].kind == 5)
-            fd_flush(&__v32_stdio[1]);              /* a prompt must be seen before the answer is waited for */
+        if (f->fd == 0 || fd_istty(f))
+            fd_flush_all();                         /* a prompt must be seen before the answer is waited for */
         if (!f->buf) {
             f->bmode = f->bmode == _IONBF ? _IONBF : _IOFBF;
             f->buf = (int *)malloc(FDBUF);

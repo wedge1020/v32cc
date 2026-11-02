@@ -146,6 +146,8 @@ static void usage(void)
     puts("                  --rom-xml is, next to the first source (or in its parent for a src/ + obj/ layout); run them from there.");
     puts("                  --no-build-scripts turns it off, --build-script-dir=DIR chooses the directory, --assembler=CMD the assembler");
     puts("  --hosted        ISO C library: its headers come before the stock Vircon32 ones, libc.v32a is linked");
+    puts("  --hosted-libc=NAME  --hosted with a flavour of the library: libc-NAME.v32a (libc-NAME-std.v32a for --standard);");
+    puts("                  v32nix is the library for programs run under the v32nix kernel (curses on its tty, no v32term)");
     puts("  --freestanding  Neither the stock Vircon32 headers nor the ISO C library");
     puts("  --nostdinc      Do not search the compiler's include directory");
     puts("  --null <value>  Value of NULL and of the constant 0 as a pointer; a pointer is true when it differs from it (default -1, as in the stock compiler)");
@@ -633,6 +635,7 @@ int main(int argc, char **argv)
     int compile_only = 0, make_archive = 0, opt_level = 0;
     const char *rom_xml = NULL;
     FILE *pp_out = NULL;
+    const char *hosted_libc = NULL;     /* --hosted-libc=NAME: libc-NAME.v32a, a flavour of the library (libc-v32nix for v32nix) */
     int null_given = 0, print_kept = 0, preprocess_only = 0, target_compat = 0;
     int build_scripts = 0;              /* 1: write them (also without --rom-xml); -1: never */
     const char *script_formats = "sh,bat", *script_dir_opt = NULL;
@@ -688,6 +691,7 @@ int main(int argc, char **argv)
         if (!strcmp(a, "--asm-syntax=enhanced")) { opt_asm_standard = 0; continue; }
         if (!strcmp(a, "--freestanding")) { opt_freestanding = 1; continue; }
         if (!strcmp(a, "--hosted")) { opt_hosted = 1; continue; }
+        if (!strncmp(a, "--hosted-libc=", 14) && a[14]) { opt_hosted = 1; hosted_libc = a + 14; continue; }
         if (!strcmp(a, "--yield-points")) { opt_yield_points = 1; continue; }
         if (!strcmp(a, "--yield-points=all")) { opt_yield_points = 1; opt_yield_loops = 0; continue; }
         if (!strcmp(a, "--yield-points=loops")) { opt_yield_points = 1; opt_yield_loops = 1; continue; }
@@ -848,6 +852,8 @@ int main(int argc, char **argv)
          * from main is exit() through the library's v32_main_exit */
         char *lib = NULL;
         const char *name = opt_asm_standard ? "libc-std.v32a" : "libc.v32a";
+        if (hosted_libc)
+            name = xformat(opt_asm_standard ? "libc-%s-std.v32a" : "libc-%s.v32a", hosted_libc);
         char *cand[3];
         int c;
         if (!null_given)

@@ -95,11 +95,31 @@ document in the style of the book, not copies.)
 | Threads | `threads.c` | `pthread.h`: mutexes work, `pthread_create` fails with `EAGAIN` | out of scope |
 | `select`, `poll`, ioctl | `select_demo.c` | `select poll FD_*` | `select`, `poll` |
 
-**Curses on v32nix.** `libc/curses.c` draws through `v32term`, which paints the screen directly: right for a cartridge
-without an operating system, wrong under a kernel that owns the console.  For v32nix the same curses needs a terminal back
-end that writes to the tty (cursor-addressing escape sequences, or a `TIOCSWINSZ`-style ioctl set the console driver
-understands).  The curses layer keeps its own cell grid, so only `v32term_set/flush` has to be replaced; this is the one
-piece of library work that waits for the kernel's console design.
+**Curses on v32nix** (v32nix's VC-1; docs/V32CC-PROPOSAL-CURSES.md there).  `libc/curses.c` is the windows and the
+mode calls, over a back end (`libc/curses_be.h`): `curses_term.c` draws on the `v32term` screen (a bare cartridge, `libc.v32a`
+and `libc-std.v32a`), `curses_tty.c` writes cursor-addressing escape sequences to descriptor 1 and reads descriptor 0 through
+termios (`libc-v32nix.v32a`, `libc-v32nix-std.v32a`: the same library without `term.o` and `curses_term.o`; no runtime switch).
+v32nix installs its flavour as `/usr/lib/libc.v32a`; to link against it here, `--hosted-libc=v32nix`.
+
+* Output: `ESC[y;xH`, `ESC[2J`, `ESC[0m`, `ESC[7m`, `ESC[?25l/h` and the characters, nothing else.  A refresh diffs the windows
+  against a copy of the screen (`LINES*COLS` from `TIOCGWINSZ`, 24x80 if the ioctl fails) and writes the changed runs in one
+  `write` (more only when more than 1024 words change); unchanged cells less than five apart are written again instead of moving the
+  cursor.  Colour is dropped; `A_REVERSE` is sent as `ESC[7m` and has no visible effect on the v32nix console in v1.
+* A refresh requested while another is under way (a `SIGALRM` handler: Molay's `bounce`) is queued and done by the outer one.
+* Input: `getch` retries `read` on `EINTR`; `ERR` for the end of the input, for `nodelay` with nothing waiting and for a `halfdelay`
+  time-out (a signal also ends that wait).  Waiting is `poll` (timeouts in ms); no `VMIN 0`/`O_NONBLOCK` is used.  With `keypad(TRUE)`
+  `ESC [ A..D H F n~` and `ESC O P..S` become `KEY_UP KEY_DOWN KEY_RIGHT KEY_LEFT KEY_HOME KEY_END KEY_IC KEY_DC KEY_PPAGE KEY_NPAGE
+  KEY_F(1..4)`; a bare ESC is told from a sequence with `FIONREAD` (the sequence arrives whole), and other sequences are dropped.
+* Modes: `initscr` saves the termios and always switches the tty's `ECHO` off; with `echo()` (the default) `getch` shows the key itself.
+  `cbreak`/`crmode` clear `ICANON`, `raw` also `ISIG` and `IXON`, `nl`/`nonl` set/clear `ICRNL` (untouched until asked), `endwin`
+  restores everything, puts the cursor on the last line and writes a newline; the next refresh starts curses mode again and repaints.
+  `getnstr` reads key by key whatever the mode.  `nodelay` and `keypad` are global, not per window.  On the cartridge back end all of
+  these calls only record the flags.
+* `signal()` keeps `SA_RESTART`; v32nix restarts the call.  Only `wgetch` retries on `EINTR`, not stdio (a `sigaction()` handler without
+  `SA_RESTART` is how a program interrupts a read).
+* stdio: before a blocking read from any terminal descriptor (not only fd 0) all output streams are flushed, so `more01`'s prompt shows.
+
+Tests: `tests/c/t_libc_curses_tty.c` (a fake console that parses the escape sequences, `HOSTED-LIBC=v32nix`), `t_libc_ttyflush.c`.
 
 ## 4. Inventory of what the library has
 

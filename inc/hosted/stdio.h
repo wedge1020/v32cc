@@ -20,6 +20,7 @@ typedef struct {
     int wlen;                   /*   ... and wlen are waiting to be written */
     int bmode;                  /*   _IOFBF, _IOLBF or _IONBF */
     int pid;                    /*   popen: the child */
+    int tty;                    /*   0 not asked yet, 1 the descriptor is a terminal, 2 it is not */
 } FILE;
 typedef int fpos_t;
 

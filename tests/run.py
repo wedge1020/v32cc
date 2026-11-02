@@ -171,6 +171,9 @@ def main():
 
         enhanced_only = any('ENHANCED-ONLY' in open(x).read(300) for x in srcs)
         hosted = ['--hosted'] if any('HOSTED' in open(x).read(200) for x in srcs) else []
+        fm = re.search(r'HOSTED-LIBC=(\w+)', ''.join(open(x).read(200) for x in srcs))
+        if fm:
+            hosted = ['--hosted-libc=' + fm.group(1)]       # a flavour of the library (libc-NAME.v32a)
         ym = re.search(r'YIELD(=\w+)?', ''.join(open(x).read(120) for x in srcs))
         hosted = hosted + (['--yield-points' + (ym.group(1) or '')] if ym else [])
         if not enhanced_only:

@@ -1,5 +1,11 @@
 # v32cc status snapshot (2026-10-24; additions 2026-10-27 below)
 
+2026-11-02 (v32nix's VC-1 / VC-3): curses is split into `libc/curses.c` (windows, mode calls, `refresh()` from a signal handler is queued)
+over a back end: `curses_term.c` (v32term, the bare cartridge) or `curses_tty.c` (escape sequences on fd 1, termios on fd 0: ECHO off,
+cbreak/raw/nl, `nodelay`/`halfdelay` by `poll`, `keypad` decoding, `FIONREAD` for a bare ESC).  A second library flavour,
+`bin/lib/libc-v32nix.v32a` (+ `-std`), has `curses_tty.o` and no `term.o`; `--hosted-libc=v32nix` links it.  `raw cbreak echo nl keypad
+nodelay halfdelay curs_set ...` are functions now, not macros.  stdio flushes all output before a blocking read from any tty.
+
 2026-10-27 (for v32nix's on-system toolchain, its D44-D46): `--data-after-text`; `V32A 2` archives (an index, objects cut into the
 pieces that link alone, members read on demand) and a linker that keeps function text packed and releases its scratch; `malloc` over
 `sbrk` under a kernel; `#line`; `<getopt.h>` (`getopt_long`), `realpath`, `truncf`, `roundf`, `int_least*_t`; the lazy predefined
