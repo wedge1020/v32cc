@@ -23,7 +23,7 @@
 #define V32CC_HAVE_REALPATH 1
 #endif
 
-#define V32CC_VERSION "20261101-dev"
+#define V32CC_VERSION "20261102-dev"
 
 typedef struct Type Type;
 typedef struct Node Node;
@@ -548,6 +548,7 @@ struct Image {
     Vec rom;                    /* live ROM objects: const data, strings, embedded files */
     Obj *entry;
     Obj *error_handler;
+    Obj *start_hook;            /* v32_startup(), called before main whatever its parameters are (a main(void) gets no v32_main_args call) */
     Obj *exit_hook;             /* v32_main_exit(status), called with main's value instead of halting */
     long ram_end;               /* first free RAM address after the globals */
 };

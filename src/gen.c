@@ -2383,6 +2383,7 @@ static Arena fn_scratch;               /* gen_image: one function at a time */
 void gen_image(Image *im, FILE *fp, const char *asm_path)
 {
     Obj *img_exit_hook = im->exit_hook;
+    Obj *img_start_hook = im->start_hook;
     Buf text;
     Buf pre;
     Buf init_fn;
@@ -2435,6 +2436,8 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
     buf_puts(&pre, "; program start section\n");
     if (any_init)
         buf_puts(&pre, "  call __global_scope_initialization\n");
+    if (img_start_hook)
+        buf_printf(&pre, "  call %s\n", img_start_hook->label);
     if (img_exit_hook)
         buf_printf(&pre, "  call %s\n  push R0\n  call %s\n  hlt\n\n", im->entry->label, img_exit_hook->label);
     else

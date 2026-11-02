@@ -291,6 +291,10 @@ Image *link_programs(Vec *programs)
         if (h && h->is_function && h->body)
             mark_live(h, &work);
     }
+    img->start_hook = map_get(&defs, "v32_startup");
+    if (img->start_hook && !(img->start_hook->is_function && img->start_hook->body))
+        img->start_hook = NULL;
+    mark_live(img->start_hook, &work);
     img->exit_hook = map_get(&defs, "v32_main_exit");
     if (img->exit_hook && !(img->exit_hook->is_function && img->exit_hook->body))
         img->exit_hook = NULL;
