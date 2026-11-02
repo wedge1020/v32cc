@@ -5,7 +5,7 @@ Vircon32 C dialect the stock `compile` tool reads (and ordinary C beyond it) and
 `v32as` or the stock `assemble`.
 
 ```
-make -C src                              # builds src/v32cc and the C library (lib/libc*.v32a); a C99 compiler and make are all it needs
+make                                     # builds bin/v32cc and the C library (bin/lib/libc*.v32a); a C99 compiler and make are all it needs
 v32cc game.c -o game.asm                 # one step, like `compile`
 v32cc -c a.c; v32cc -c b.c               # separate compilation: a.v32o, b.v32o
 v32cc a.v32o b.v32o libx.v32a -o game.asm
@@ -37,7 +37,12 @@ v32as game.asm                           # -> game.vbin
 * An **ISO C library** (`--hosted`): `string.h ctype.h stdlib.h stdio.h math.h time.h setjmp.h errno.h assert.h`, built by
   v32cc itself into an archive. There is no terminal or file system on the console, so `stdout` goes through a hook and
   files live in memory (see [inc/hosted/README.md](inc/hosted/README.md)), plus, for programs on the console, a text terminal,
-  curses, memory-card files and `scanf` (same file).
+  curses, memory-card files and `scanf` (same file). Under an operating system the library has a **POSIX layer** (system calls
+  through the kernel's gate; [docs/POSIX.md](docs/POSIX.md)).
+* **Two library flavours.** `libc.v32a` (and `libc-std.v32a` for `--standard`) is for the bare console: curses draws on the
+  `v32term` screen. `libc-v32nix.v32a` (and `-std`) is for programs run under the v32nix kernel: the same library without the
+  terminal, with curses writing cursor-addressing escape sequences to a tty and reading it through termios. Select it with
+  `--hosted-libc=v32nix`; there is no run-time switch. `make` builds all four.
 * **Self-hosting**: v32cc compiled by v32cc runs on the console (in the emulator) and compiles C files to the same objects
   as the host build (`tests/selfhost.py`).
 * Warnings have kinds (`--list-warnings`): `--warn-error` or `--warn-error=kind,-kind`, `-Wkind`, `-Wno-kind`. `--yield-points[=N]` inserts
@@ -56,6 +61,8 @@ V32_AS=bin/v32as ...                          # also builds everything in the en
 V32_SIM, V32_PACKROM, V32_BIOS ...            # also runs each test as a cartridge in v32sim
 tests/linkerr.py V32CC WORKDIR                # link diagnostics, ROM definition output
 tools/nixcheck.py ...                         # builds and tests v32nix with v32cc alone
+make check                                    # cheap: compiler, link diagnostics, stages, hints, debug info (no console needed)
+make test                                     # tests/run.py + tests/linkerr.py (needs the stock assemble and vrun)
 tests/selfhost.py V32CC V32AS VRUN WORKDIR    # the compiler, built by itself, compiles its own sources on the console
 tests/difftest.py STOCKBIN VRUN V32CC WORKDIR tests/stock/*.c   # against the stock compiler (needs its `compile`)
 ```
@@ -68,7 +75,9 @@ path) and `VRUN` is `tools/vrun` ([tools/build-vrun.sh](tools/build-vrun.sh), ag
 * [docs/DESIGN.md](docs/DESIGN.md): how the compiler works, the ABI, and the decisions behind it.
 * [docs/HINTS.md](docs/HINTS.md): `-O1` / `--emit-hints`, the `;@` comments that tell `v32opt` the calling convention, which frame words have their address taken, and which accesses are volatile; also what the source asks of the optimizer (`#pragma unroll` / `nounroll`, `inline`, `__attribute__((always_inline, hot, cold))`).
 * [docs/OBJECT-FORMAT.md](docs/OBJECT-FORMAT.md): objects, archives and how linking works.
-* [docs/TOOLS.md](docs/TOOLS.md): what v32cc needs from, and gives to, `v32as`, `v32sim`, `v32dos`, `v32nix`.
+* [docs/TOOLS.md](docs/TOOLS.md): what v32cc needs from, and gives to, `v32as`, `v32sim`, `V32DOS`, `v32nix`.
+* [docs/POSIX.md](docs/POSIX.md): the POSIX layer, and curses on the cartridge and on v32nix.
+* [docs/MEMORY.md](docs/MEMORY.md), [docs/STAGES.md](docs/STAGES.md), [docs/DEBUG.md](docs/DEBUG.md): memory use of the compiler, the three-stage pipeline, the `-g` debug output.
 * [NOTES.md](NOTES.md): status and the to-do list.
 
 Released under the license in [LICENSE](LICENSE).

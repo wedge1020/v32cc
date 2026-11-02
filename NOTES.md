@@ -45,7 +45,7 @@ TODO (in rough order of value):
 Known limits: int8_t..uint16_t wrap but still take a word; plain char/short do not wrap; long long is 32-bit; RAM assumed zeroed at start-up; division by zero
 traps on the CPU (infinity and NaN are made from bits).
 
-Build: make -C src (compiler and C library).  Tests: tests/run.py <assemble> <vrun> <v32cc> <workdir>  (see README.md).
+Build: make (compiler and C library; `make check` is the cheap self-test).  Tests: tests/run.py <assemble> <vrun> <v32cc> <workdir>  (see README.md).
 Test tools: `assemble` and `compile` (stock, ComputerSoftware/DevelopmentTools; SDL.h is only used for the base
 path, a 5-line stub header builds them; build only the files CMakeLists.txt lists), `vrun` (tools/build-vrun.sh),
 `packrom`, v32sim, v32as.
