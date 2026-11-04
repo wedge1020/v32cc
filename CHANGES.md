@@ -6,6 +6,10 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 
 ## 2026-11-04 (release audit)
 
+`-g` writes `;@src -` after the last instruction of every C function, so `v32as -g` ends a function's `;@var`/`;@scope` ranges there and
+no longer at the end of the program (`NAME.vbin.vars`); `docs/DEBUG.md` documents it and `#line N "file"` as the way to hand a front end's
+own file and line through `-g`; regression test in `tests/debuginfo.py` (`tests/debug_ranges.c`).
+
 Language: `_Generic`, `__builtin_types_compatible_p`, `typeof` family, `_Alignas` (ignored), `_Atomic(T)`, `[[attributes]]`,
 `nullptr`, `constexpr` (integers), digit separators, `u8`/`u`/`U` literals, `enum E : type`, `__VA_OPT__`, `_Pragma`, `__has_include`,
 `__STDC_NO_COMPLEX__/VLA/THREADS__`; new headers `stdalign.h stdnoreturn.h iso646.h uchar.h`; fixes: `# ## #` pasting, unsigned `#if`

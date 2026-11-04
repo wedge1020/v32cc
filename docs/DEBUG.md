@@ -8,6 +8,7 @@ result. The instructions are those of a build without `-g` (a test checks it); `
 ;@lang c                                   once, after ;@hints (or first): the language of the source
 ;@src -                                    the instructions that follow have no source (startup, the divide helper,
                                            __global_scope_initialization, a function from an object compiled without -g)
+                                           and written after the last instruction of every C function (see below)
 ;@src FILE:LINE                            the instructions that follow come from FILE line LINE
 ;@fn __function_f lines=7..15 ...          with --emit-hints too: the function's first and last line (the '}' )
 ;@var NAME loc=BP-3 type=int               NAME lives at BP-3 (words) from the next instruction on
@@ -21,6 +22,15 @@ result. The instructions are those of a build without `-g` (a test checks it); `
   closing brace, so a `step` from `return` lands on `}`. The instructions of `for` conditions and increments, and of the
   statement-expression parts of a statement, keep the line of the statement before them (statement granularity, as the spec
   says). `FILE` is the file of the statement's first token.
+* **`;@src -`** after every C function (after its last instruction, `ret`), so that what comes next, whether another function, the
+  divide helper or the read-only data, has no source and `v32as -g` ends the `;@var` and `;@scope` ranges of the function there.
+  Without it every variable's range in `NAME.vbin.vars` would run to the end of the program: `v32as` ends a function's ranges only at
+  a later `;@fn`, at a `;@src -` or at the end of the program. Two of them are never written in a row. A function from an object
+  gets it when it is written by the link, so a linked program ends its functions exactly as the one-step build does; it is a comment
+  in `--standard` assembly too.
+* **`#line N "file"`** is how a front end that generates C (a translator, a preprocessor of its own) hands its own file and line
+  through `-g`: the file and line in force at a token are the ones `;@src` carries, so after `#line 100 "orig.cpp"` the next
+  source line is `orig.cpp:100` (the line after it `orig.cpp:101`), and the `.debug` side file and `.sym` name `orig.cpp` as well.
 * **`;@var`** for every parameter after the prologue (`BP+2`, `BP+3`, ..., the first instruction of the body is the first one that
   sees them); for a local where it is declared, before its initializer; for `main`'s `argc` and `argv` (locals here, filled in
   by `v32_main_args`) after the prologue. No compiler temporaries, no `static` locals (they are globals), no unnamed parameters.
@@ -49,7 +59,8 @@ changes). `v32as -g` reads the markers directly and needs neither this file nor 
 `-c -g` stores the lines in the object (they are part of each function's text); a link with `-g` writes them, a link without `-g`
 removes every `;@src`, `;@var` and `;@scope` line (`relocate_text`). `;@fn ... lines=` stays (it is a hint like the rest).
 A function from an object that has no markers gets a `;@src -` in front of it, so it never inherits the line of the function
-before it. The stages (`v32cpp | v32cc1`, `v32ld`) give the same markers as the all-in-one (stagetest).
+before it. The `;@src -` after a function is not stored in the object: the link writes it after each function's text, from objects and
+archives alike (`docs/OBJECT-FORMAT.md` is unchanged). The stages (`v32cpp | v32cc1`, `v32ld`) give the same markers as the all-in-one (stagetest).
 
 ## Known limits
 
@@ -63,5 +74,5 @@ before it. The stages (`v32cpp | v32cc1`, `v32ld`) give the same markers as the 
 
 `make debugtest [V32AS=... V32OPT=...]` (part of `make check`; `tests/debuginfo.py`): `-g` changes only comments for every program of
 `tests/c`; markers are well formed; the side file sits on the instruction after its marker; a small program gives exactly the
-expected `;@var`/`;@scope`/`lines=`; objects linked with and without `-g`; the pipeline equals the all-in-one; with `V32AS` the
-function names and lines agree with the side file; with `V32OPT` `--check-src` accepts `-O1`..`-O3` and no line is invented.
+expected `;@var`/`;@scope`/`lines=`; objects linked with and without `-g`; the pipeline equals the all-in-one; every function is followed by `;@src -` (also linked, also `--standard`); `#line` reaches `;@src`; with `V32AS` the
+function names and lines agree with the side file, and the variables of each function end at or before the first address of the next; with `V32OPT` `--check-src` accepts `-O1`..`-O3` and no line is invented.

@@ -2380,6 +2380,17 @@ static void write_with_debug(char *s, FILE *fp, const char *asm_path, Image *im)
 
 static Arena fn_scratch;               /* gen_image: one function at a time */
 
+/* ";@src -" at the end of text (docs/DEBUG.md): it ends the variable ranges of the function before it, and says the code
+ * after it has no source.  Not written twice in a row. */
+static void dbg_no_source(Buf *b)
+{
+    static const char m[] = ";@src -\n";
+    int n = (int)sizeof m - 1;
+    if (b->len >= n && !memcmp(b->data + b->len - n, m, (size_t)n))
+        return;
+    buf_puts(b, m);
+}
+
 void gen_image(Image *im, FILE *fp, const char *asm_path)
 {
     Obj *img_exit_hook = im->exit_hook;
@@ -2487,7 +2498,7 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
         fputs(init_fn.data ? init_fn.data : "", fp);
     } else {
         if (init_fn.data)
-            buf_puts(&text, ";@src -\n");
+            dbg_no_source(&text);
         buf_puts(&text, init_fn.data ? init_fn.data : "");
     }
 
@@ -2515,8 +2526,10 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
             else {
                 /* a function compiled without -g (the library's) has no markers of its own: it must not inherit a line */
                 if (opt_debug_info && !strstr(code, ";@src "))
-                    buf_puts(&text, ";@src -\n");
+                    dbg_no_source(&text);
                 buf_puts(&text, code);
+                if (opt_debug_info)         /* ends the variables of this function (v32as -g), whatever comes next */
+                    dbg_no_source(&text);
             }
             if (scratch) {
                 cur_arena = save;
@@ -2535,7 +2548,7 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
             fputs(udivmod_routine, fp);
         else {
             if (opt_debug_info)
-                buf_puts(&text, ";@src -\n");
+                dbg_no_source(&text);
             buf_puts(&text, udivmod_routine);
         }
     }

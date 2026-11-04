@@ -108,6 +108,10 @@ def functions(text):
     return out
 
 
+def renumbered_text(t):
+    return re.sub(r"(\.[A-Za-z_]*?)_\d+", r"\1_N", t)
+
+
 def well_formed(name, text):
     ok = True
     why = ""
@@ -226,6 +230,43 @@ idx = [i for i, l in enumerate(sh) if l.startswith(";@var k ")]
 sc = [i for i, l in enumerate(sh) if l == ";@scope {"]
 check("dbgcase: inner k is in the loop body's scope", len(idx) == 2 and len(sc) == 2 and sc[1] < idx[1], "%s %s" % (idx, sc))
 
+# ---------------------------------------------------------------------------------------------------- 4b: where a function ends
+# every C function is followed by ";@src -" (v32as -g ends the variables of a function there), also in a linked program
+rng = os.path.join(HERE, "debug_ranges.c")
+rasm = os.path.join(WORK, "ranges.asm")
+r = run([CC, "-g", rng, "-o", rasm], cwd=WORK)
+check("ranges: compiles with -g", r.returncode == 0, r.stdout[-300:])
+rl = open(rasm).read().split("\n")
+
+
+def ends_with_marker(lines):
+    """True if after the last instruction of each __function_ body the next marker is ';@src -' and none is doubled"""
+    starts = [i for i, l in enumerate(lines) if re.match(r"^__function_\w+:$", l) and not l.endswith("_return:")]
+    for n, i in enumerate(starts):
+        stop = starts[n + 1] if n + 1 < len(starts) else len(lines)
+        seg = [l for l in lines[i:stop] if l.startswith(";@src ")]
+        if not seg or seg[-1] != ";@src -":
+            return False
+    return not any(a == b == ";@src -" for a, b in zip(lines, lines[1:]))
+
+
+check("ranges: each function is followed by ;@src -", ends_with_marker(rl))
+ro, rb = os.path.join(WORK, "ranges.v32o"), os.path.join(WORK, "ranges_link.asm")
+r1 = run([CC, "-g", "-c", rng, "-o", ro], cwd=WORK)
+r2 = run([CC, "-g", ro, "-o", rb], cwd=WORK)
+check("ranges: the marker survives -c and the link (same text as the one-step build)",
+      r1.returncode == 0 and r2.returncode == 0 and renumbered_text(open(rb).read()) == renumbered_text("\n".join(rl)),
+      (r1.stdout + r2.stdout)[-200:])
+rs = os.path.join(WORK, "ranges_std.asm")
+r = run([CC, "-g", "--standard", rng, "-o", rs], cwd=WORK)
+check("ranges: --standard has the marker too", r.returncode == 0 and ends_with_marker(open(rs).read().split("\n")))
+# #line hands a front end's own file and line through -g
+ln = os.path.join(WORK, "hashline.c")
+open(ln, "w").write('#line 100 "orig.cpp"\nint f(int a)\n{\n  return a;\n}\nint main(void) { return f(1); }\n')
+r = run([CC, "-g", ln, "-o", os.path.join(WORK, "hashline.asm")], cwd=WORK)
+hl = open(os.path.join(WORK, "hashline.asm")).read()
+check("#line: the file and line go into ;@src", r.returncode == 0 and "\n;@src orig.cpp:100\n" in hl and "\n;@src orig.cpp:102\n" in hl and "hashline.c" not in hl, hl[:300])
+
 # no ;@ lines at all without -g (and without hints)
 r = run([CC, "--hosted", src, "-o", os.path.join(WORK, "dbgcase0.asm")], cwd=WORK)
 t0 = open(os.path.join(WORK, "dbgcase0.asm")).read()
@@ -287,6 +328,24 @@ if V32AS:
     if os.path.exists(vb + ".vars"):
         vs = open(vb + ".vars").read()
         check("v32as -g writes the locals", "var," in vs and ",c2,BP-2,int," in vs and ",argc," in vs, vs[:200])
+    # the ranges: the variables of a function end at or before the first address of the next one and do not overlap
+    rv = os.path.join(WORK, "ranges.vbin")
+    r = run([V32AS, "-g", rasm, "-o", rv])
+    check("ranges: v32as -g accepts the file", r.returncode == 0 and os.path.exists(rv + ".vars"), r.stdout[-300:])
+    if os.path.exists(rv + ".vars"):
+        spans = {}                      # function -> [first start, last end]
+        order = []
+        for l in open(rv + ".vars").read().strip().split("\n"):
+            f = l.split(",")
+            if f[0] in ("var", "scope"):
+                lo, hi, fn = int(f[1], 16), int(f[2], 16), f[-1]
+                if fn not in spans:
+                    spans[fn] = [lo, hi]
+                    order.append(fn)
+                spans[fn][0], spans[fn][1] = min(spans[fn][0], lo), max(spans[fn][1], hi)
+        check("ranges: the variables of work, half and main are listed", order == ["work", "half", "main"], str(order))
+        check("ranges: the end of each function's variables is <= the next function's first address",
+              all(spans[a][1] <= spans[b][0] for a, b in zip(order, order[1:])), str(spans))
 if V32OPT:
     for lvl in ("-O1", "-O2", "-O3"):
         hp = os.path.join(WORK, "dbgcase_opt.asm")
