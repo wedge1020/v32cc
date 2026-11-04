@@ -222,6 +222,103 @@ static int read_escaped(File *f, int line, int col, char **pp)
     return c;
 }
 
+/* ---- character and string literal prefixes (L u8 u U) and universal character names -------------------------------- */
+
+/* The length of the encoding prefix of a literal that starts at p and whose quote is `quote`, or -1 if p is not the
+ * start of such a literal.  *kind: 0 none, 1 L, 2 u8, 3 u (UTF-16 units), 4 U (code points). */
+static int lit_prefix(const char *p, int quote, int *kind)
+{
+    *kind = 0;
+    if (*p == quote)
+        return 0;
+    if (p[0] == 'L' && p[1] == quote) { *kind = 1; return 1; }
+    if (p[0] == 'u' && p[1] == '8' && p[2] == quote) { *kind = 2; return 2; }
+    if (p[0] == 'u' && p[1] == quote) { *kind = 3; return 1; }
+    if (p[0] == 'U' && p[1] == quote) { *kind = 4; return 1; }
+    return -1;
+}
+
+static void unit_push(int **data, int *n, int *cap, int v)
+{
+    if (*n + 2 > *cap) {
+        int *nd;
+        int oc = *cap;
+        *cap = oc * 2;
+        nd = xalloc(sizeof(int) * (size_t)*cap);
+        memcpy(nd, *data, sizeof(int) * (size_t)*n);
+        xfree(*data, sizeof(int) * (size_t)oc);
+        *data = nd;
+    }
+    (*data)[(*n)++] = v;
+}
+
+/* one character (code point) of a literal: UTF-8 in the source is decoded, \\u and \\U are read */
+static int read_cp(File *f, int line, int col, char **pp, int *is_ucn)
+{
+    char *p = *pp;
+    unsigned c = (unsigned char)*p;
+    *is_ucn = 0;
+    if (c == '\\' && (p[1] == 'u' || p[1] == 'U')) {
+        int nd = p[1] == 'u' ? 4 : 8, i;
+        unsigned v = 0;
+        p += 2;
+        for (i = 0; i < nd; i++) {
+            if (hex_val((unsigned char)*p) < 0) {
+                error_at(f, line, col, "incomplete universal character name");
+                break;
+            }
+            v = v * 16u + (unsigned)hex_val((unsigned char)*p);
+            p++;
+        }
+        *pp = p;
+        *is_ucn = 1;
+        return (int)v;
+    }
+    if (c >= 0xC0 && c < 0xF8) {
+        int extra = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : 1, i;
+        unsigned v = c & (0x3Fu >> extra);
+        for (i = 1; i <= extra; i++) {
+            if (((unsigned char)p[i] & 0xC0) != 0x80)
+                break;
+            v = (v << 6) | ((unsigned char)p[i] & 0x3Fu);
+        }
+        if (i > extra) {
+            *pp = p + extra + 1;
+            return (int)v;
+        }
+    }
+    return read_escaped(f, line, col, pp);
+}
+
+static void push_cp(int **data, int *n, int *cap, int cp, int kind)
+{
+    if (kind == 1 || kind == 4) {
+        unit_push(data, n, cap, cp);
+    } else if (kind == 3) {
+        if (cp >= 0x10000) {
+            unsigned v = (unsigned)cp - 0x10000u;
+            unit_push(data, n, cap, (int)(0xD800u + (v >> 10)));
+            unit_push(data, n, cap, (int)(0xDC00u + (v & 0x3FFu)));
+        } else {
+            unit_push(data, n, cap, cp);
+        }
+    } else if (cp < 0x80) {
+        unit_push(data, n, cap, cp);
+    } else if (cp < 0x800) {
+        unit_push(data, n, cap, 0xC0 | (cp >> 6));
+        unit_push(data, n, cap, 0x80 | (cp & 0x3F));
+    } else if (cp < 0x10000) {
+        unit_push(data, n, cap, 0xE0 | (cp >> 12));
+        unit_push(data, n, cap, 0x80 | ((cp >> 6) & 0x3F));
+        unit_push(data, n, cap, 0x80 | (cp & 0x3F));
+    } else {
+        unit_push(data, n, cap, 0xF0 | (cp >> 18));
+        unit_push(data, n, cap, 0x80 | ((cp >> 12) & 0x3F));
+        unit_push(data, n, cap, 0x80 | ((cp >> 6) & 0x3F));
+        unit_push(data, n, cap, 0x80 | (cp & 0x3F));
+    }
+}
+
 static const char *puncts[] = {
     "<<=", ">>=", "...", "==", "!=", "<=", ">=", "->", "+=", "-=", "*=", "/=",
     "%=", "&=", "|=", "^=", "&&", "||", "<<", ">>", "++", "--", "##", NULL
@@ -349,6 +446,7 @@ static Token *lex_token(Lexer *L)
     while (*p) {
         Token *t = NULL;
         int col = (int)(p - line_start) + 1;
+        int plen, lkind;
 
         if (!strncmp(p, "//", 2)) {
             p += 2;
@@ -424,6 +522,8 @@ static Token *lex_token(Lexer *L)
             for (;;) {
                 if (q[0] && q[1] && strchr("eEpP", q[0]) && strchr("+-", q[1]))
                     q += 2;
+                else if (q[0] == '\'' && isalnum((unsigned char)q[1]) && q > p)
+                    q += 2;                 /* C23 digit separator */
                 else if (isalnum((unsigned char)*q) || *q == '.' || *q == '_')
                     q++;
                 else
@@ -431,33 +531,40 @@ static Token *lex_token(Lexer *L)
             }
             t = new_token(TK_PPNUM, f, p, q);
             p = q;
-        } else if (*p == '"' || (p[0] == 'L' && p[1] == '"')) {
-            char *q = p + (*p == 'L' ? 2 : 1);
+        } else if ((plen = lit_prefix(p, '"', &lkind)) >= 0) {
+            char *q = p + plen + 1;
             int cap = 16, n = 0;
             int *data = xalloc(sizeof(int) * (size_t)cap);
             while (*q != '"') {
+                int cp, ucn;
                 if (*q == '\n' || !*q) {
                     error_at(f, line + delta, col, "unterminated string literal");
                     break;
                 }
-                if (n + 2 > cap) {
-                    int *nd;
-                    cap *= 2;
-                    nd = xalloc(sizeof(int) * (size_t)cap);
-                    memcpy(nd, data, sizeof(int) * (size_t)n);
-                    xfree(data, sizeof(int) * (size_t)(cap / 2));
-                    data = nd;
+                if (lkind == 0) {
+                    /* narrow: source bytes stay one word each; \u names become UTF-8 */
+                    if (q[0] == '\\' && (q[1] == 'u' || q[1] == 'U')) {
+                        cp = read_cp(f, line + delta, col, &q, &ucn);
+                        push_cp(&data, &n, &cap, cp, 0);
+                    } else {
+                        unit_push(&data, &n, &cap, read_escaped(f, line + delta, col, &q));
+                    }
+                } else if (lkind == 2 && !(q[0] == '\\' && (q[1] == 'u' || q[1] == 'U'))) {
+                    unit_push(&data, &n, &cap, read_escaped(f, line + delta, col, &q));
+                } else {
+                    cp = read_cp(f, line + delta, col, &q, &ucn);
+                    push_cp(&data, &n, &cap, cp, lkind);
                 }
-                data[n++] = read_escaped(f, line + delta, col, &q);
             }
             if (*q == '"')
                 q++;
             t = new_token(TK_STR, f, p, q);
             t->sdata = data;
             t->slen = n;
+            t->strpfx = lkind;
             p = q;
-        } else if (*p == '\'' || (p[0] == 'L' && p[1] == '\'')) {
-            char *q = p + (*p == 'L' ? 2 : 1);
+        } else if ((plen = lit_prefix(p, '\'', &lkind)) >= 0) {
+            char *q = p + plen + 1;
             unsigned v = 0;
             int n = 0;
             while (*q != '\'') {
@@ -465,7 +572,14 @@ static Token *lex_token(Lexer *L)
                     error_at(f, line + delta, col, "unterminated character literal");
                     break;
                 }
-                v = (v << 8) | ((unsigned)read_escaped(f, line + delta, col, &q) & 0xFFu);
+                if (lkind == 1 || lkind == 3 || lkind == 4) {
+                    int ucn;
+                    v = (unsigned)read_cp(f, line + delta, col, &q, &ucn);
+                    if (lkind == 3 && v > 0xFFFFu)
+                        error_at(f, line + delta, col, "character is too large for a char16_t constant");
+                } else {
+                    v = (v << 8) | ((unsigned)read_escaped(f, line + delta, col, &q) & 0xFFu);
+                }
                 n++;
             }
             if (*q == '\'')
@@ -474,9 +588,9 @@ static Token *lex_token(Lexer *L)
                 error_at(f, line + delta, col, "empty character constant");
             t = new_token(TK_NUM, f, p, q);
             /* a single character keeps its full escaped value (\xFF etc.) */
-            t->ival = n <= 1 ? (long long)(int)v : (long long)(int)v;
+            t->ival = (long long)(int)v;
             t->fval = 0;
-            t->ty = ty_int;
+            t->ty = lkind == 3 || lkind == 4 ? ty_uint : ty_int;
             p = q;
         } else if (is_ident_start((unsigned char)*p)) {
             char *q = p + 1;
@@ -711,7 +825,8 @@ int tokens_would_join(Token *a, Token *b)
         return 1;
     if (la == '.' && isdigit(fb))
         return 1;
-    if (a->kind == TK_IDENT && a->len == 1 && la == 'L' && (fb == '"' || fb == '\''))
+    if (a->kind == TK_IDENT && (fb == '"' || fb == '\'') &&
+        ((a->len == 1 && (la == 'L' || la == 'u' || la == 'U')) || (a->len == 2 && a->loc[0] == 'u' && a->loc[1] == '8')))
         return 1;
     if (la == '/' && (fb == '/' || fb == '*'))
         return 1;

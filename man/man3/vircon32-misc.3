@@ -1,0 +1,308 @@
+.TH VIRCON32\-MISC 3 "2026-11-04" "v32cc 20261102-dev" "Vircon32 C library"
+.SH NAME
+misc.h, memset, memcpy, memcmp, malloc_block, malloc_start_address, malloc_end_address, malloc_first_block, merge_free_malloc_blocks, reduce_malloc_block, expand_malloc_block, malloc, free, calloc, realloc, rand, srand, exit \- Vircon32 memory, allocation, random number and program flow functions
+.SH SYNOPSIS
+.nf
+#include <misc.h>
+
+void memset( void* destination, int value, int size )
+void memcpy( void* destination, void* source, int size )
+int memcmp( void* region1, void* region2, int size )
+
+struct malloc_block
+{
+    malloc_block* previous;
+    malloc_block* next;
+    int size;
+    bool free;
+};
+
+void* malloc_start_address = (void*)(1 * 1024 * 1024);
+void* malloc_end_address   = (void*)(3 * 1024 * 1024 - 1);
+malloc_block* malloc_first_block = NULL;
+
+void merge_free_malloc_blocks( malloc_block* block )
+void reduce_malloc_block( malloc_block* block, int new_size )
+bool expand_malloc_block( malloc_block* block, int new_size )
+
+void* malloc( int size )
+void free( void* ptr )
+void* calloc( int number, int size )
+void* realloc( void* ptr, int size )
+
+int rand()
+void srand( int seed )
+
+void exit()
+.fi
+.SH DESCRIPTION
+.I misc.h
+gathers the Vircon32 functions that use the CPU's native block-memory
+instructions, a dynamic memory allocator written in C, the random number
+generator and
+.BR exit .
+It is not the ISO C
+.I <stdlib.h>
+or
+.IR <string.h> :
+signatures and results differ, as noted below.
+.PP
+Everything is counted in 32-bit words, the unit of memory on Vircon32: a
+.B size
+is a number of words (one
+.B int
+or one pointer is one word; in v32cc
+.B sizeof
+of any scalar is 1, so
+.B malloc(n * sizeof(int))
+and
+.B malloc(n)
+are the same).
+Nothing here uses fixed point.
+.SS Memory functions
+.TP
+.BI "void memset( void* " destination ", int " value ", int " size " )"
+Sets
+.I size
+words starting at
+.I destination
+to the word
+.IR value ,
+using the CPU's
+.B sets
+instruction.
+Returns nothing (ISO returns the destination pointer).
+.TP
+.BI "void memcpy( void* " destination ", void* " source ", int " size " )"
+Copies
+.I size
+words from
+.I source
+to
+.I destination
+(the CPU's
+.B movs
+instruction).
+It copies from the lowest address upwards one word at a time, so regions that
+overlap with
+.I destination
+above
+.I source
+are not copied correctly.
+Returns nothing.
+.TP
+.BI "int memcmp( void* " region1 ", void* " region2 ", int " size " )"
+Compares two regions of
+.I size
+words (the CPU's
+.B cmps
+instruction).
+Returns 0 if all words are equal; otherwise the difference
+.RI "(" region1 " word minus " region2 " word)"
+of the first pair that differs, so it is negative when
+.I region1
+comes first.
+.PP
+In the reference emulator these instructions always process at least one word:
+a
+.I size
+of 0 (or negative) still transfers, sets or compares one word.
+Do not call them with a size that can be 0.
+.SS Dynamic memory
+The allocator manages one region of memory as a doubly linked list of
+blocks.
+Each block starts with a header, a
+.B struct malloc_block
+of 4 words (previous and next block, the size in words of its data and a flag
+saying whether it is free); the data of the block follows the header
+immediately, and
+.B malloc
+returns the address of the data.
+Allocation is first fit: the first free block that is large enough is used,
+and when it is larger than needed the end of it is split off and given out,
+so the remaining free part stays at the start.
+.PP
+The heap is, by default, the word addresses 0x100000 to 0x2FFFFF (2M words).
+The first million words of RAM are left for global variables and the last
+for the stack.
+.PP
+The allocator keeps its state in global variables that the program may change
+before the first call to
+.BR malloc :
+.TP
+.B void* malloc_start_address
+First address of the heap region.
+Default (1 * 1024 * 1024).
+.TP
+.B void* malloc_end_address
+Last address of the heap region.
+Default (3 * 1024 * 1024 \- 1).
+Changing either after the first
+.B malloc
+has no effect.
+.TP
+.B malloc_block* malloc_first_block
+Start of the block list; it is
+.B NULL
+until the first call to
+.BR malloc ,
+which creates one free block covering the whole region.
+.PP
+The three helper functions
+.BR merge_free_malloc_blocks ,
+.B reduce_malloc_block
+and
+.B expand_malloc_block
+are internal to the allocator (they join free neighbours, split a block, and
+grow a block in place, respectively) and are not meant to be called by programs.
+.TP
+.BI "void* malloc( int " size " )"
+Allocates
+.I size
+words and returns a pointer to them, or
+.B NULL
+if
+.I size
+is 0 or negative or no free block is large enough.
+The memory is not cleared.
+In the default stock dialect
+.B NULL
+is \-1, so test the result with
+.B == NULL
+or
+.BR "!p" ,
+never against 0.
+.TP
+.BI "void free( void* " ptr " )"
+Releases a pointer returned by
+.BR malloc ,
+.B calloc
+or
+.BR realloc ,
+and merges the block with free neighbours.
+Freeing
+.B NULL
+is allowed and does nothing.
+The program's pointer is not changed.
+A pointer that did not come from the allocator, or that is freed twice,
+corrupts the block list.
+.TP
+.BI "void* calloc( int " number ", int " size " )"
+Allocates
+.IR number " * " size
+words, set to zero.
+Returns
+.B NULL
+on failure.
+The multiplication is not checked for overflow.
+.TP
+.BI "void* realloc( void* " ptr ", int " size " )"
+Changes the size of a block to
+.I size
+words and returns its pointer.
+The block stays where it is when it can: if the new size is the same it
+does nothing, if smaller it shrinks in place (data is truncated), if larger it
+grows into the following block when that is free and large enough.
+Otherwise a new block is allocated, the old contents are copied and the old
+block is freed; if no memory is available it returns
+.B NULL
+and the old block is
+.I not
+freed and stays valid.
+.B realloc(NULL, size)
+behaves as
+.BR malloc ,
+and a
+.I size
+of 0 or less frees the block and returns
+.BR NULL .
+An invalid
+.I ptr
+corrupts the block list.
+.SS Random numbers
+.TP
+.B int rand()
+Returns the random number generator's current value and then advances the
+generator.
+The generator is a linear congruential generator (multiplier 48271, modulus
+2147483647, the same as C++11's
+.IR minstd_rand ).
+Values are in the range 1 to 2147483646.
+There is no
+.B RAND_MAX
+and the value is not limited to a small range: reduce it yourself, for instance
+.BR "rand() % n" .
+After a console reset the generator starts at 1, so a program that never
+calls
+.B srand
+gets the same sequence on every run; its first value is 1.
+.TP
+.BI "void srand( int " seed )
+Sets the generator's value.
+The first number
+.B rand
+returns afterwards is the seed (its sign bit is cleared first).
+A seed of 0 is ignored (the generator cannot produce a sequence from 0), and
+the previous value stays.
+.SS Program flow
+.TP
+.B void exit()
+Halts the CPU (the
+.B hlt
+instruction); the program ends.
+Takes no argument: Vircon32 programs have no exit code.
+There is no
+.B abort
+function.
+.SH NOTES
+These headers are from the Vircon32 project.
+They are installed unmodified in the
+.I inc/vircon32
+directory of the v32cc installation, which is on the default include path, so
+.B #include <misc.h>
+needs no option, and a program written for the stock Vircon32
+.B compile
+tool builds with v32cc unchanged.
+.B misc.h
+stays available with
+.BR \-\-hosted ,
+but its
+.BR memcpy ,
+.B memset
+and
+.B malloc
+family duplicate the hosted
+.I <string.h>
+and
+.IR <stdlib.h> ,
+which declare them differently (the compiler warns about conflicting types
+for
+.B memcpy
+and
+.BR memset ):
+in hosted programs use the ISO headers.
+With
+.B \-\-freestanding
+the directory is not searched (add it with
+.BR \-I ).
+In v32cc's default (stock) dialect
+.B NULL
+is \-1.
+.PP
+The facts about the hardware instructions (the effect of a size of 0, the
+generator algorithm and its range) come from the source of the reference
+emulator of the Vircon32 project; the header does not document them.
+.PP
+The licence that applies to these headers is in the file
+.I LICENSE.md
+next to them (in the v32cc installation, \fIinc/vircon32/LICENSE.md\fR).
+.SH "SEE ALSO"
+.BR v32cc (1),
+.BR v32cc\-libc (3),
+.BR vircon32\-video (3),
+.BR vircon32\-audio (3),
+.BR vircon32\-input (3),
+.BR vircon32\-time (3),
+.BR vircon32\-math (3),
+.BR vircon32\-string (3),
+.BR vircon32\-memcard (3)

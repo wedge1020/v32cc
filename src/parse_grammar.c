@@ -696,6 +696,66 @@ static Node *builtin_offsetof(Token **rest, Token *tok)
     return new_num(off, start);
 }
 
+/* the type without its top-level qualifiers */
+static Type *unqualified(Type *t)
+{
+    if (t->is_const || t->is_volatile) {
+        Type *c = copy_type(t);
+        c->is_const = c->is_volatile = 0;
+        c->cq = NULL;
+        c->origin = t->origin;
+        return c;
+    }
+    return t;
+}
+
+/* _Generic ( assignment-expression , type-name : assignment-expression , ... , default : assignment-expression ).
+ * The controlling expression is parsed for its type only; of the associated expressions the selected one is the
+ * result and the others are dropped (their code is never generated). */
+static Node *generic_selection(Token **rest, Token *tok)
+{
+    Token *start = tok;
+    Node *ctrl, *sel = NULL, *dflt = NULL;
+    Type *cty;
+    tok = tok_skip(tok->next, "(");
+    ctrl = assign(&tok, tok);
+    cty = ctrl->ty ? ctrl->ty : ty_int;
+    if (cty->kind == TY_ARRAY)
+        cty = pointer_to(cty->base);
+    else if (cty->kind == TY_FUNC)
+        cty = pointer_to(cty);
+    cty = unqualified(cty);
+    while (tok_equal(tok, ",")) {
+        tok = tok->next;
+        if (tok_equal(tok, "default")) {
+            Node *e;
+            tok = tok_skip(tok->next, ":");
+            e = assign(&tok, tok);
+            if (dflt)
+                error_tok(start, "_Generic has more than one default association");
+            dflt = e;
+        } else {
+            Token *tt = tok;
+            Type *aty = typename_(&tok, tok);
+            Node *e;
+            tok = tok_skip(tok, ":");
+            e = assign(&tok, tok);
+            if (type_same(cty, aty)) {
+                if (sel)
+                    error_tok(tt, "_Generic: more than one association matches '%s'", type_name(cty));
+                sel = e;
+            }
+        }
+    }
+    *rest = tok_skip(tok, ")");
+    if (sel)
+        return sel;
+    if (dflt)
+        return dflt;
+    error_tok(start, "_Generic: no association matches '%s' and there is no default", type_name(cty));
+    return new_num(0, start);
+}
+
 Node *primary(Token **rest, Token *tok)
 {
     Token *start = tok;
@@ -759,14 +819,18 @@ Node *primary(Token **rest, Token *tok)
         int *data = NULL;
         Token *t;
         Obj *var;
-        for (t = tok; t->kind == TK_STR; t = t->next)
+        Type *elem = ty_spelled(ty_int, SP_CHAR);
+        for (t = tok; t->kind == TK_STR; t = t->next) {
             cap += t->slen;
+            if (t->strpfx == 3 || t->strpfx == 4)
+                elem = ty_uint;
+        }
         data = xalloc(sizeof(int) * (size_t)(cap + 1));
         for (t = tok; t->kind == TK_STR; t = t->next) {
             memcpy(data + len, t->sdata, sizeof(int) * (size_t)t->slen);
             len += t->slen;
         }
-        var = new_string_literal(data, len);
+        var = new_string_literal_ty(data, len, elem);
         *rest = t;
         return new_var_node(var, start);
     }
@@ -780,6 +844,39 @@ Node *primary(Token **rest, Token *tok)
             Node *an = parse_atomic_builtin(rest, tok);
             if (an)
                 return an;
+        }
+        if (tok_equal(tok, "_Generic") && tok_equal(tok->next, "("))
+            return generic_selection(rest, tok);
+        if (tok_equal(tok, "__builtin_types_compatible_p")) {
+            Type *a, *b;
+            tok = tok_skip(tok->next, "(");
+            a = typename_(&tok, tok);
+            tok = tok_skip(tok, ",");
+            b = typename_(&tok, tok);
+            *rest = tok_skip(tok, ")");
+            return new_num(type_same(unqualified(a), unqualified(b)), start);
+        }
+        if (tok_equal(tok, "__builtin_va_start_args") && tok_equal(tok->next, "(") && current_fn) {
+            /* the first variable argument: the word after the last named parameter (stdarg.h's va_start) */
+            Obj *po, *last = NULL;
+            Node *a;
+            tok = tok_skip(tok->next, "(");
+            *rest = tok_skip(tok, ")");
+            for (po = current_fn->params; po; po = po->next)
+                if (strcmp(po->name, "__retbuf"))
+                    last = po;
+            if (!last || !current_fn->ty->is_variadic) {
+                error_tok(start, "va_start in a function that is not variadic or has no named parameter");
+                return new_num(0, start);
+            }
+            a = new_unary(ND_ADDR, new_var_node(last, start), start);
+            a->ty = pointer_to(last->ty);
+            a = new_cast(a, pointer_to(ty_int));
+            return new_add(a, new_num(type_words(last->ty), start), start);
+        }
+        if (tok_equal(tok, "nullptr") && !find_var(tok)) {
+            *rest = tok->next;
+            return new_cast(new_num(0, start), pointer_to(ty_void));
         }
         if (tok_equal(tok, "__builtin_expect")) {
             Node *e;

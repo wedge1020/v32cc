@@ -1,0 +1,68 @@
+# Changes
+
+The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
+here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261102-dev`; no numbered release is recorded in this file.
+
+## 2026-11-04 (release audit)
+
+Language: `_Generic`, `__builtin_types_compatible_p`, `typeof` family, `_Alignas` (ignored), `_Atomic(T)`, `[[attributes]]`,
+`nullptr`, `constexpr` (integers), digit separators, `u8`/`u`/`U` literals, `enum E : type`, `__VA_OPT__`, `_Pragma`, `__has_include`,
+`__STDC_NO_COMPLEX__/VLA/THREADS__`; new headers `stdalign.h stdnoreturn.h iso646.h uchar.h`; fixes: `# ## #` pasting, unsigned `#if`
+arithmetic, float-literal casts, `L"..."` decodes UTF-8 to code points.
+Library: C99 `<math.h>` completed (and `cos tan asin exp hypot round atan2` rewritten for accuracy), `<float.h>` completed, `<inttypes.h>`
+functions, `llabs lldiv mblen mbtowc wctomb mbstowcs wcstombs strtold aligned_alloc quick_exit strxfrm freopen timespec_get`,
+new `<wchar.h> <wctype.h> <fenv.h>`. Docs: man pages (`man/`), `docs/CONFORMANCE.md`, `tests/coverage.py`, `--help` cleaned of duplicates.
+
+## 2026-11-02 (v32nix's VC-1 / VC-3)
+
+Curses is split into `libc/curses.c` (windows, mode calls, `refresh()` from a signal handler is queued)
+over a back end: `curses_term.c` (v32term, the bare cartridge) or `curses_tty.c` (escape sequences on fd 1, termios on fd 0: ECHO off,
+cbreak/raw/nl, `nodelay`/`halfdelay` by `poll`, `keypad` decoding, `FIONREAD` for a bare ESC).  A second library flavour,
+`bin/lib/libc-v32nix.v32a` (+ `-std`), has `curses_tty.o` and no `term.o`; `--hosted-libc=v32nix` links it.  `raw cbreak echo nl keypad
+nodelay halfdelay curs_set ...` are functions now, not macros.  stdio flushes all output before a blocking read from any tty.
+
+## 2026-10-27 (for v32nix's on-system toolchain, its D44-D46)
+
+`--data-after-text`; `V32A 2` archives (an index, objects cut into the
+pieces that link alone, members read on demand) and a linker that keeps function text packed and releases its scratch; `malloc` over
+`sbrk` under a kernel; `#line`; `<getopt.h>` (`getopt_long`), `realpath`, `truncf`, `roundf`, `int_least*_t`; the lazy predefined
+macros and the `read_linemarker` fix (2026-10-26).  Linked hello world on the console: the link's peak 963 K -> 111 K words.
+
+## 2026-10-25 (the stages; the date is the one in docs/STAGES.md)
+
+Stages (docs/STAGES.md, v32nix's VS-1..6): `make stages` builds v32cpp / v32cc1 / v32ld from the same sources, `make driver` a v32cc that runs them as
+processes; `-E` writes `# line "file"` markers, `-` is stdin and `-o -` stdout, `--stats` prints memory use. `make stagetest` (part of `make check`): pipe objects are
+byte-identical to direct ones for tests/c. Measured: the image splits well (~41K / ~95K / ~64K words) but heap, not image, limits a kernel file (tokens are never freed).
+[Later: docs/MEMORY.md, VM-1 .. VM-9, made the stages streaming and region-based.]
+
+## 2026-10-24 and earlier (the status snapshot of that date)
+
+Done: the full C front end (stock Vircon dialect + standard C + GNU bits + #embed), whole-program linking
+and separate compilation (`-c`, .v32o, `--archive` .v32a; docs/OBJECT-FORMAT.md), stock-ABI codegen,
+`--asm-syntax` (default enhanced: v32as .local labels and label+N; `--standard`: stock `assemble`),
+link errors with file:line, warning kinds (--warn-error=kind, -Wkind, -Wno-kind, --list-warnings), --yield-points[=N],
+attributes (naked/used/no_yield/noreturn take effect; noinline is accepted),
+asm {sym}/{&sym}/mov Rn,{&local} (several per line), __builtin_frame/return_address(0), -g (.debug CSV;
+`v32as --map` makes the C-line file for v32sim), #texture/#sound + --rom-xml, __atomic_*/__sync_*/
+<stdatomic.h>, jump tables, unsigned<->float, register spilling (any expression: a node that does not fit in the registers left saves the live ones and runs from R0), main(argc,argv) via
+v32_main_args and v32_main_exit, ROM const data, unsigned div/mod.
+The stock Vircon32 headers ship unmodified in inc/vircon32 (default include path, BSD 3-clause); pointers follow
+the stock null convention (NULL is -1, a pointer is true when not NULL; `--null 0` for ISO).
+`--hosted`: an ISO C library (libc/, inc/hosted/, built into lib/libc*.v32a by `make -C src` [now `make` in the top directory, into bin/lib]): string, ctype,
+stdlib (next-fit malloc, strtod, qsort), stdio (memory files, stdout/stdin hooks, exact float printf), math, time,
+setjmp, assert, errno, scanf; and, for programs on the console, the v32term terminal + gamepad + on-screen keyboard
+(`v32_stdio_terminal()`), curses, memory-card files behind stdio (`v32_card_use`, via the `v32_set_store` hook), stat/unistd/signal
+stubs (now a full POSIX layer for Molay's programs: docs/POSIX.md, examples/molay, tests/molay.py, `%a`), `#title`/`#version` (tests: t_libc_curses/scanf/store, tests/card.py; tests/rogue.py builds and plays v32cxx's Rogue demo).
+Self-hosting: v32cc built by v32cc runs on the console and compiles its own sources to byte-identical objects, and links them with the C library (`tests/selfhost.py --link`; ~954K words of assembly, streamed through `v32_file_sink` into RAM above the heap) -- also byte-identical. The console is run by
+(tests/selfhost.py, 14 files in ~10 s). docs/DESIGN.md describes the compiler.
+Tests: self-check programs (+ sep_link/multi_link, libc) each whole/separate/enhanced/cartridge (118 builds),
+stock-dialect differential tests (tests/stock) and the stock compiler's own Tests (30/34 identical, 4 known
+differences), tests/linkerr.py, tools/nixcheck.py (v32nix: kernel, user programs, 14 tests + tests/bios).
+
+The to-do list of that snapshot is the starting point of the list in NOTES.md:
+
+* streaming v32cpp and a v32cc1 that frees a function's tokens (the heap for src/fs.c is ~hundreds of K words) [largely done: docs/MEMORY.md]
+* (v32nix's proposals P-C9 --warn-error=kind and P-C1 --yield-points are done; P-C5 --origin was declined upstream)
+* peephole optimisation belongs in the separate `v32opt` tool (the generated build scripts call it when it is on the PATH, producing bin/NAMEOpt.v32 as well)
+* real 64-bit long long; truncating plain char/short (they are whole words on purpose)

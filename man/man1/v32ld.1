@@ -1,0 +1,249 @@
+.TH V32LD 1 "2026-11-04" "v32cc 20261102-dev" "v32cc Manual"
+.SH NAME
+v32ld \- linker of the Vircon32 C compiler
+.SH SYNOPSIS
+.B v32ld
+.RI [ options ]
+.IR file.v32o | file.v32a ...
+.br
+.B v32ld \-\-archive \-o
+.I lib.v32a
+.IR object.v32o ...
+.SH DESCRIPTION
+.B v32ld
+is the last stage of
+.BR v32cc (1)
+built as a program of its own.
+It reads objects
+.RB ( .v32o ,
+written by
+.BR v32cc1 (1)
+or
+.BR "v32cc \-c" )
+and archives
+.RB ( .v32a ),
+links them into one program, and writes assembly language for
+.BR v32as (1)
+or the stock
+.BR assemble .
+The assembly is the one
+.BR v32cc (1)
+writes for the same program.
+.PP
+The linker keeps only what can be reached from the entry function
+.RB ( main ,
+or the one named by
+.BR \-e ),
+the error handler of a BIOS, the functions marked
+.BR "__attribute__((used))" ,
+and the names given with
+.BR \-k .
+An archive member is linked only if it defines a name that is needed and not defined yet.
+Definitions that appear in headers are linked once.
+A reference that remains undefined is an error unless
+.B \-\-allow\-undefined
+is given.
+Embedded files are read now, from the path recorded when the object was compiled.
+The format of objects and archives is in docs/OBJECT\-FORMAT.md in the source distribution.
+.PP
+Inputs must be objects or archives: a C source is refused.
+The linker needs random access to archives, so it cannot read an archive from standard input; an object can be read from
+.BR \- .
+The output goes to the file named by
+.BR \-o ,
+by default the first input with the extension
+.BR .asm ;
+.B \-o \-
+is standard output.
+.PP
+With
+.B \-\-archive
+it packs objects into an archive instead.
+.SH OPTIONS
+An option that belongs only to another stage is refused with a message such as
+.B "option '\-I' is not accepted by v32ld (it belongs to v32cpp or v32cc1)".
+.SS Output
+.TP
+.BI \-o " file"
+Output file.
+.TP
+.B \-\-archive
+Pack the object inputs into an archive named by
+.BR \-o .
+Each object is cut into the pieces that can be linked alone, so a program that uses one function
+of a library links that function and what it needs.
+.TP
+.B \-\-standard, \-\-asm\-syntax=\fIsyntax\fR
+The assembly syntax to write.
+All the objects must have been compiled for the same one, except that an object in the standard
+syntax links into either.
+.TP
+.B \-b
+Link a BIOS: the program must define
+.BR error_handler ,
+which the hardware error vector calls.
+.TP
+.BI \-e " function"
+Entry function (default
+.BR main ).
+.SS Selecting what is linked
+.TP
+.BI \-k " name"
+Keep the definition of
+.I name
+though nothing refers to it.
+.TP
+.BI \-k " 'PREFIX*'"
+Keep every definition whose name starts with
+.IR PREFIX ,
+also in archives.
+.TP
+.B \-\-keep\-data
+Keep all global variables.
+.TP
+.B \-\-allow\-undefined
+Do not fail on undefined symbols.
+.TP
+.B \-\-print\-kept
+List the surviving functions
+.RB ( F ),
+variables
+.RB ( V )
+and read-only data
+.RB ( R )
+on standard output, as
+.B kind,name,address,words,cfile,cline
+lines after the header
+.BR "# v32cc symbols v1" .
+Not with
+.BR "\-o \-" .
+.SS Memory layout
+.TP
+.BI \-\-data\-base " n"
+First RAM address of the globals (default 1).
+.TP
+.B \-\-data\-after\-text
+Put the globals after the program, addressed as
+.BI __data_base+ N\fR;
+defines
+.B __V32X_DATAWORDS
+for
+.BR "v32as \-\-v32x" .
+Cannot be combined with
+.BR \-\-data\-base .
+.TP
+.B \-\-pic\-data
+Address the globals as
+.BI __data_base+ N
+so that
+.B "v32as \-r"
+lists the data relocations.
+.TP
+.B \-\-asm\-objects
+Write
+.B global
+and
+.B extern
+lines for linking with hand-written assembly modules (\fBv32as \-C\fR and
+.BR v32asld (1)).
+Implies
+.BR \-\-allow\-undefined .
+.TP
+.BI \-\-null " value"
+Accepted by every stage; give the value used when compiling.
+.TP
+.B \-\-hosted, \-\-hosted\-libc=\fIname\fR
+Link the ISO C library
+.RB ( libc.v32a ,
+.B libc\-std.v32a
+with
+.BR \-\-standard ,
+or
+.BI libc\- name .v32a
+for
+.BR \-\-hosted\-libc ),
+found as described under FILES in
+.BR v32cc (1),
+with
+.BR v32_main_exit .
+.SS Debugging and hints
+.TP
+.B \-g
+Write the debug markers that the objects carry, and
+.IB output .debug
+and
+.IB output .sym
+next to the output.
+Without it the markers are removed.
+Not with
+.BR "\-o \-" .
+.TP
+.BR \-O1 ", " \-O2 ", " \-O3 ", " \-\-emit\-hints ", " \-\-no\-emit\-hints
+Write the hint header line.
+.TP
+.BR \-\-yield\-points ", " \-\-yield\-fn= ", " \-\-yield\-deadline= ", " \-\-embed\-paths= \fImode\fR
+Accepted; \fB\-\-embed\-paths\fR decides how data files are named in the output.
+The yield checks themselves are generated when code is compiled, so give
+.B \-\-yield\-points
+to
+.BR v32cc1 .
+.SS Packaging
+.TP
+.BI \-\-rom\-xml " file"
+Write a ROM definition for
+.BR packrom ;
+see
+.BR v32cc (1).
+.TP
+.B \-\-rom\-xml\-ext
+Name converted resources by the source path with the extension changed.
+.TP
+.BR \-\-build\-scripts [= \fIformats\fR "], " \-\-no\-build\-scripts ", " \-\-build\-script\-dir= \fIdir\fR ", " \-\-assembler= \fIcommand\fR
+Build scripts for the program, as for
+.BR v32cc (1).
+They name
+.B v32ld
+as the compiler, so
+the staged driver
+.RB ( v32cc\-driver )
+refuses them.
+.SS General
+.TP
+.B \-w, \-W\fIkind\fR, \-Wno\-\fIkind\fR, \-Werror, \-\-warn\-error[=\fIlist\fR], \-\-list\-warnings
+Warning control.
+.TP
+.B \-v
+Print each archive member as it is linked.
+.TP
+.B \-\-stats
+Print memory use at exit, on standard error.
+.TP
+.B \-\-help, \-\-version
+Print the usage or the version and exit.
+.SH EXIT STATUS
+0 on success, 1 on an error: an unreadable input, a source file given instead of an object, a mismatch between a declaration and a definition,
+an undefined or duplicate definition, or a write failure.
+No output file is left behind for an error found while generating the program.
+.SH EXAMPLES
+.RS
+.EX
+v32cc1 \-c x.i \-o x.v32o
+v32ld \-o x.asm x.v32o
+v32ld \-\-hosted \-o prog.asm main.v32o util.v32o
+v32ld \-\-archive \-o libutil.v32a util.v32o
+.EE
+.RE
+.PP
+The objects are files, not a stream:
+.RS
+.EX
+v32cpp \-E x.c | v32cc1 \-c \- \-o x.v32o
+v32ld \-o x.asm x.v32o libutil.v32a
+.EE
+.RE
+.SH SEE ALSO
+.BR v32cc (1),
+.BR v32cpp (1),
+.BR v32cc1 (1),
+.BR v32as (1),
+.BR v32asld (1)

@@ -104,10 +104,17 @@ Node *new_cast(Node *e, Type *ty)
     }
     if (e->kind == ND_NUM && is_float(ty)) {
         Node *r = new_fnum(e->ty->is_unsigned ? (double)(unsigned)e->val : (double)e->val, e->tok);
+        r->ty = ty;
         return r;
     }
-    if (e->kind == ND_FNUM && is_float(ty))
+    if (e->kind == ND_FNUM && is_float(ty)) {
+        if (e->ty != ty) {
+            Node *r = new_fnum(e->fval, e->tok);
+            r->ty = ty;
+            return r;
+        }
         return e;
+    }
     if (e->kind == ND_FNUM && (is_integer(ty) || ty->kind == TY_PTR)) {
         if (ty->kind == TY_BOOL)
             return new_num_typed(e->fval != 0, ty, e->tok);
@@ -667,6 +674,8 @@ long long eval2(Node *node, Obj **label)
         }
         return eval_rval(node->lhs, label) + node->member->offset;
     case ND_VAR:
+        if (node->var->has_cval)
+            return node->var->cval;
         if (!label) {
             error_tok(node->tok, "not a compile-time constant");
             return 0;
@@ -722,6 +731,8 @@ int is_const_expr_node(Node *n)
     switch (n->kind) {
     case ND_NUM: case ND_FNUM:
         return 1;
+    case ND_VAR:
+        return n->var->has_cval;
     case ND_ADD: case ND_SUB: case ND_MUL: case ND_DIV: case ND_MOD:
     case ND_BITAND: case ND_BITOR: case ND_BITXOR: case ND_SHL: case ND_SHR:
     case ND_EQ: case ND_NE: case ND_LT: case ND_LE: case ND_GT: case ND_GE:
@@ -751,9 +762,15 @@ Node *convert_number(Token *tok)
     char *s = tok_str(tok);
     char *p = s;
     int base = 10;
+    {
+        char *w = s, *r;                /* C23 digit separators: 1'000'000 */
+        for (r = s; *r; r++)
+            if (*r != '\'')
+                *w++ = *r;
+        *w = 0;
+    }
     int is_hex_float;
     Node *n;
-    int len = (int)strlen(s);
 
     if ((p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) && isxdigit((unsigned char)p[2])) {
         base = 16;
@@ -773,13 +790,19 @@ Node *convert_number(Token *tok)
         if (strpbrk(s, ".") || (base == 10 && strpbrk(s, "eE")) || (base == 8 && strpbrk(s, ".eE")) || is_hex_float) {
             char *end;
             double d = strtod(s, &end);
+            int fsp = SP_DOUBLE;
+            if (*end == 'f' || *end == 'F')
+                fsp = SP_NONE;
+            else if (*end == 'l' || *end == 'L')
+                fsp = SP_LDOUBLE;
             if (*end == 'f' || *end == 'F' || *end == 'l' || *end == 'L')
                 end++;
-            if (end != s + len) {
+            if (end != s + (int)strlen(s)) {
                 error_tok(tok, "invalid numeric constant '%s'", s);
                 return new_num(0, tok);
             }
             n = new_fnum(d, tok);
+            n->ty = ty_spelled(ty_float, fsp);
             return n;
         }
     }
@@ -822,7 +845,7 @@ Node *convert_number(Token *tok)
         if (l_count > 1)
             warn_once(tok, "long-long", "'long long' is 32 bits on Vircon32");
         if (u_suffix || v > 0x7FFFFFFFull) {
-            Type *ty = ty_uint;
+            Type *ty = ty_spelled(ty_uint, l_count > 1 ? SP_LLONG : l_count ? SP_LONG : 0);
             if (!u_suffix && base == 10)
                 warn_kind(tok, "constant-range", "integer constant '%s' does not fit in 'int'; treated as unsigned", s);
             n = new_node(ND_NUM, tok);
@@ -831,6 +854,7 @@ Node *convert_number(Token *tok)
             return n;
         }
         n = new_num((long long)v, tok);
+        n->ty = ty_spelled(ty_int, l_count > 1 ? SP_LLONG : l_count ? SP_LONG : 0);
         return n;
     }
 }

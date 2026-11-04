@@ -1,0 +1,147 @@
+.TH VIRCON32\-MEMCARD 3 "2026-11-04" "v32cc 20261102-dev" "Vircon32 C library"
+.SH NAME
+memcard.h, game_signature, card_is_connected, card_read_signature, card_write_signature, card_signature_matches, card_is_empty, card_read_data, card_write_data \- Vircon32 memory card functions
+.SH SYNOPSIS
+.nf
+#include <memcard.h>
+
+typedef int[20] game_signature;
+
+bool card_is_connected()
+
+void card_read_signature( game_signature* signature )
+void card_write_signature( game_signature* signature )
+bool card_signature_matches( game_signature* expected_signature )
+bool card_is_empty()
+
+void card_read_data( void* destination, int offset_in_card, int size )
+void card_write_data( void* source, int offset_in_card, int size )
+.fi
+.SH DESCRIPTION
+.I memcard.h
+lets a program detect the console's memory card and read and write its
+contents.
+The memory card is a block of RAM that is mapped into the CPU address space
+starting at address
+.BR 0x30000000 ;
+its data persists between runs.
+In the reference emulator it holds 262144 words (1024 * 256) and changes made
+to it are written back to the card file.
+.PP
+The card is accessed through the CPU's block-transfer instructions
+.RB ( movs ,
+.BR cmps ,
+.BR sets ),
+not through I/O ports, except for
+.BR card_is_connected ,
+which reads the port
+.BR MEM_Connected .
+.PP
+All sizes and offsets are counted in 32-bit
+.IR words ,
+the unit of memory on Vircon32 (one
+.B int
+is one word; in v32cc a
+.B char
+is one word too).
+Nothing here uses fixed point.
+.SS Signature
+By convention a card begins with a
+.I signature
+of 20 words, which a game uses to recognize its own card.
+A program may treat a card whose signature consists only of zeros as empty.
+The signature is stored at the very beginning of the card, so offsets 0 to 19
+of the data functions overlap it; game data normally starts at offset 20.
+.SH FUNCTIONS
+.TP
+.B bool card_is_connected()
+Returns true when a memory card is inserted.
+Check this before any other function: the header does not say what the other
+functions do without a card.
+.TP
+.B typedef int[20] game_signature;
+The type of a signature: an array of 20 integers.
+It is written with the array size after the element type, the stock Vircon32
+dialect's syntax.
+.TP
+.BI "void card_read_signature( game_signature* " signature " )"
+Copies the 20-word signature stored on the card into
+.IR *signature .
+.TP
+.BI "void card_write_signature( game_signature* " signature " )"
+Writes the 20 words of
+.I *signature
+to the card, replacing its signature.
+.TP
+.BI "bool card_signature_matches( game_signature* " expected_signature " )"
+Returns true if the 20 words stored on the card are all equal to those of
+.IR *expected_signature .
+.TP
+.B bool card_is_empty()
+Returns true if the card's signature is all zeros.
+.TP
+.BI "void card_read_data( void* " destination ", int " offset_in_card ", int " size " )"
+Copies
+.I size
+words from the card, starting at word
+.I offset_in_card
+(0 is the first word of the card), to memory at
+.IR destination .
+It works like
+.BR memcpy .
+.TP
+.BI "void card_write_data( void* " source ", int " offset_in_card ", int " size " )"
+Copies
+.I size
+words from memory at
+.I source
+to the card, starting at word
+.IR offset_in_card .
+.PP
+Nothing in these functions checks that the range lies inside the card, or that
+.I size
+is positive.
+The block-transfer instructions behave like
+.BR memcpy (3):
+see the note on a size of 0 in
+.BR vircon32\-misc (3).
+.SH NOTES
+These headers are from the Vircon32 project.
+They are installed unmodified in the
+.I inc/vircon32
+directory of the v32cc installation, which is on the default include path, so
+.B #include <memcard.h>
+needs no option, and a program written for the stock Vircon32
+.B compile
+tool builds with v32cc unchanged.
+.B memcard.h
+stays available with
+.BR \-\-hosted ;
+with
+.B \-\-freestanding
+the directory is not searched (add it with
+.BR \-I ).
+In v32cc's default (stock) dialect
+.B NULL
+is \-1.
+.PP
+v32cc's library also has a file-system layer on the card,
+.BR v32card (3);
+it keeps its own layout (a signature, a header and a directory) in the card, so a
+program should not mix it with raw
+.B card_write_data
+calls on the same card.
+.PP
+The licence that applies to these headers is in the file
+.I LICENSE.md
+next to them (in the v32cc installation, \fIinc/vircon32/LICENSE.md\fR).
+.SH "SEE ALSO"
+.BR v32cc (1),
+.BR v32cc\-libc (3),
+.BR vircon32\-video (3),
+.BR vircon32\-audio (3),
+.BR vircon32\-input (3),
+.BR vircon32\-time (3),
+.BR vircon32\-math (3),
+.BR vircon32\-string (3),
+.BR vircon32\-misc (3)

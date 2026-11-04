@@ -1,6 +1,6 @@
 # Debug information (`-g`): V32DBG markers
 
-Implements the `v32cc` part of V32DBG-SPEC.md. With `-g` the assembly carries the source locations and the variables as comment
+Implements the `v32cc` part of V32DBG-SPEC.md (a document of the `v32as` / `v32opt` side; it is not in this tree). With `-g` the assembly carries the source locations and the variables as comment
 lines; nothing is keyed by assembly line number any more, so `v32opt` can rewrite the file and `v32as -g` and `v32sim` read the
 result. The instructions are those of a build without `-g` (a test checks it); `--no-emit-hints`/`-O` do not matter for the markers.
 
@@ -40,6 +40,9 @@ each `;@src FILE:LINE` at the first *instruction* after it (labels, comments and
 (`fn->name`, not the label) on the first entry after its label. The numbers are those of the file as written. It no longer has
 one entry per statement of the old kind when two statements in a row have the same line (a marker is written when the line
 changes). `v32as -g` reads the markers directly and needs neither this file nor `--map`.
+
+`FILE.asm.sym` is written too (`# v32cc symbols v1: kind,name,address,words,cfile,cline`; kinds F, V, R; an address is `@label` or
+`@rodata+OFF` until `tools/v32sym.py` resolves it through `v32as`, `--nm` for an `nm`-like listing; docs/TOOLS.md, VC-8).
 
 ## Separate compilation
 

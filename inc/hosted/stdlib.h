@@ -9,6 +9,7 @@
 
 typedef struct { int quot; int rem; } div_t;
 typedef struct { long quot; long rem; } ldiv_t;
+typedef struct { int quot; int rem; } lldiv_t;                 /* long long members: long long is the 32-bit int, spelled int so that no program gets the long-long warning */
 
 void *malloc(size_t n);
 void *calloc(size_t count, size_t size);
@@ -25,6 +26,8 @@ int abs(int v);
 long labs(long v);
 div_t div(int a, int b);
 ldiv_t ldiv(long a, long b);
+int llabs(int v);                                   /* long long llabs(long long) */
+lldiv_t lldiv(int a, int b);                        /* lldiv(long long, long long) */
 
 int atoi(const char *s);
 long atol(const char *s);
@@ -36,6 +39,7 @@ long strtoll(const char *s, char **end, int base);
 unsigned long strtoull(const char *s, char **end, int base);
 double strtod(const char *s, char **end);
 float strtof(const char *s, char **end);
+long double strtold(const char *s, char **end);      /* long double is a float too: the same as strtod */
 
 int rand(void);
 void srand(unsigned seed);
@@ -48,6 +52,16 @@ void _Exit(int status);
 void abort(void);
 char *realpath(const char *path, char *resolved);     /* POSIX; see libc/posix.c for a kernel without getcwd */
 int atexit(void (*fn)(void));
+void quick_exit(int status);                        /* runs the at_quick_exit handlers, then _Exit; no atexit handlers */
+int at_quick_exit(void (*fn)(void));                /* up to 32 handlers, like atexit */
+/* multibyte characters: C locale, a char and a wchar_t are both a word, so the conversions are the identity (no shift state) */
+int mblen(const char *s, size_t n);
+int mbtowc(wchar_t *pwc, const char *s, size_t n);
+int wctomb(char *s, wchar_t wc);
+size_t mbstowcs(wchar_t *pwcs, const char *s, size_t n);
+size_t wcstombs(char *s, const wchar_t *pwcs, size_t n);
+/* any alignment is met by malloc (everything is a word); size must be a multiple of alignment, else NULL with EINVAL */
+void *aligned_alloc(size_t alignment, size_t size);
 char *getenv(const char *name);
 int setenv(const char *name, const char *value, int overwrite);
 int putenv(char *string);

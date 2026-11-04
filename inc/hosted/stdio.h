@@ -41,6 +41,7 @@ extern FILE __v32_stdio[3];
 #define _IONBF 2
 
 FILE *fopen(const char *path, const char *mode);
+FILE *freopen(const char *path, const char *mode, FILE *f);      /* path must not be NULL */
 int fclose(FILE *f);
 int fflush(FILE *f);
 size_t fread(void *buf, size_t size, size_t count, FILE *f);

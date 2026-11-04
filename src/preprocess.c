@@ -451,6 +451,39 @@ static Token *subst(Token *tok, MacroArg *args)
     while (tok->kind != TK_EOF) {
         MacroArg *arg;
 
+        /* __VA_OPT__ ( tokens ): the tokens when the variable arguments are not empty, else nothing (C23) */
+        if (tok->kind == TK_IDENT && tok_equal(tok, "__VA_OPT__") && tok_equal(tok->next, "(")) {
+            Token *t = tok->next->next, *inner_head = NULL, *ic = NULL;
+            int depth = 1, present = 0;
+            MacroArg *va;
+            for (va = args; va; va = va->next)
+                if (va->is_va_args && va->tok->kind != TK_EOF)
+                    present = 1;
+            for (; t->kind != TK_EOF; t = t->next) {
+                Token *c;
+                if (tok_equal(t, "("))
+                    depth++;
+                else if (tok_equal(t, ")") && --depth == 0)
+                    break;
+                c = copy_token(t);
+                if (ic)
+                    ic = ic->next = c;
+                else
+                    inner_head = ic = c;
+            }
+            if (t->kind == TK_EOF)
+                fatal_tok(tok, "unterminated __VA_OPT__");
+            if (present && inner_head) {
+                Token *r;
+                ic->next = new_eof(t);
+                r = subst(inner_head, args);
+                for (; r->kind != TK_EOF; r = r->next)
+                    cur = cur->next = copy_token(r);
+            }
+            tok = t->next;
+            continue;
+        }
+
         /* "#" param */
         if (tok_equal(tok, "#") && (arg = find_arg(args, tok->next)) != NULL) {
             cur = cur->next = stringize(tok, arg->tok);
@@ -565,8 +598,15 @@ static int expand_macro1(Token **rest, Token *tok)
     }
 
     if (m->is_objlike) {
+        Token *mb = m->body;
+        Token *pt;
+        for (pt = mb; pt->kind != TK_EOF; pt = pt->next)
+            if (tok_equal(pt, "##")) {          /* a ## in an object-like macro pastes too: #define hash_hash # ## # */
+                mb = subst(mb, NULL);
+                break;
+            }
         hs = hideset_union(tok->hideset, new_hideset(m->name));
-        body = add_hideset(m->body, hs);
+        body = add_hideset(mb, hs);
         for (t = body; t->kind != TK_EOF; t = t->next)
             t->origin = tok;
         *rest = append(body, tok->next);
@@ -616,12 +656,26 @@ typedef struct {
     Token *tok;
 } PP;
 
-static long long pp_cond(Token **rest, Token *tok);
+/* A value in #if: intmax_t, or uintmax_t when either operand of the operation was unsigned (C99 6.10.1) */
+typedef struct {
+    long long v;
+    int u;
+} PV;
 
-static long long pp_primary(Token **rest, Token *tok)
+static PV pv_make(long long v, int u)
+{
+    PV r;
+    r.v = v;
+    r.u = u;
+    return r;
+}
+
+static PV pp_cond(Token **rest, Token *tok);
+
+static PV pp_primary(Token **rest, Token *tok)
 {
     if (tok_equal(tok, "(")) {
-        long long v = pp_cond(&tok, tok->next);
+        PV v = pp_cond(&tok, tok->next);
         *rest = tok_skip(tok, ")");
         return v;
     }
@@ -630,38 +684,58 @@ static long long pp_primary(Token **rest, Token *tok)
         char *s = tok_str(tok);
         char *end;
         unsigned long long v;
+        int u = 0;
         if (tok->kind == TK_NUM) {
             *rest = tok->next;
-            return tok->ival;
+            return pv_make(tok->ival, tok->ty && tok->ty->kind == TY_INT && tok->ty->is_unsigned);
+        }
+        {
+            char *w = s, *r;                    /* digit separators */
+            for (r = s; *r; r++)
+                if (*r != '\'')
+                    *w++ = *r;
+            *w = 0;
         }
         v = strtoull(s, &end, 0);
         if (s[0] == '0' && (s[1] == 'b' || s[1] == 'B'))
             v = strtoull(s + 2, &end, 2);
-        while (*end == 'u' || *end == 'U' || *end == 'l' || *end == 'L')
+        while (*end == 'u' || *end == 'U' || *end == 'l' || *end == 'L') {
+            if (*end == 'u' || *end == 'U')
+                u = 1;
             end++;
+        }
         if (*end)
             error_tok(tok, "invalid number in #if expression");
+        if (v > 0x7FFFFFFFFFFFFFFFull)
+            u = 1;
         *rest = tok->next;
-        return (long long)v;
+        return pv_make((long long)v, u);
     }
     if (tok->kind == TK_IDENT || tok->kind == TK_KEYWORD) {
         *rest = tok->next;
-        return 0;
+        return pv_make(0, 0);
     }
     fatal_tok(tok, "invalid expression in preprocessor condition");
-    return 0;
+    return pv_make(0, 0);
 }
 
-static long long pp_unary(Token **rest, Token *tok)
+static PV pp_unary(Token **rest, Token *tok)
 {
+    PV a;
     if (tok_equal(tok, "+"))
         return pp_unary(rest, tok->next);
-    if (tok_equal(tok, "-"))
-        return -pp_unary(rest, tok->next);
-    if (tok_equal(tok, "!"))
-        return !pp_unary(rest, tok->next);
-    if (tok_equal(tok, "~"))
-        return ~pp_unary(rest, tok->next);
+    if (tok_equal(tok, "-")) {
+        a = pp_unary(rest, tok->next);
+        return pv_make((long long)(0ull - (unsigned long long)a.v), a.u);
+    }
+    if (tok_equal(tok, "!")) {
+        a = pp_unary(rest, tok->next);
+        return pv_make(!a.v, 0);
+    }
+    if (tok_equal(tok, "~")) {
+        a = pp_unary(rest, tok->next);
+        return pv_make(~a.v, a.u);
+    }
     return pp_primary(rest, tok);
 }
 
@@ -681,55 +755,110 @@ static int pp_prec(Token *t)
     return 0;
 }
 
-static long long pp_binary(Token **rest, Token *tok, int minprec)
+static PV pp_binary(Token **rest, Token *tok, int minprec)
 {
-    long long lhs = pp_unary(&tok, tok);
+    PV lhs = pp_unary(&tok, tok);
     for (;;) {
         int prec = pp_prec(tok);
         Token *op = tok;
-        long long rhs;
+        PV rhs;
+        int u;
+        unsigned long long x, y;
         if (prec == 0 || prec < minprec)
             break;
         rhs = pp_binary(&tok, tok->next, prec + 1);
-        if (tok_equal(op, "*")) lhs = lhs * rhs;
-        else if (tok_equal(op, "/")) { if (!rhs) fatal_tok(op, "division by zero in #if"); lhs = lhs / rhs; }
-        else if (tok_equal(op, "%")) { if (!rhs) fatal_tok(op, "division by zero in #if"); lhs = lhs % rhs; }
-        else if (tok_equal(op, "+")) lhs = lhs + rhs;
-        else if (tok_equal(op, "-")) lhs = lhs - rhs;
-        else if (tok_equal(op, "<<")) lhs = lhs << rhs;
-        else if (tok_equal(op, ">>")) lhs = lhs >> rhs;
-        else if (tok_equal(op, "<")) lhs = lhs < rhs;
-        else if (tok_equal(op, "<=")) lhs = lhs <= rhs;
-        else if (tok_equal(op, ">")) lhs = lhs > rhs;
-        else if (tok_equal(op, ">=")) lhs = lhs >= rhs;
-        else if (tok_equal(op, "==")) lhs = lhs == rhs;
-        else if (tok_equal(op, "!=")) lhs = lhs != rhs;
-        else if (tok_equal(op, "&")) lhs = lhs & rhs;
-        else if (tok_equal(op, "^")) lhs = lhs ^ rhs;
-        else if (tok_equal(op, "|")) lhs = lhs | rhs;
-        else if (tok_equal(op, "&&")) lhs = lhs && rhs;
-        else if (tok_equal(op, "||")) lhs = lhs || rhs;
+        u = lhs.u || rhs.u;
+        x = (unsigned long long)lhs.v;
+        y = (unsigned long long)rhs.v;
+        if (tok_equal(op, "*")) lhs = pv_make((long long)(x * y), u);
+        else if (tok_equal(op, "/")) {
+            if (!rhs.v) fatal_tok(op, "division by zero in #if");
+            lhs = u ? pv_make((long long)(x / y), 1) : pv_make(lhs.v / rhs.v, 0);
+        } else if (tok_equal(op, "%")) {
+            if (!rhs.v) fatal_tok(op, "division by zero in #if");
+            lhs = u ? pv_make((long long)(x % y), 1) : pv_make(lhs.v % rhs.v, 0);
+        }
+        else if (tok_equal(op, "+")) lhs = pv_make((long long)(x + y), u);
+        else if (tok_equal(op, "-")) lhs = pv_make((long long)(x - y), u);
+        else if (tok_equal(op, "<<")) lhs = pv_make((long long)(x << (rhs.v & 63)), lhs.u);
+        else if (tok_equal(op, ">>")) lhs = lhs.u ? pv_make((long long)(x >> (rhs.v & 63)), 1) : pv_make(lhs.v >> (rhs.v & 63), 0);
+        else if (tok_equal(op, "<")) lhs = pv_make(u ? x < y : lhs.v < rhs.v, 0);
+        else if (tok_equal(op, "<=")) lhs = pv_make(u ? x <= y : lhs.v <= rhs.v, 0);
+        else if (tok_equal(op, ">")) lhs = pv_make(u ? x > y : lhs.v > rhs.v, 0);
+        else if (tok_equal(op, ">=")) lhs = pv_make(u ? x >= y : lhs.v >= rhs.v, 0);
+        else if (tok_equal(op, "==")) lhs = pv_make(lhs.v == rhs.v, 0);
+        else if (tok_equal(op, "!=")) lhs = pv_make(lhs.v != rhs.v, 0);
+        else if (tok_equal(op, "&")) lhs = pv_make(lhs.v & rhs.v, u);
+        else if (tok_equal(op, "^")) lhs = pv_make(lhs.v ^ rhs.v, u);
+        else if (tok_equal(op, "|")) lhs = pv_make(lhs.v | rhs.v, u);
+        else if (tok_equal(op, "&&")) lhs = pv_make(lhs.v && rhs.v, 0);
+        else if (tok_equal(op, "||")) lhs = pv_make(lhs.v || rhs.v, 0);
     }
     *rest = tok;
     return lhs;
 }
 
-static long long pp_cond(Token **rest, Token *tok)
+static PV pp_cond(Token **rest, Token *tok)
 {
-    long long c = pp_binary(&tok, tok, 1);
+    PV c = pp_binary(&tok, tok, 1);
     if (tok_equal(tok, "?")) {
-        long long a = pp_cond(&tok, tok->next);
-        long long b;
+        PV a = pp_cond(&tok, tok->next);
+        PV b;
         tok = tok_skip(tok, ":");
         b = pp_cond(&tok, tok);
         *rest = tok;
-        return c ? a : b;
+        return pv_make(c.v ? a.v : b.v, a.u || b.u);
     }
     *rest = tok;
     return c;
 }
 
 static int include_exists(const char *name, int quoted, File *from);
+
+/* __has_c_attribute / __has_attribute: 0 when the attribute is not known; the C23 version number for a standard
+ * attribute, 1 for the others the compiler accepts (docs: the same names as __attribute__ takes) */
+static long long attribute_value(Token *pfx, Token *name, int c23)
+{
+    static const struct { const char *name; long v; } std[] = {
+        {"deprecated", 201904L}, {"fallthrough", 201910L}, {"maybe_unused", 201904L}, {"nodiscard", 202003L},
+        {"noreturn", 202202L}, {"_Noreturn", 202202L}, {"unsequenced", 202207L}, {"reproducible", 202207L}, {NULL, 0}
+    };
+    static const char *gnu[] = {
+        "naked", "noinline", "no_yield", "used", "noreturn", "always_inline", "hot", "cold", "address", "unused", "const",
+        "pure", "deprecated", "format", "format_arg", "nonnull", "malloc", "fallthrough", "visibility", "warn_unused_result",
+        "aligned", "packed", "nothrow", "leaf", "returns_nonnull", "optimize", "artificial", "gnu_inline", "flatten",
+        "noclone", "may_alias", "externally_visible", NULL
+    };
+    const char *p = name->loc;
+    int len = name->len, i;
+    if (len > 4 && p[0] == '_' && p[1] == '_' && p[len - 1] == '_' && p[len - 2] == '_') {
+        p += 2;
+        len -= 4;
+    }
+    if (pfx) {
+        int pl = pfx->len;
+        const char *pp = pfx->loc;
+        if (pl > 4 && pp[0] == '_' && pp[1] == '_' && pp[pl - 1] == '_' && pp[pl - 2] == '_') {
+            pp += 2;
+            pl -= 4;
+        }
+        if (!((pl == 3 && !strncmp(pp, "gnu", 3)) || (pl == 5 && !strncmp(pp, "v32cc", 5))))
+            return 0;
+    } else if (c23) {
+        for (i = 0; std[i].name; i++)
+            if ((int)strlen(std[i].name) == len && !strncmp(std[i].name, p, (size_t)len))
+                return std[i].v;
+        return 0;
+    }
+    for (i = 0; gnu[i]; i++)
+        if ((int)strlen(gnu[i]) == len && !strncmp(gnu[i], p, (size_t)len))
+            return 1;
+    if (!pfx && !c23)
+        for (i = 0; std[i].name; i++)
+            if ((int)strlen(std[i].name) == len && !strncmp(std[i].name, p, (size_t)len))
+                return 1;
+    return 0;
+}
 
 static long long eval_const_expr(Token **rest, Token *tok)
 {
@@ -752,6 +881,23 @@ static long long eval_const_expr(Token **rest, Token *tok)
             if (has_paren)
                 t = tok_skip(t, ")");
             cur = cur->next = new_num_token(find_macro(name) != NULL, start2);
+            continue;
+        }
+        if (tok_equal(t, "__has_c_attribute") || tok_equal(t, "__has_attribute") || tok_equal(t, "__has_cpp_attribute")) {
+            Token *start2 = t;
+            Token *an, *pfx = NULL;
+            t = tok_skip(t->next, "(");
+            an = t;
+            if (an->kind != TK_IDENT && an->kind != TK_KEYWORD)
+                fatal_tok(an, "expected an attribute name");
+            t = an->next;
+            if (tok_equal(t, ":") && tok_equal(t->next, ":")) {
+                pfx = an;
+                an = t->next->next;
+                t = an->next;
+            }
+            t = tok_skip(t, ")");
+            cur = cur->next = new_num_token(attribute_value(pfx, an, tok_equal(start2, "__has_c_attribute")), start2);
             continue;
         }
         if (tok_equal(t, "__has_include") || tok_equal(t, "__has_include_next")) {
@@ -789,7 +935,7 @@ static long long eval_const_expr(Token **rest, Token *tok)
         fatal_tok(start, "no expression in #if");
     {
         Token *r;
-        v = pp_cond(&r, expr);
+        v = pp_cond(&r, expr).v;
         if (r->kind != TK_EOF)
             error_tok(r, "extra token in #if expression");
     }
@@ -1288,6 +1434,37 @@ static void add_builtin(const char *name, macro_handler_fn *fn)
         if (st) st->may_release = 0; \
     } while (0)
 
+/* _Pragma("text"): the same as the #pragma line `text` (once, unroll / nounroll / GCC unroll; the rest is ignored) */
+static void pragma_operator(Token *op, Token *str)
+{
+    Buf b;
+    char *text;
+    Token *t, *w;
+    int i;
+    memset(&b, 0, sizeof b);
+    for (i = 0; i < str->slen; i++)
+        buf_putc(&b, str->sdata[i]);
+    text = buf_take(&b);
+    if (!text)
+        text = "";
+    {
+        File *f = new_temp_file(op->file ? op->file->name : "<built-in>", xformat("%s\n", text));
+        t = tokenize(f);
+    }
+    for (w = t; w->kind != TK_EOF; w = w->next)
+        w->at_bol = 0;
+    if (tok_equal(t, "once")) {
+        Arena *sv = perm_enter();
+        if (op->file)
+            map_put(&pragma_once, path_normalize(op->file->name), (void *)1);
+        perm_leave(sv);
+    } else if (tok_equal(t, "unroll") || tok_equal(t, "nounroll")) {
+        loop_pragma_line(t);
+    } else if (tok_equal(t, "GCC") && tok_equal(t->next, "unroll")) {
+        loop_pragma_line(t->next);
+    }
+}
+
 static Token *preprocess_run(Token *tok, Stream *st)
 {
     Token head, *cur = &head;
@@ -1302,6 +1479,25 @@ static Token *preprocess_run(Token *tok, Stream *st)
             tok = stream_next_line();
             if (!tok)
                 break;
+            continue;
+        }
+        if (tok->kind == TK_IDENT && tok_equal(tok, "_Pragma")) {
+            Token *t = tok->next;
+            Token *op = tok;
+            FILL(t);
+            if (tok_equal(t, "(")) {
+                FILL(t->next);
+                if (t->next->kind == TK_STR) {
+                    FILL(t->next->next);
+                    if (tok_equal(t->next->next, ")")) {
+                        pragma_operator(op, t->next);
+                        tok = t->next->next->next;
+                        continue;
+                    }
+                }
+            }
+            error_tok(op, "_Pragma needs a string literal in parentheses");
+            tok = op->next;
             continue;
         }
         if (expand_macro(&tok, tok))
@@ -1668,7 +1864,7 @@ static Token *preprocess2(Token *tok)
 
 /* Predefined macros are made when first looked up (most programs use none of them): each costs a format, a tokenize and a
  * #define directive, ~20 K cycles on the console, and cpp_init made 22 of them = 38% of a small file's preprocessing. */
-#define NPREDEF 32
+#define NPREDEF 48
 static const char *predef_name[NPREDEF];
 static char *predef_value[NPREDEF];
 static int predef_lazy;
@@ -1753,6 +1949,15 @@ void cpp_init(void)
     cpp_define("__STDC_VERSION__", "199901L");
     cpp_define("__STDC_HOSTED__", opt_hosted ? "1" : "0");
     cpp_define("__WORD_SIZE__", "1");
+    cpp_define("__STDC_NO_COMPLEX__", "1");
+    cpp_define("__STDC_NO_VLA__", "1");
+    cpp_define("__STDC_NO_THREADS__", "1");
+    cpp_define("__STDC_UTF_16__", "1");
+    cpp_define("__STDC_UTF_32__", "1");
+    cpp_define("__has_c_attribute", "1");
+    cpp_define("__has_attribute", "1");
+    cpp_define("__has_include", "1");
+    cpp_define("__has_include_next", "1");
     cpp_define("__ATOMIC_RELAXED", "0");
     cpp_define("__ATOMIC_CONSUME", "1");
     cpp_define("__ATOMIC_ACQUIRE", "2");

@@ -202,6 +202,25 @@ static Node *labeled_body(Token **rest, Token *tok)
         *rest = tok;
         return new_node(ND_BLOCK, tok);
     }
+    {
+        Token *after = tok;
+        if (tok_equal(tok, "[") && tok_equal(tok->next, "["))
+            skip_attributes(&after, tok);
+        if (!is_typename(after) || tok_equal(after, "[") || tok_equal(after->next, ":"))
+            return stmt(rest, tok);
+    }
+    {
+        /* C23: a label may come directly before a declaration */
+        VarAttr attr;
+        Type *basety;
+        memset(&attr, 0, sizeof attr);
+        basety = declspec(&tok, tok, &attr);
+        if (tok_equal(tok, ";")) {
+            *rest = tok->next;
+            return new_node(ND_BLOCK, tok);
+        }
+        return declaration(rest, tok, basety, &attr);
+    }
     return stmt(rest, tok);
 }
 
@@ -218,8 +237,12 @@ static Node *loop_node(NodeKind kind, Token *tok)
 
 Node *stmt(Token **rest, Token *tok)
 {
-    Token *start = tok;
+    Token *start;
     Node *n;
+
+    if (tok_equal(tok, "[") && tok_equal(tok->next, "["))
+        skip_attributes(&tok, tok);         /* C23 [[attributes]] on a statement: [[fallthrough]]; */
+    start = tok;
 
     if (tok_equal(tok, "return")) {
         Type *rt;
@@ -469,7 +492,7 @@ Node *compound_stmt(Token **rest, Token *tok)
             error_tok(tok, "unterminated block (missing '}')");
             break;
         }
-        if (tok_equal(tok, "_Static_assert")) {
+        if (tok_equal(tok, "_Static_assert") || (tok_equal(tok, "static_assert") && tok_equal(tok->next, "("))) {
             long long v;
             Token *s = tok;
             tok = tok_skip(tok->next, "(");
@@ -481,6 +504,19 @@ Node *compound_stmt(Token **rest, Token *tok)
             if (!v)
                 error_tok(s, "static assertion failed");
             continue;
+        }
+        if (tok_equal(tok, "[") && tok_equal(tok->next, "[")) {
+            Token *after;
+            skip_attributes(&after, tok);
+            if (!is_typename(after) || tok_equal(after->next, ":")) {
+                tok = after;            /* attributes of a statement or label: the statement follows */
+                if (tok_equal(tok, "}"))
+                    continue;
+                if (!(is_typename(tok) && !tok_equal(tok->next, ":"))) {
+                    cur = cur->next = stmt(&tok, tok);
+                    continue;
+                }
+            }
         }
         if (is_typename(tok) && !tok_equal(tok->next, ":")) {
             VarAttr attr;

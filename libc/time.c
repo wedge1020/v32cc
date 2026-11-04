@@ -248,6 +248,15 @@ int clock_gettime(int clock_id, struct timespec *ts)
     return 0;
 }
 
+/* C11: only TIME_UTC.  Whole seconds from time(), the fraction from the frame counter (1/60 s steps, not synchronised with time()) */
+int timespec_get(struct timespec *ts, int base)
+{
+    if (base != TIME_UTC)
+        return 0;
+    clock_gettime(CLOCK_REALTIME, ts);
+    return base;
+}
+
 int nanosleep(const struct timespec *req, struct timespec *rem)
 {
     extern int usleep(int);

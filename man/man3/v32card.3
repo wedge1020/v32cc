@@ -1,0 +1,145 @@
+.TH V32CARD 3 "2026-11-04" "v32cc 20261102-dev" "v32cc hosted C library"
+.SH NAME
+v32card, v32_card_use, v32_card_state, v32_card_format, v32_card_free_words
+\- files on the Vircon32 memory card
+.SH SYNOPSIS
+.nf
+.B #include <v32card.h>
+.sp
+.B int  v32_card_use(const char *signature);
+.B int  v32_card_state(void);
+.B void v32_card_format(void);
+.B int  v32_card_free_words(void);
+.fi
+.SH DESCRIPTION
+The hosted C library keeps files in memory (see
+.BR v32\-stdio (3)),
+so they vanish when the program ends.
+After
+.B v32_card_use
+has been called, files that are not memory files of the program are looked
+for on, and written back to, the console's memory card instead, and
+.BR fopen ,
+.BR fclose ,
+.BR fflush ,
+.BR rewind ,
+.BR remove ,
+.BR rename
+and
+.BR stat
+work on it.
+This is done through the
+.B v32_set_store
+hook of
+.BR v32\-stdio (3);
+the card is that hook's implementation for the console.
+.TP
+.B v32_card_use
+Installs the card as the backing store and returns
+.BR v32_card_state ().
+.I signature
+is the game signature that identifies this program's data on the card (the
+card begins with a 20-word signature, which every Vircon32 game writes);
+only its first 20 characters are stored and compared.
+If it is NULL the signature
+.B "V32 FILES"
+is used.
+Call it before the first
+.BR fopen .
+.TP
+.B v32_card_state
+Reports the state of the card, as one of
+.RS
+.TP
+.B V32CARD_NONE
+(0) no card in the slot;
+.TP
+.B V32CARD_READY
+(1) this program's card: its signature and format match;
+.TP
+.B V32CARD_BLANK
+(2) empty, or in a format of its own that is not ours; the card is
+formatted on the first write;
+.TP
+.B V32CARD_FOREIGN
+(3) another game's data: it is never written.
+.RE
+.TP
+.B v32_card_format
+Erases the card and makes it this program's.
+Everything on it is lost, including another game's data.
+.TP
+.B v32_card_free_words
+The number of words that are still free on the card for file data.
+If the card is not in the READY state (none, blank or foreign) it returns
+the capacity a freshly formatted card would have.
+.SS Layout and rules
+The card holds 262144 words.
+It starts with the game signature (20 words), a magic number and a format
+version, then a directory of
+.B V32CARD_MAX_FILES
+(16) entries, each a name, a start and a size, and then the files, each
+stored in one piece.
+A directory entry has
+.B V32CARD_NAME_LEN
+(24) words for the name, of which the last is the terminator, so a name is
+at most 23 characters; a longer name is cut.
+There are at most 16 files on the card.
+.PP
+Sizes are in words: a character written with
+.B putc
+takes a whole word on the card.
+.PP
+An open file lives in RAM.
+It is written back to the card when it is closed, flushed or rewound.
+Room for it is found at that moment (first fit), so files can grow and
+shrink freely.
+.PP
+A card that is missing or that belongs to another game is never written: a
+.B fopen
+for writing fails with
+.B errno
+set to
+.B ENODEV
+(no card) or
+.B EACCES
+(another game's data).
+A blank card is formatted by the first write.
+A write that finds no directory entry or no room fails with
+.BR ENOSPC .
+.B remove
+and
+.B rename
+of a file that is not on the card fail with
+.BR ENOENT .
+.B rename
+onto an existing card file replaces it.
+.SH EXAMPLES
+.nf
+#include <stdio.h>
+#include <v32card.h>
+
+int main(void)
+{
+    FILE *f;
+    int st = v32_card_use("MY GAME SAVE");
+
+    if (st == V32CARD_FOREIGN)
+        return 1;                 /* another game's card */
+    f = fopen("score", "w");
+    if (f) {
+        fprintf(f, "%d\\n", 1234);
+        fclose(f);                /* written to the card here */
+    }
+    return 0;
+}
+.fi
+.SH NOTES
+The card code uses the stock
+.I memcard.h
+functions of the console (the BIOS card calls), so it is only useful on the
+console or in an emulator with a memory card attached.
+.SH SEE ALSO
+.BR v32\-stdio (3),
+.BR v32cc\-libc (3),
+.BR vircon32\-memcard (3)

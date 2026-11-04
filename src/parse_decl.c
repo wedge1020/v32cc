@@ -219,18 +219,25 @@ Obj *new_anon_gvar(Type *ty)
 
 Obj *new_string_literal(int *data, int len)
 {
+    return new_string_literal_ty(data, len, ty_spelled(ty_int, SP_CHAR));
+}
+
+Obj *new_string_literal_ty(int *data, int len, Type *elem)
+{
     Buf key;
     Obj *o;
     int i;
     char *k;
     memset(&key, 0, sizeof key);
+    if (elem->is_unsigned)
+        buf_puts(&key, "u:");
     for (i = 0; i < len; i++)
         buf_printf(&key, "%d,", data[i]);
     k = buf_take(&key);
     o = map_get(&string_map, k);
     if (o)
         return o;
-    o = new_obj_("", array_of(ty_int, len + 1));
+    o = new_obj_("", array_of(elem, len + 1));
     o->is_static = 1;
     o->is_string = 1;
     o->is_definition = 1;
@@ -337,10 +344,100 @@ static void apply_pending_attrs(Obj *o)
     memset(&pend_attr, 0, sizeof pend_attr);
 }
 
+/* Standard attribute names that need nothing from the compiler (C23 6.7.12; unprefixed). */
+static const char *std_attrs[] = {
+    "maybe_unused", "nodiscard", "deprecated", "fallthrough", "unsequenced", "reproducible", "unused", NULL
+};
+
+/* `[[ attribute-list ]]` (tok is the first '['); returns the token after the closing `]]`.  Unprefixed standard
+ * attributes are accepted (noreturn also takes effect); gnu:: / __gnu__:: / v32cc:: names go the way of __attribute__. */
+static Token *std_attribute_list(Token *tok)
+{
+    tok = tok->next->next;
+    while (!tok_equal(tok, "]") && tok->kind != TK_EOF) {
+        Token *name = tok;
+        Token *prefix = NULL;
+        int len, known = 0, i;
+        const char *p;
+        if (tok_equal(tok, ",")) {
+            tok = tok->next;
+            continue;
+        }
+        if (tok->kind != TK_IDENT && tok->kind != TK_KEYWORD) {
+            error_tok(tok, "expected an attribute name");
+            tok = tok->next;
+            continue;
+        }
+        tok = tok->next;
+        if (tok_equal(tok, ":") && tok_equal(tok->next, ":")) {
+            prefix = name;
+            name = tok->next->next;
+            tok = name->next;
+        }
+        p = name->loc;
+        len = name->len;
+        if (len > 4 && p[0] == '_' && p[1] == '_' && p[len - 1] == '_' && p[len - 2] == '_') {
+            p += 2;
+            len -= 4;
+        }
+        if (prefix) {
+            int pl = prefix->len;
+            const char *pp = prefix->loc;
+            if (pl > 4 && pp[0] == '_' && pp[1] == '_' && pp[pl - 1] == '_' && pp[pl - 2] == '_') {
+                pp += 2;
+                pl -= 4;
+            }
+            if ((pl == 3 && !strncmp(pp, "gnu", 3)) || (pl == 5 && !strncmp(pp, "v32cc", 5))) {
+                if (note_attribute(name)) {
+                    if (!tok_equal(tok, "(")) {
+                        error_tok(name, "'address' needs an argument: address(N)");
+                    } else {
+                        long long v = const_expr(&tok, tok->next);
+                        tok = tok_skip(tok, ")");
+                        if (v < 0 || v > 0x3FFFFF)
+                            error_tok(name, "address %lld is outside RAM (0 .. 0x3FFFFF)", v);
+                        pend_attr.has_addr = 1;
+                        pend_attr.addr = (long)v;
+                    }
+                }
+                known = 1;
+            }
+        } else if ((len == 8 && !strncmp(p, "noreturn", 8)) || (len == 9 && !strncmp(p, "_Noreturn", 9))) {
+            pend_attr.noreturn = 1;
+            known = 1;
+        } else {
+            for (i = 0; std_attrs[i]; i++)
+                if ((int)strlen(std_attrs[i]) == len && !strncmp(std_attrs[i], p, (size_t)len))
+                    known = 1;
+        }
+        if (!known)
+            warn_kind(name, "unknown-attribute", "unknown attribute '%.*s' ignored", name->len, name->loc);
+        if (tok_equal(tok, "(")) {                  /* arguments: skipped, balanced */
+            int depth = 0;
+            do {
+                if (tok_equal(tok, "("))
+                    depth++;
+                else if (tok_equal(tok, ")"))
+                    depth--;
+                tok = tok->next;
+            } while (depth > 0 && tok->kind != TK_EOF);
+        }
+    }
+    if (tok_equal(tok, "]") && tok_equal(tok->next, "]"))
+        return tok->next->next;
+    error_tok(tok, "expected ']]' at the end of the attribute list");
+    return tok_equal(tok, "]") ? tok->next : tok;
+}
+
 void skip_attributes(Token **rest, Token *tok)
 {
-    while (tok_equal(tok, "__attribute__") || tok_equal(tok, "__attribute") || tok_equal(tok, "__extension__")) {
+    while (tok_equal(tok, "__attribute__") || tok_equal(tok, "__attribute") || tok_equal(tok, "__extension__") ||
+           (tok_equal(tok, "[") && tok_equal(tok->next, "["))) {
         int depth = 0;
+        if (tok_equal(tok, "[")) {
+            tok = std_attribute_list(tok);
+            continue;
+        }
         if (tok_equal(tok, "__extension__")) {
             tok = tok->next;
             continue;
@@ -384,6 +481,29 @@ void skip_attributes(Token **rest, Token *tok)
 
 /* ----------------------------------------------------------- type names */
 
+/* typeof / typeof_unqual are words only before a '(' (so a variable named typeof still works) */
+static int is_typeof_tok(Token *tok)
+{
+    return tok->kind == TK_IDENT && tok_equal(tok->next, "(") &&
+           (tok_equal(tok, "typeof") || tok_equal(tok, "__typeof__") || tok_equal(tok, "__typeof") ||
+            tok_equal(tok, "typeof_unqual") || tok_equal(tok, "__typeof_unqual__"));
+}
+
+/* C23 constexpr: a word only when a type follows (`constexpr int n = 4;`) */
+static int is_constexpr_tok(Token *tok)
+{
+    Token *n = tok->next;
+    if (!(tok->kind == TK_IDENT && tok_equal(tok, "constexpr")))
+        return 0;
+    if (n->kind != TK_IDENT && n->kind != TK_KEYWORD)
+        return 0;
+    return tok_equal(n, "static") || tok_equal(n, "auto") || tok_equal(n, "const") || tok_equal(n, "unsigned") ||
+           tok_equal(n, "signed") || tok_equal(n, "char") || tok_equal(n, "short") || tok_equal(n, "int") ||
+           tok_equal(n, "long") || tok_equal(n, "float") || tok_equal(n, "double") || tok_equal(n, "bool") ||
+           tok_equal(n, "_Bool") || tok_equal(n, "register") || tok_equal(n, "typeof") || tok_equal(n, "__typeof__") ||
+           tok_equal(n, "enum") || tok_equal(n, "struct") || tok_equal(n, "union") || find_typedef(n) != NULL;
+}
+
 int is_typename(Token *tok)
 {
     static const char *names[] = {
@@ -395,12 +515,38 @@ int is_typename(Token *tok)
         "__volatile__", "__signed__", "__int8", "__int16", NULL
     };
     int i;
+    if (tok_equal(tok, "[") && tok_equal(tok->next, "["))
+        return 1;                           /* C23 [[attributes]] begin a declaration (an expression cannot start with '[') */
     if (tok->kind == TK_KEYWORD || tok->kind == TK_IDENT) {
         for (i = 0; names[i]; i++)
             if (tok_equal(tok, names[i]))
                 return 1;
+        if (is_typeof_tok(tok) || is_constexpr_tok(tok))
+            return 1;
     }
     return find_typedef(tok) != NULL;
+}
+
+/* typeof(expression) / typeof(type-name); the operand is parsed and not evaluated (no code is generated for it) */
+static Type *typeof_specifier(Token **rest, Token *tok)
+{
+    int unqual = tok_equal(tok, "typeof_unqual") || tok_equal(tok, "__typeof_unqual__");
+    Type *ty;
+    tok = tok_skip(tok->next, "(");
+    if (is_typename(tok)) {
+        ty = typename_(&tok, tok);
+    } else {
+        Node *e = expr(&tok, tok);
+        ty = e->ty ? e->ty : ty_int;
+    }
+    *rest = tok_skip(tok, ")");
+    if (unqual && (ty->is_const || ty->is_volatile)) {
+        Type *c = copy_type(ty);
+        c->is_const = c->is_volatile = 0;
+        c->cq = NULL;
+        ty = c;
+    }
+    return ty;
 }
 
 static Type *struct_union_decl(Token **rest, Token *tok, int is_union);
@@ -455,6 +601,30 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr)
             tok = tok->next;
             continue;
         }
+        if (tok_equal(tok, "_Atomic") && tok_equal(tok->next, "(")) {
+            /* _Atomic(type): the type itself (a word is read and written in one piece) */
+            if (counter)
+                break;
+            tok = tok_skip(tok->next, "(");
+            ty = typename_(&tok, tok);
+            tok = tok_skip(tok, ")");
+            counter += OTHER;
+            continue;
+        }
+        if (is_typeof_tok(tok)) {
+            if (counter)
+                break;
+            ty = typeof_specifier(&tok, tok);
+            counter += OTHER;
+            continue;
+        }
+        if (is_constexpr_tok(tok)) {
+            if (attr)
+                attr->is_constexpr = 1;
+            is_const = 1;
+            tok = tok->next;
+            continue;
+        }
         if (tok_equal(tok, "auto") || tok_equal(tok, "register") || tok_equal(tok, "restrict") ||
             tok_equal(tok, "__restrict") || tok_equal(tok, "__restrict__") || tok_equal(tok, "_Atomic") ||
             tok_equal(tok, "__signed__")) {
@@ -463,13 +633,22 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr)
             tok = tok->next;
             continue;
         }
-        if (tok_equal(tok, "__attribute__") || tok_equal(tok, "__attribute") || tok_equal(tok, "__extension__")) {
+        if (tok_equal(tok, "__attribute__") || tok_equal(tok, "__attribute") || tok_equal(tok, "__extension__") ||
+            (tok_equal(tok, "[") && tok_equal(tok->next, "["))) {
             skip_attributes(&tok, tok);
             continue;
         }
         if (tok_equal(tok, "_Alignas")) {
-            error_tok(tok, "_Alignas is not supported");
-            tok = tok->next;
+            /* every object is a whole number of words: the alignment is checked (a type or a constant) and ignored */
+            tok = tok_skip(tok->next, "(");
+            if (is_typename(tok))
+                (void)typename_(&tok, tok);
+            else {
+                long long v = const_expr(&tok, tok);
+                if (v < 0)
+                    error_tok(tok, "negative alignment");
+            }
+            tok = tok_skip(tok, ")");
             continue;
         }
 
@@ -523,10 +702,17 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr)
         case SHORT: case SHORT + INT: case SIGNED + SHORT: case SIGNED + SHORT + INT:
             ty = ty_int16;              /* likewise short (int16_t) */
             break;
-        case CHAR: case INT: case SIGNED: case SIGNED + INT: case LONG:
-        case LONG + INT: case SIGNED + LONG: case SIGNED + LONG + INT: case LONG + LONG:
-        case LONG + LONG + INT: case SIGNED + LONG + LONG: case SIGNED + LONG + LONG + INT:
+        case INT: case SIGNED: case SIGNED + INT:
             ty = ty_int;
+            break;
+        case CHAR:
+            ty = ty_spelled(ty_int, SP_CHAR);
+            break;
+        case LONG: case LONG + INT: case SIGNED + LONG: case SIGNED + LONG + INT:
+            ty = ty_spelled(ty_int, SP_LONG);
+            break;
+        case LONG + LONG: case LONG + LONG + INT: case SIGNED + LONG + LONG: case SIGNED + LONG + LONG + INT:
+            ty = ty_spelled(ty_int, SP_LLONG);
             break;
         case UNSIGNED + CHAR:
             ty = ty_uint8;              /* unsigned char is uint8_t */
@@ -535,9 +721,14 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr)
             ty = ty_uint16;
             break;
         case UNSIGNED:
-        case UNSIGNED + INT: case UNSIGNED + LONG: case UNSIGNED + LONG + INT:
-        case UNSIGNED + LONG + LONG: case UNSIGNED + LONG + LONG + INT:
+        case UNSIGNED + INT:
             ty = ty_uint;
+            break;
+        case UNSIGNED + LONG: case UNSIGNED + LONG + INT:
+            ty = ty_spelled(ty_uint, SP_LONG);
+            break;
+        case UNSIGNED + LONG + LONG: case UNSIGNED + LONG + LONG + INT:
+            ty = ty_spelled(ty_uint, SP_LLONG);
             break;
         case INT8: case SIGNED + INT8:
             ty = ty_int8;
@@ -551,8 +742,14 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr)
         case UNSIGNED + INT16:
             ty = ty_uint16;
             break;
-        case FLOAT: case DOUBLE: case LONG + DOUBLE:
+        case FLOAT:
             ty = ty_float;
+            break;
+        case DOUBLE:
+            ty = ty_spelled(ty_float, SP_DOUBLE);
+            break;
+        case LONG + DOUBLE:
+            ty = ty_spelled(ty_float, SP_LDOUBLE);
             break;
         default:
             if (counter & OTHER)
@@ -902,7 +1099,7 @@ static void struct_members(Token **rest, Token *tok, Type *ty)
         int first = 1;
         if (tok->kind == TK_EOF)
             fatal_tok(tok, "unterminated struct or union");
-        if (tok_equal(tok, "_Static_assert")) {
+        if (tok_equal(tok, "_Static_assert") || (tok_equal(tok, "static_assert") && tok_equal(tok->next, "("))) {
             long long v;
             tok = tok_skip(tok->next, "(");
             v = const_expr(&tok, tok);
@@ -1063,6 +1260,13 @@ static Type *enum_specifier(Token **rest, Token *tok)
         tag = tok;
         tok = tok->next;
     }
+    if (tok_equal(tok, ":") && is_typename(tok->next)) {
+        /* C23: enum E : unsigned char { ... }  The enumerators are ints and the enum is one word either way, so the
+         * underlying type is only checked to be a type. */
+        Type *under = typename_(&tok, tok->next);
+        if (!is_integer(under))
+            error_tok(tok, "the underlying type of an enumeration must be an integer type");
+    }
     if (tag && !tok_equal(tok, "{")) {
         Type *ty2 = find_tag(tag);
         if (!ty2) {
@@ -1099,6 +1303,7 @@ static Type *enum_specifier(Token **rest, Token *tok)
         }
         name = tok_str(tok);
         tok = tok->next;
+        skip_attributes(&tok, tok);
         if (tok_equal(tok, "="))
             val = const_expr(&tok, tok->next);
         sc = push_scope(name);
@@ -1178,6 +1383,23 @@ static Obj *yield_symbol(const char *name, int kind)
     }
     o->line = 0;
     return o;
+}
+
+/* C23 constexpr: an initializer is required; an integer object's value is remembered for constant expressions
+ * (array bounds, case labels, enumerators, static initializers).  tok is at the '=' (or wherever the declarator ended). */
+static void constexpr_note(VarAttr *attr, Obj *var, Token *tok, Token *name)
+{
+    if (!attr->is_constexpr)
+        return;
+    if (!tok_equal(tok, "=")) {
+        error_tok(name, "constexpr object '%.*s' needs an initializer", name->len, name->loc);
+        return;
+    }
+    if (is_integer(var->ty) && !tok_equal(tok->next, "{")) {
+        Token *probe = tok->next;
+        var->cval = const_expr(&probe, probe);
+        var->has_cval = 1;
+    }
 }
 
 /* Declares (or re-declares) a file-scope function or variable. */
@@ -1314,6 +1536,7 @@ static void global_variable(Token **rest, Token *tok, Type *basety, VarAttr *att
                 continue;
             }
         }
+        constexpr_note(attr, var, tok, name);
         if (var->has_fixed_addr && tok_equal(tok, "="))
             error_tok(tok, "'%s' is at a fixed address and cannot have an initializer", var->name);
         if (tok_equal(tok, "=")) {
@@ -1644,6 +1867,7 @@ Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr)
             g->tok = keep_token(name);
             g->src_file = name->file ? name->file->name : NULL;
             push_scope(tok_str(name))->var = g;
+            constexpr_note(attr, g, tok, name);
             if (attr->is_embedded && tok_equal(tok, "=")) {
                 embedded_data(&tok, tok->next, g);
                 continue;
@@ -1669,6 +1893,7 @@ Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr)
         }
         var = new_lvar(tok_str(name), ty);
         var->tok = name;
+        constexpr_note(attr, var, tok, name);
         if (opt_debug_info) {
             /* where the name comes into scope: gen.c writes its ;@var line here (docs/DEBUG.md) */
             cur = cur->next = new_node(ND_NULL_EXPR, name);
@@ -1739,6 +1964,7 @@ static void parse_begin(void)
     scope = NULL;
     enter_scope();
     file_scope = scope;
+    push_scope("__builtin_va_list")->type_def = pointer_to(ty_int);
     tu_head = tu_tail = NULL;
     current_fn = NULL;
     current_init_obj = NULL;
@@ -1766,7 +1992,7 @@ static void parse_declarations(Token *tok)
             tok = tok->next;
             continue;
         }
-        if (tok_equal(tok, "_Static_assert")) {
+        if (tok_equal(tok, "_Static_assert") || (tok_equal(tok, "static_assert") && tok_equal(tok->next, "("))) {
             static_assert_decl(&tok, tok);
             continue;
         }

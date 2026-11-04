@@ -1,8 +1,8 @@
 # v32cc: how it works
 
 This is the map of the compiler: what the stages are, what the main data structures hold, the conventions the generated
-code follows, and why a few unusual choices were made. The sources are about 7,000 lines of C99 in `src/`, plus a C
-library in `libc/` that v32cc compiles with itself.
+code follows, and why a few unusual choices were made. The sources are about 16,000 lines of C99 (17 files in `src/`, and `inc/v32cc.h`; counted 2026-11-04), plus a C
+library of about 7,600 lines in `libc/` that v32cc compiles with itself.
 
 ## 1. What it is for
 
@@ -12,8 +12,8 @@ has three jobs:
 
 1. be a **drop-in alternative** to `compile`: the same dialect, the same ABI, the same stock headers, so that programs and
    libraries written for the stock tools work and interoperate;
-2. be a **real C compiler** beyond that dialect: standard C (structs by value, unions, function pointers, initializers,
-   `switch`, `_Static_assert`, ...), a C library, and separate compilation;
+2. accept **C beyond that dialect** (structs by value, unions, function pointers, initializers, `switch`,
+   `_Static_assert`, ...), come with a C library, and compile separately (the extent is stated in `CONFORMANCE.md`);
 3. be able to compile **itself**, so that the tool chain can run on the console (v32dos, v32nix).
 
 The compiler writes assembly. It does not assemble or pack: that is `v32as` (or the stock `assemble`) and `packrom`.
@@ -53,18 +53,21 @@ The compiler writes assembly. It does not assemble or pack: that is `v32as` (or 
 | `link.c` | symbol resolution, reachability, labels and addresses, relocation of generated code |
 | `gen.c` | code generation, data emission, the start-up code |
 | `objfile.c` | `.v32o` / `.v32a` reading and writing |
-| `main.c` | command line, driver, archive member selection |
-| `util.c` | strings, vectors, maps, diagnostics |
+| `main.c` | command line and `--help`, driver, archive member selection (compiled four more times as the stage programs and the driver, see `STAGES.md`) |
+| `stages.c` | which stage takes which option (`option_stages`), and the driver that runs the stages as processes |
+| `lint.c` | the optional warnings `unused-variable`, `unused-function`, `uninitialized`, `missing-return` |
+| `buildscript.c` | `Make.sh` / `Make.bat` / `Makefile` written next to the sources (`--build-scripts`) |
+| `util.c` | strings, vectors, maps, diagnostics and the table of warning kinds |
 
 ## 3. The data model
 
 * **Everything is a word.** `char`, `short`, `int`, `long`, `long long`, pointers and `float`/`double` are all one
   32-bit word. `sizeof` counts words, so `sizeof(int) == 1` and a pointer difference is a word difference. Arrays of
-  `char` are arrays of words, which is why strings are `int*` in the stock headers. A plain `char` or `short` is a whole word (as in the stock compiler and as the
-  libraries assume), but the fixed-width `int8_t`, `uint8_t`, `int16_t`, `uint16_t` of `<stdint.h>` keep their range: they are
-  types with a `bits` field (`__int8`, `__int16` in the source), values stored in them are wrapped (`and`, and for the
-  signed ones `xor`/`isub` to sign-extend), constants wrap when folded, and in expressions they promote to `int`, so
-  `uint8_t a=1; a-2` is -1. They still occupy a whole word each.
+  `char` are arrays of words, which is why strings are `int*` in the stock headers. A plain `char` is a whole word and does not wrap (as in the stock compiler and as the
+  libraries assume), but `signed char`, `unsigned char`, `short`, `unsigned short` and the fixed-width `int8_t`, `uint8_t`,
+  `int16_t`, `uint16_t` of `<stdint.h>` keep their range: they are types with a `bits` field (`__int8`, `__int16` in the
+  source), values stored in them are wrapped (`and`, and for the signed ones `xor`/`isub` to sign-extend), constants wrap
+  when folded, and in expressions they promote to `int`, so `uint8_t a=1; a-2` is -1. They still occupy a whole word each.
 * **Types** (`Type`): a kind, a size in words, a base/array length/members/parameters as the kind needs, and `const`/
   `volatile`/`unsigned` flags. Struct and union layouts are plain word offsets.
 * **Objects** (`Obj`) are functions and variables, global or local, and also string literals and `embedded` files. A
@@ -165,8 +168,9 @@ declarations agree.
 * `inc/`: the freestanding headers of the compiler (`stdint.h`, `stdarg.h`, `limits.h`, `stdatomic.h`, ...).
 * `inc/vircon32/`: the stock Vircon32 headers (`video.h`, `string.h`, `misc.h`, ...), unmodified, on the default path.
   They are not ISO C (`strcpy` returns nothing, `exit()` takes no argument).
-* `inc/hosted/` and `libc/`: an **ISO C library** for `--hosted`. It is written in C and compiled by v32cc into an archive
-  (`lib/libc.v32a`, and `libc-std.v32a` for `--standard`), so only what a program uses is linked. The environment is what a
+* `inc/hosted/` and `libc/`: a **C library** for `--hosted`. It is written in C and compiled by v32cc into archives
+  (`bin/lib/libc.v32a`, and `libc-std.v32a` for `--standard`; `libc-v32nix.v32a` and `libc-v32nix-std.v32a` for programs run by
+  the v32nix kernel, see `inc/hosted/README.md`), so only what a program uses is linked. The environment is what a
   console has: no terminal and no files. `stdout` goes through a hook (`v32_set_stdout`), files are in memory (`fopen`,
   plus `v32_file_add`/`v32_file_data` for the host side), `malloc` manages a region of RAM (1 M to 3.75 M words by default;
   the stock `misc.h` stops at 3 M), `printf` converts floats exactly (a small decimal bignum), and the math functions use the console's
@@ -179,7 +183,8 @@ declarations agree.
   emulator core of the stock tools. Each is built whole-program and from objects, in both assembly dialects, and (optionally)
   as a cartridge in `v32sim`.
 * `tests/stock`, `tests/difftest.py`: stock-dialect programs compiled by the stock `compile` and by v32cc must leave
-  identical RAM; the stock compiler's own test suite is run the same way (30 of 34 identical; four known differences).
+  identical RAM; the stock compiler's own test suite is run the same way (30 of 34 identical, four known differences, when it was
+  last run; it needs the stock compiler and was not re-run on 2026-11-04).
 * `tests/linkerr.py`: diagnostics at link time, the ROM definition output.
 * `tools/nixcheck.py`: builds the whole v32nix operating system with v32cc alone and runs its tests.
 * `tests/selfhost.py`: **self-hosting**. v32cc is compiled by v32cc (`--hosted`) into a program for the console, which runs

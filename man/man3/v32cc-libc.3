@@ -1,0 +1,605 @@
+.TH V32CC-LIBC 3 "2026-11-04" "v32cc 20261102-dev" "v32cc hosted C library"
+.SH NAME
+v32cc\-libc \- the C library that v32cc links with \-\-hosted
+.SH SYNOPSIS
+.nf
+.B v32cc \-\-hosted [\fIoptions\fP] \fIfile\fP.c ... \-o \fIprogram\fP.asm
+.B v32cc \-\-hosted\-libc=v32nix [\fIoptions\fP] \fIfile\fP.c ... \-o \fIprogram\fP.asm
+.sp
+.B #include <stdio.h>
+.B #include <stdlib.h>
+\&...
+.fi
+.SH DESCRIPTION
+By default
+.BR v32cc (1)
+compiles the dialect of the stock Vircon32 compiler against the stock
+Vircon32 headers (video, audio, input, ...), which are not ISO C: for
+instance
+.B strcpy
+returns nothing and
+.B exit
+takes no argument.
+With
+.B \-\-hosted
+the compiler instead searches an ISO C library's headers first and links
+the archive built from the library's sources, so that ordinary C programs
+and parts of POSIX can be compiled for the console.
+The library is written in C and compiled by v32cc itself, in archives from
+which the linker takes only what a program uses.
+.PP
+The console has neither a terminal nor a file system, so the library does
+not assume any.
+Output goes through a hook, and files are kept in memory; the environment
+that runs the program (an operating system such as v32nix, or a test
+harness, or the program itself using
+.BR v32term (3)
+and
+.BR v32card (3))
+connects them.
+This page describes the library as a whole.
+The pages that describe the parts that exist only in this library are listed
+under
+.BR "SEE ALSO" .
+Ordinary ISO C and POSIX functions behave as described in any C library's
+manual, except as listed under
+.BR "Known deviations" .
+.SS What \-\-hosted does
+.IP \(bu 3
+The headers of the library, in the directory
+.IR inc/hosted ,
+are searched before the stock Vircon32 ones.
+The stock headers remain on the path, so
+.B <video.h>
+and the other console headers can still be included; where a name exists in
+both (for example
+.BR <string.h> ,
+.BR <math.h> ,
+.BR <time.h> ),
+the library's header wins.
+.IP \(bu 3
+The value of
+.B NULL
+(and of the constant 0 as a pointer) is 0, as ISO C wants, unless
+.B \-\-null
+says otherwise.
+Without
+.B \-\-hosted
+it is \-1, and a pointer is true when it differs from \-1, as in the stock
+compiler.
+.IP \(bu 3
+The library archive is added to the link, and the symbol
+.B v32_main_exit
+is kept, so that returning from
+.B main
+is
+.B exit
+(see
+.BR v32\-main (3)).
+.PP
+The archive is looked for in
+.I lib
+next to the compiler, then in
+.I ../lib
+relative to it, then in the library directory the compiler was built with,
+if any.
+The compiler stops with an error if it is not found.
+.SS Library flavours
+.TS
+tab(|);
+l l l l.
+Archive|For|Curses draws on|Has term.o
+_
+libc.v32a|T{
+the bare console (V32DOS, cartridges), \-\-hosted
+T}|T{
+the v32term screen
+T}|yes
+libc\-std.v32a|T{
+the same, for the stock assembler (\-\-standard)
+T}|T{
+the v32term screen
+T}|yes
+libc\-v32nix.v32a|T{
+programs run by the v32nix kernel, \-\-hosted\-libc=v32nix
+T}|T{
+descriptors 0 and 1 (escape sequences, termios)
+T}|no
+libc\-v32nix\-std.v32a|T{
+the same, with \-\-standard
+T}|T{
+descriptors 0 and 1
+T}|no
+.TE
+.PP
+The archive is chosen by the assembly syntax.
+.B \-\-standard
+(only what the stock
+.B assemble
+accepts) selects the
+.B \-std
+archives, the default syntax the others.
+.BI \-\-hosted\-libc= NAME
+means
+.B \-\-hosted
+with the archive
+.BI libc\- NAME .v32a
+.RI ( libc\- NAME \-std.v32a
+with
+.BR \-\-standard ).
+The two flavours are the same library: the v32nix one leaves out the
+terminal (and the curses back end that draws on it) and uses the kernel's
+tty instead.
+There is no run-time switch.
+.SS Word-sized types
+Everything is a 32-bit word and addresses count words.
+.IP \(bu 3
+.B CHAR_BIT
+is 32 and
+.BR sizeof(char) ,
+.BR sizeof(short) ,
+.BR sizeof(int) ,
+.BR sizeof(long) ,
+.BR sizeof(long\ long) ,
+.BR sizeof(float) ,
+.BR sizeof(double)
+and
+.B sizeof(void *)
+are all 1.
+.IP \(bu 3
+.B long long
+is 32 bits too.
+.B double
+and
+.B long double
+are 32-bit IEEE floats, the same as
+.BR float :
+the
+.B f
+functions in
+.B <math.h>
+are the same functions.
+.IP \(bu 3
+Plain
+.B char
+is a whole word and does not wrap; \fBshort\fR, \fBsigned char\fR, \fBunsigned char\fR,
+\fBunsigned short\fR and the types
+.B int8_t
+to
+.B uint16_t
+wrap at 8 or 16 bits (each still occupies a word).
+.IP \(bu 3
+Sizes, offsets and counts of the library are in words:
+.B malloc(n)
+takes words, a file's size is in words, and a character written to a file
+takes a word.
+.IP \(bu 3
+.B off_t
+is a word count,
+.B time_t
+is seconds since 1970 in an
+.BR int .
+.PP
+Programs that handle bytes (file formats, network data) must pack and
+unpack them themselves.
+.SS ISO C headers
+In
+.IR inc/hosted :
+.B <assert.h>
+.B <ctype.h>
+.B <errno.h>
+.B <inttypes.h>
+.B <locale.h>
+.B <math.h>
+.B <setjmp.h>
+.B <signal.h>
+.B <stdio.h>
+.B <stdlib.h>
+.B <string.h>
+.B <time.h>
+.PP
+In
+.IR inc ,
+shared with the stock (freestanding) mode:
+.B <float.h>
+.B <limits.h>
+.B <stdarg.h>
+.B <stdatomic.h>
+.B <stdbool.h>
+.B <stddef.h>
+.B <stdint.h>
+.PP
+The scanf family
+.RB ( scanf ", " fscanf ", " sscanf
+and the
+.B v
+forms) is part of
+.BR <stdio.h> ;
+see
+.BR v32\-stdio (3).
+.SS POSIX-layer headers
+In
+.IR inc/hosted :
+.B <unistd.h>
+.B <fcntl.h>
+.B <dirent.h>
+.B <pwd.h>
+.B <grp.h>
+.B <utmp.h>
+.B <utime.h>
+.B <termios.h>
+.B <poll.h>
+.B <pthread.h>
+.B <getopt.h>
+.B <libgen.h>
+.B <strings.h>
+.B <memory.h>
+.B <netdb.h>
+.B <netinet/in.h>
+.B <arpa/inet.h>
+.B <sys/types.h>
+.B <sys/stat.h>
+.B <sys/wait.h>
+.B <sys/time.h>
+.B <sys/times.h>
+.B <sys/select.h>
+.B <sys/ioctl.h>
+.B <sys/utsname.h>
+.B <sys/param.h>
+.B <sys/socket.h>
+.B <sys/un.h>
+.B <sys/syscall.h>
+.PP
+Also in the library, and described elsewhere:
+.TP
+.B <v32term.h>
+The 80x24 terminal, gamepad and on-screen keyboard.
+See
+.BR v32term (3).
+.TP
+.B <curses.h>
+Classic curses.
+See
+.BR v32\-curses (3).
+.TP
+.B <v32card.h>
+Files on the memory card.
+See
+.BR v32card (3).
+.PP
+Library functions and variables that are not in any standard are:
+.TP
+.BR v32_set_stdout ", " v32_set_stdin ", " v32_set_flush ", " v32_set_store ", " v32_file_add ", " v32_file_data ", " v32_file_sink
+.BR v32\-stdio (3)
+.TP
+.BR v32_main_args ", " v32_main_envp ", " v32_main_exit ", " v32_startup ", " v32_set_environ
+.BR v32\-main (3)
+.TP
+.BR v32_heap_info ", " v32_set_heap
+.BR v32\-heap (3)
+.TP
+.BR yield ", " v32_yield_deadline
+.BR v32\-yield (3)
+(a compiler feature rather than a library one)
+.SS NOT IMPLEMENTED
+.\" Edit this subsection when headers are added: it is the list of what is absent.
+At the time of writing, the following standard headers are absent
+and need to be provided by the program (or avoided):
+.PP
+.nf
+C99:     <complex.h>  <fenv.h>  <iso646.h>  <tgmath.h>  <wchar.h>  <wctype.h>
+C11:     <stdalign.h>  <stdnoreturn.h>  <threads.h>  <uchar.h>
+POSIX:   <regex.h>  <glob.h>  <fnmatch.h>  <dlfcn.h>  <langinfo.h>  <iconv.h>
+         <syslog.h>  <ftw.h>  <search.h>  <sys/mman.h>  <sys/shm.h>
+         <sys/msg.h>  <sys/sem.h>  <sys/ipc.h>
+.fi
+.PP
+Consequently there are no wide characters or multibyte conversion
+functions
+.RB ( MB_CUR_MAX
+is 1), no floating-point environment, no complex numbers and no real
+threads, sockets, memory mapping or System V IPC (the socket and thread
+functions exist as stubs, see below).
+.PP
+Also absent from the headers that do exist:
+.IP \(bu 3
+.B <math.h> :
+the hyperbolic and inverse hyperbolic functions, cbrt, exp2, expm1, log2,
+log1p, fma, remainder, scalbn, rint and nearbyint, lround and lrint, the
+classification macros (fpclassify, signbit, isnormal, isgreater, ...), the
+error functions and gamma.
+Only
+.BR fabsf ,
+.BR floorf ,
+.BR ceilf ,
+.BR truncf ,
+.BR roundf ,
+.BR sqrtf ,
+.BR sinf ,
+.BR cosf ,
+.BR powf ,
+.BR expf ,
+.BR logf
+and
+.B fmodf
+exist among the
+.B f
+functions.
+.B isnan
+and its companions are functions, not macros, and
+.BR INFINITY ,
+.BR NAN
+and
+.B HUGE_VAL
+expand to function calls (dividing by zero traps on this CPU).
+.IP \(bu 3
+.B <stdlib.h> :
+llabs, lldiv, strtold, quick_exit, aligned_alloc, and the multibyte
+functions.
+.IP \(bu 3
+.B <stdio.h> :
+freopen.
+.IP \(bu 3
+.B <time.h> :
+timespec_get.
+.IP \(bu 3
+.B <inttypes.h> :
+only a subset of the
+.B PRI
+and
+.B SCN
+macros is defined (see the header), and there are
+.B imaxdiv_t
+but no
+.BR imaxabs ,
+.B imaxdiv
+or
+.BR strtoimax .
+.SS Known deviations
+.IP \(bu 3
+.B setlocale
+accepts only the "C" (or "POSIX") locale.
+.IP \(bu 3
+There are no time zones: local time is UTC.
+.B CLOCKS_PER_SEC
+is 60 and
+.B clock
+counts frames.
+The date and time come from the console's clock.
+.IP \(bu 3
+.B qsort
+is a heap sort and is not stable.
+.B RAND_MAX
+is 32767.
+.IP \(bu 3
+.B atexit
+holds 32 functions.
+.B abort
+exits with status 134 without running them.
+.IP \(bu 3
+At most 16 files can be open and 160 memory files exist at once, see
+.BR v32\-stdio (3).
+.IP \(bu 3
+.B sigsetjmp
+is
+.B setjmp
+and ignores the saved mask.
+A
+.B jmp_buf
+holds the frame, so the function that called
+.B setjmp
+must still be active when
+.B longjmp
+is used, and
+.B setjmp
+must be used in the form
+.BR "if (setjmp(env) == 0)" .
+.IP \(bu 3
+.B pthread_create
+fails with
+.BR EAGAIN ;
+mutexes are plain flags that never block; condition variables return at
+once.
+Every socket function fails with
+.BR ENOSYS .
+.SS The POSIX layer
+The POSIX headers give the calls of a systems-programming course (the
+programs of Bruce Molay's
+.IR "Understanding UNIX/Linux Programming"
+are the model; the library compiles and links them): stdio on file
+descriptors,
+.BR environ ,
+.BR getenv ,
+.BR setenv ,
+.BR getopt ,
+.BR getopt_long ,
+.BR strftime ,
+directory reading, the user and group databases, termios, signals.
+.PP
+.B The gate.
+Every system call goes through one function,
+.BR __v32_syscall(n, a, b, c) :
+a number and up to three arguments, each argument and the result one word
+(a call that needs more takes a pointer to a block, as
+.B select
+does).
+Under v32nix the kernel leaves the address of its gate in a fixed cell of
+RAM (0x3FFFC1), the call pushes the arguments and the number and calls
+it, and the result is in R0.
+The library decides at run time whether a kernel is present: the cell
+must hold an address in the kernel's part of RAM, below 0x100000, and the
+stack pointer must lie in the user window, 0x100000 to 0x180000.
+The numbers are in
+.BR <sys/syscall.h> :
+1 to 23 are v32nix's, 24 to 69 are what the library would like to find.
+A kernel that numbers them differently edits only that header.
+A different kernel, or a test, can install its own handler:
+.B void v32_set_syscall(int (*fn)(int n, int a, int b, int c))
+(declared by the program; no installed header declares it).
+.PP
+.B Without a kernel
+(a bare cartridge) the POSIX functions fall back on what the library has:
+.BR write (1)
+and
+.BR write (2)
+and
+.BR read (0)
+use the stdout and stdin hooks, the file calls
+.RB ( unlink ", " stat ", " access )
+use the memory files and the memory card, signals stay inside the program
+(see below),
+.BR sleep
+waits for frames,
+.B getpid
+is 1, and
+.BR open ,
+.BR fork ,
+.BR exec ,
+.BR pipe ,
+.BR tcgetattr ,
+.B system
+and the like fail with
+.BR ENOSYS .
+.PP
+.B Results and errno.
+A negative result from the kernel means failure.
+A value \-\fIe\fP, a small negative number from
+.BR <errno.h>
+(which uses Linux's numbers), sets
+.B errno
+to
+.IR e ;
+a plain \-1, as xv6 returns, gets a default that fits the call
+.RB ( ENOENT
+for
+.BR open ,
+.B EBADF
+for descriptors,
+.B ECHILD
+for
+.BR wait ,
+.B ESRCH
+for
+.BR kill ,
+and so on).
+Therefore an unmodified xv6-style kernel already gives usable
+.BR perror
+output.
+.PP
+.B Wait status.
+.B waitpid
+reports a full word: the exit code in bits 8 to 15 and the terminating
+signal in bits 0 to 6, and the macros of
+.B <sys/wait.h>
+are Linux's.
+The old
+.B wait
+may report just the exit code; a value below 256 is shifted into place.
+.PP
+.B stdio on descriptors.
+With a kernel, and when no stdio hooks or backing store are installed,
+.B fopen
+is
+.BR open (2)
+and a stream is a buffered descriptor with a 256-word buffer; see
+.BR v32\-stdio (3).
+.B popen
+is
+.B fork
+and
+.B exec
+of
+.IR "/bin/sh \-c" .
+.PP
+.B Signals.
+Signals 1 to 31; a signal set is one word.
+Without a kernel nothing arrives from outside, but the library keeps the
+table that
+.B signal
+and
+.B sigaction
+fill, and
+.BR raise
+(and
+.BR kill
+of the program itself, process 0 or 1) calls the handler directly; the
+default action of a fatal signal is
+.BR exit(128+sig) .
+With a kernel a
+.B struct sigaction
+is
+.IR "{handler, mask, flags, restorer}" :
+the kernel pushes a frame, calls the handler and arranges for it to
+return to the restorer, which calls
+.BR sigreturn ;
+the library sets
+.I sa_restorer
+itself.
+.B signal
+uses
+.BR SA_RESTART .
+The granularity of
+.B SIGALRM
+is a frame (1/60 s).
+.PP
+.B Directories
+are read with
+.BR read :
+a file of 32-word entries (inode number, 30 characters of name, a spare
+word), as in xv6;
+.B fstat
+must say
+.B S_IFDIR
+for them.
+.B /etc/passwd
+and
+.B /etc/group
+are read for the user and group databases, and
+.B /var/run/utmp
+for
+.BR <utmp.h> .
+The kernel passes the environment to a new program as the third argument of
+.BR exec ;
+the program's start-up code hands it to
+.B v32_set_environ
+(see
+.BR v32\-main (3)).
+.SH FILES
+.TP
+.I inc/hosted
+The library's headers, found next to the compiler or one directory above
+it (or in the directory the compiler was built to be installed in).
+.TP
+.I lib/libc.v32a, lib/libc\-std.v32a, lib/libc\-v32nix.v32a, lib/libc\-v32nix\-std.v32a
+The archives.
+.SH EXAMPLES
+A program for the bare console that prints a line and then shows the exit prompt:
+.PP
+.nf
+#include <stdio.h>
+#include <v32term.h>
+
+int main(void)
+{
+    v32_stdio_terminal();
+    printf("2 + 2 = %d\\n", 2 + 2);
+    return 0;
+}
+.fi
+.PP
+.nf
+v32cc \-\-hosted hello.c \-o hello.asm
+.fi
+.PP
+For the same program under v32nix, which has a tty, drop the terminal call
+and build with
+.BR \-\-hosted\-libc=v32nix .
+.SH SEE ALSO
+.BR v32cc (1),
+.BR v32term (3),
+.BR v32card (3),
+.BR v32\-stdio (3),
+.BR v32\-main (3),
+.BR v32\-yield (3),
+.BR v32\-heap (3),
+.BR v32\-curses (3)

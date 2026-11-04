@@ -1412,6 +1412,26 @@ char *tmpnam(char *s)
     return p;
 }
 
+/* freopen: the stream is closed (errors ignored), then path is opened with fopen and the result takes over the same FILE object.
+ * A null path (change the mode of the open file) is not supported: NULL with EINVAL. */
+FILE *freopen(const char *path, const char *mode, FILE *f)
+{
+    FILE *n;
+    if (!path) {
+        errno = EINVAL;
+        return NULL;
+    }
+    fclose(f);
+    n = fopen(path, mode);
+    if (!n)
+        return NULL;
+    if (n != f) {
+        *f = *n;
+        n->kind = 0;                        /* the slot fopen took is free again; f owns what it had */
+    }
+    return f;
+}
+
 FILE *tmpfile(void)
 {
     char name[L_tmpnam];

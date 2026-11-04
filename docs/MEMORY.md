@@ -22,6 +22,11 @@ stages in `vrun` with no OS). Input and output files are not counted. "Before" i
 
 (The empty-file figures rose by 1 K and 2 K: the stages now carry the streaming machinery and the first chunks of their arenas.)
 
+These figures were taken when the work was done and were not all repeated for the 2026-11-04 documentation review. What was
+repeated, with `make memtest` (hello world only, without the v32nix tree): the heap high-water mark of hello world is 18.9 K words for
+`v32cpp` (the table says 28 K) and 28.3 K for `v32cc1`. The sizes of the structures below were measured the same day with `sizeof`
+(compiled by v32cc): `Token` 16 words, `Node` 38, `Type` 23, `Obj` 81.
+
 Against the targets of the proposal:
 
 | target | now |
@@ -43,9 +48,9 @@ on a program with curses still wants more than the current slot's 49 K of heap. 
 | VM-3 | done (with `-c`) | each function is generated as soon as it is parsed; its AST, local `Obj`s and the generator's temporaries are released; what stays is the global `Obj` with its code (kept four characters to a word), references and flags |
 | VM-4 | done | `v32cc1` tokenizes and parses one external declaration at a time (`lex_decl`, `parse_program_stream`) and releases its tokens; `Obj`/`Type` keep a copy of the token a diagnostic needs (`keep_token`) |
 | VM-5 | done | `v32cpp` is a streaming preprocessor: it reads a line, expands it, writes it, releases it (`preprocess_stream`); the macro table, the include chain and the include-guard table are what stay |
-| VM-6 | partly | prototypes cost less (below), but a declaration still makes an `Obj` of 76 words and `Type`s; no lazy declarations |
+| VM-6 | partly | prototypes cost less (below), but a declaration still makes an `Obj` of 81 words and `Type`s; no lazy declarations |
 | VM-7 | done | `--stats` reports the peak of live words (`xfree` and releases count), the live words at exit, what each arena holds, and on the console the allocator's `used` / `free` / `largest` (`v32_heap_info`); a failed allocation says how much was in use |
-| VM-8 | not done | `Token` is still 16 words and `Node` 37; see "What is left" for what it would buy |
+| VM-8 | not done | `Token` is still 16 words and `Node` 38; see "What is left" for what it would buy |
 | VM-9 | not started | binary `.v32o`; nothing was measured for a kernel link on the console |
 
 The host builds produce what they did: `make stagetest`, `make check` and `tests/selfhost.py` pass, `v32cpp` output equals the
@@ -120,9 +125,9 @@ Where the words of `v32cc1` are, on the console, for `user/sh.c` (74 K) and hell
 
 | | hello world | `sh.c` |
 |---|---|---|
-| permanent arena (`Obj` 76 words each, `Type` 24, kept tokens 19, maps, strings, the input text, the code) | 24 K | 57 K |
-| biggest function: its AST (`Node` is 40 words) | | 20 K |
-| biggest declaration: its tokens (`Token` is 19 words) | | 8 K |
+| permanent arena (`Obj` 81 words each, `Type` 23, kept tokens 16, maps, strings, the input text, the code) | 24 K | 57 K |
+| biggest function: its AST (`Node` is 38 words) | | 20 K |
+| biggest declaration: its tokens (`Token` is 16 words) | | 8 K |
 | the library's own memory | 4 K | 4 K |
 
 The permanent part is mostly `Obj`s and `Type`s of declarations (a hello world's 67 prototypes are 5 K words of `Obj` and 6 K of
@@ -133,12 +138,12 @@ first, with what each is expected to return:
 * **A cheaper declaration** (VM-6, the rest): no `Obj` for a prototype until it is used. A header is mostly prototypes that are
   never called; 67 `Obj`s are 5 K words of the 28 K of hello world. This needs a design for diagnostics (a conflict between two
   declarations is reported when the second is read) and is the way to the 20 K target.
-* **A smaller `Type`** (22 words, of which a given type uses at most 12): overlay the array / struct / function members
+* **A smaller `Type`** (23 words, of which a given type uses at most 12): overlay the array / struct / function members
   (`members`, `tag`; `return_ty`, `params`, `is_variadic`..; `array_len`, `is_flexible`) in an anonymous union. About 100 places
   read these fields; most are guarded by `kind`, a few (`is_incomplete`, `is_knr`) are read on any type. Expected: 4-7 K
   words on a Molay program.
 * **VM-8, a smaller `Token` and `Node`.** `Token` 16 → 12 by moving the number / string fields into a block that only
-  those tokens have (about 15 places); `Node` 37 → ~14 as a union by kind, which needs every tree walker to be checked.
+  those tokens have (about 15 places); `Node` 38 → ~14 as a union by kind, which needs every tree walker to be checked.
   Expected: the transient 28 K of `sh.c` roughly halved.
 * **Reading the input in pieces** instead of whole (10-31 K words), which tokens' `loc` pointers into the text make a larger
   change than it looks.

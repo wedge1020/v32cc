@@ -1,0 +1,405 @@
+.TH V32TERM 3 "2026-11-04" "v32cc 20261102-dev" "v32cc hosted C library"
+.SH NAME
+v32term, v32_stdio_terminal, v32_exit_prompt, v32_exit_hook, v32_restart,
+v32term_init, v32term_clear, v32term_putc, v32term_puts, v32term_getkey,
+v32term_goto, v32term_attr, v32term_set, v32term_get, v32term_text,
+v32term_fill, v32term_box, v32term_save, v32term_restore, v32term_find,
+v32term_flush, v32term_redraw, v32term_frame, v32term_dirty_all,
+v32term_dirty_range, v32term_changed, v32term_palette_get,
+v32term_palette_set, v32term_want, v32term_shown, v32term_palette,
+v32term_paper, v32term_key_source, v32pad_poll, v32pad_hit, v32pad_down,
+v32pad_held_frames, v32pad_any_hit, v32osk_getkey, v32osk_getkey_titled
+\- an 80x24 text terminal, gamepad and on-screen keyboard for the Vircon32 console
+.SH SYNOPSIS
+.nf
+.B #include <v32term.h>
+.sp
+.B void v32_stdio_terminal(void);
+.B extern char *v32_exit_prompt;
+.B extern void (*v32_exit_hook)(int status);
+.B void v32_restart(void);
+.sp
+.B void v32term_init(void);
+.B void v32term_clear(void);
+.B void v32term_putc(int c);
+.B void v32term_puts(const char *s);
+.B int  v32term_getkey(void);
+.B void v32term_goto(int y, int x);
+.B void v32term_attr(int attr);
+.B void v32term_set(int y, int x, int cell);
+.B int  v32term_get(int y, int x);
+.B void v32term_text(int y, int x, const char *s, int attr);
+.B void v32term_fill(int y, int x, int h, int w, int cell);
+.B void v32term_box(int y, int x, int h, int w, int attr);
+.B void v32term_save(int *buffer);
+.B void v32term_restore(int *buffer);
+.B int  v32term_find(const char *text, int first_row, int last_row);
+.sp
+.B void v32term_flush(void);
+.B void v32term_redraw(void);
+.B void v32term_frame(void);
+.B void v32term_dirty_all(void);
+.B void v32term_dirty_range(int first, int last);
+.B int  v32term_changed(int y, int x);
+.B int  v32term_palette_get(int index);
+.B void v32term_palette_set(int index, int color);
+.sp
+.B void v32pad_poll(void);
+.B int  v32pad_hit(int button);
+.B int  v32pad_down(int button);
+.B int  v32pad_held_frames(int button);
+.B int  v32pad_any_hit(void);
+.sp
+.B extern int (*v32term_key_source)(void);
+.B int v32osk_getkey(void);
+.B int v32osk_getkey_titled(const char *title);
+.fi
+.SH DESCRIPTION
+The Vircon32 console has a 640x360 screen but no text mode and no
+keyboard.
+.B <v32term.h>
+supplies both, for programs that run on the bare console (not under an
+operating system) and are built with
+.BR \-\-hosted .
+It is part of the hosted C library
+.RB ( v32cc\-libc (3)),
+each function is linked only when the program uses it, and it is
+present in
+.I libc.v32a
+and
+.I libc\-std.v32a
+only, not in the v32nix flavours (see
+.BR v32cc\-libc (3)).
+.SS The screen
+The terminal is
+.B V32TERM_COLS
+(80) columns by
+.B V32TERM_ROWS
+(24) rows;
+.B V32TERM_CELLS
+is their product.
+A cell is
+.B V32TERM_CELL_W
+x
+.B V32TERM_CELL_H
+(8x15) pixels, drawn with the glyphs of the console's BIOS font, which are
+squeezed into the smaller cell so that 80x24 fills the screen exactly.
+Rows and columns are numbered from 0, row first:
+.IR y ", " x .
+.PP
+A cell is one word:
+.TP
+.B V32TERM_CHAR
+(0x00FF) mask for the character code.
+.TP
+.B V32TERM_REVERSE
+(0x0100) reverse video (black on the colour).
+.TP
+.B V32TERM_COLOR
+(0xF000) mask for the ink, a palette index in bits 12 to 15;
+.B V32TERM_INK(n)
+shifts
+.I n
+into place.
+.PP
+The 16-entry palette holds colours as 0xAABBGGRR in the array
+.BR v32term_palette ;
+read it with
+.B v32term_palette_get
+and change an entry with
+.BR v32term_palette_set ,
+which repaints the screen.
+Index values for
+.B V32TERM_INK
+are
+.BR V32INK_DEFAULT " (0, the default text colour), " V32INK_RED " (1), " V32INK_GREEN " (2), " V32INK_YELLOW " (3), " V32INK_BLUE " (4), " V32INK_MAGENTA " (5), " V32INK_CYAN " (6), " V32INK_WHITE " (7), " V32INK_GRAY " (8), " V32INK_ORANGE " (9), " V32INK_BROWN " (10), " V32INK_DIM " (11) and " V32INK_DKGREEN " (12)."
+Indexes 13 to 15 are in the palette but have no name.
+.PP
+Characters 17 to 20 of the BIOS font are shade blocks:
+.BR V32TERM_SHADE_LIGHT " (17, a quarter of the pixels lit), " V32TERM_SHADE_HALF " (18), " V32TERM_SHADE_DARK " (19, three quarters) and " V32TERM_SHADE_SOLID " (20).
+.B V32TERM_SHADE_FIRST
+and
+.B V32TERM_SHADE_LAST
+(17 and 20) bracket them.
+.PP
+The background of a cell (the paper) is black unless the program sets the
+variable
+.B v32term_paper
+(a colour in the same 0xAABBGGRR form, initially 0xFF000000).
+The macro
+.B V32TERM_PAPER
+is defined (as 1) to tell a program that this library has
+.BR v32term_paper .
+.PP
+The terminal does not redraw the whole screen every frame.
+It keeps the cells that should be shown in
+.B v32term_want
+.RB ( V32TERM_CELLS
+words, row by row) and the cells that the last flush drew in
+.B v32term_shown
+(\-1: not known, so it will be painted), and
+.B v32term_flush
+paints only the cells where the two differ.
+.SS Connecting stdio
+.TP
+.B v32_stdio_terminal
+Makes
+.IR stdout " and " stderr
+write to the terminal and
+.I stdin
+read from its keyboard, and arranges
+.BR fflush (3)
+of the output streams to flush the screen.
+.I stdin
+is read a line at a time, as a terminal in cooked mode does: keys come
+from
+.B v32term_getkey
+(by default the on-screen keyboard), are echoed, and are edited with
+backspace until Enter; then the line is handed out character by
+character.
+A line holds at most 255 characters besides the newline; more are ignored.
+Carriage return and Escape both count as Enter here.
+Call it once at the start of the program.
+Without it (or a call of
+.BR v32_set_stdout ),
+output to stdout is lost; see
+.BR v32\-stdio (3).
+.SS Leaving the program
+.B v32_stdio_terminal
+also registers an
+.BR atexit (3)
+handler.
+When the program ends, by
+.BR exit (3)
+or by returning from
+.IR main ,
+and after the handlers registered after it have run (they run in reverse order of registration):
+.IP 1. 3
+.B v32_exit_hook
+is called with the exit status, if it is not NULL.
+.IP 2. 3
+If
+.B v32_exit_prompt
+is NULL nothing more happens and the program halts.
+Otherwise the prompt is written to the terminal (in yellow;
+the initial value is a newline followed by
+.RB \(dq "[Press START]" \(dq )
+and the program waits for START on gamepad 0.
+.IP 3. 3
+After two frames,
+.B v32_restart
+is called and the cartridge starts over.
+.PP
+Set
+.B v32_exit_prompt
+to NULL to skip the prompt and the restart.
+.PP
+.B v32_restart
+resets the stack and registers and jumps to the start of the cartridge program, so the program's start-up code runs again from nothing.
+It does not return.
+It can be called at any time.
+.SS Teletype output
+.TP
+.B v32term_init
+Prepares the terminal (defines the font, blanks the screen).
+It may be called any number of times.
+The output and key functions call it themselves when needed.
+.TP
+.B v32term_putc
+Writes one character at the cursor.
+Newline moves to column 0 of the next row, carriage return to column 0,
+backspace one column left (not past column 0) and tab to the next multiple
+of 8; other characters below a space are ignored.
+A character that does not fit wraps to the next row, and when the cursor is
+below the last row the screen scrolls up.
+The character is drawn with the attribute last set by
+.BR v32term_attr .
+.TP
+.B v32term_puts
+Writes each character of a string with
+.BR v32term_putc .
+.TP
+.B v32term_goto
+Moves the cursor.
+.TP
+.B v32term_attr
+Sets what the following
+.B v32term_putc
+and
+.B v32term_puts
+add to each character:
+.BR V32TERM_REVERSE " and/or " V32TERM_INK(n).
+.TP
+.B v32term_clear
+Blanks every cell.
+.SS Direct access
+.TP
+.B v32term_set
+Stores a cell (character plus attribute bits) at (y, x).
+.TP
+.B v32term_get
+Returns the cell that is wanted at (y, x).
+.TP
+.B v32term_text
+Writes a string starting at (y, x), each character with
+.I attr
+added, without moving the cursor or wrapping.
+.TP
+.B v32term_fill
+Sets an
+.I h
+rows by
+.I w
+columns rectangle with its top left cell at (y, x) to
+.IR cell .
+.TP
+.B v32term_box
+Clears the rectangle (same arguments) and draws a border in it with
+.BR + ,
+.B \-
+and
+.BR | ,
+all with
+.I attr
+added.
+.TP
+.B v32term_save
+Copies the whole screen
+.RB ( V32TERM_CELLS
+words) into
+.IR buffer .
+.TP
+.B v32term_restore
+Puts a saved screen back.
+Together with
+.B v32term_box
+and
+.B v32term_text
+this is what pop-up menus are made of.
+.TP
+.B v32term_find
+Returns 1 if
+.I text
+appears within one row somewhere on rows
+.I first_row
+to
+.I last_row
+(inclusive, clipped to the screen), else 0.
+The match is on the character codes only.
+Text longer than 80 characters or empty text is never found.
+.SS Drawing and frames
+.TP
+.B v32term_flush
+Draws the cells that changed since the last flush.
+.TP
+.B v32term_frame
+Flushes, then waits for the next frame
+.RB ( end_frame ).
+.TP
+.B v32term_redraw
+Forgets what is drawn, so that the next flush paints every cell.
+.TP
+.B v32term_changed
+Returns nonzero if the cell at (y, x) differs from what is drawn.
+.PP
+A program may write
+.B v32term_want
+directly for speed, if it then calls
+.B v32term_dirty_range(first, last)
+with the cell indexes (row * 80 + column) it touched, or
+.B v32term_dirty_all
+if it touched many.
+.B v32term_dirty
+is nonzero while some cell may differ, and
+.BR v32term_dirty_first " and " v32term_dirty_last
+bound the cells that may; these three ints are declared in the header as
+the terminal's state.
+.SS Gamepad
+.B v32pad_poll
+flushes the screen, waits for the end of the frame and reads gamepad 0.
+Call it once per frame.
+The other functions report what it found and take one of the button numbers
+.BR V32PAD_LEFT " (0), " V32PAD_RIGHT " (1), " V32PAD_UP " (2), " V32PAD_DOWN " (3), " V32PAD_A " (4), " V32PAD_B " (5), " V32PAD_X " (6), " V32PAD_Y " (7), " V32PAD_L " (8), " V32PAD_R " (9) and " V32PAD_START " (10);"
+.B V32PAD_COUNT
+is 11.
+.TP
+.B v32pad_hit
+True on the first poll that finds the button down.
+For the four directions it is true again at a steady rate while the button
+stays down: on the 23rd poll of the hold, then on every 5th one after that
+(28th, 33rd, ...).
+.TP
+.B v32pad_down
+True on every poll while the button is held.
+.TP
+.B v32pad_held_frames
+The number of polls in a row the button has been down; 0 when it is up.
+.TP
+.B v32pad_any_hit
+True if some button other than the four directions (A, B, X, Y, L, R or
+START) was found down for the first time by the last poll.
+It does not repeat.
+.SS Keyboard
+.B v32term_getkey
+flushes the screen and returns one key from
+.BR v32term_key_source ,
+which by default is
+.BR v32osk_getkey ,
+the on-screen keyboard: every key read pops it up over the screen, and the
+screen underneath is restored afterwards.
+Besides plain characters it can return
+.BR V32KEY_ESC " (27), " V32KEY_ENTER " (newline) and " V32KEY_BACKSPACE " (8)."
+.PP
+In the keyboard, the D-pad moves the highlight and A types the highlighted
+key; B is Escape, X is Backspace, Y is Space, L is Shift, R is Ctrl (for the
+next key) and START is Enter.
+.B v32osk_getkey_titled
+shows
+.I title
+(which may be NULL) on the top border of the keyboard.
+.PP
+A program that has its own idea of how a gamepad should type, for instance
+a game that maps buttons to its commands, sets
+.B v32term_key_source
+to its own function, which returns a key code when it has one.
+It can still call
+.B v32osk_getkey
+for the cases it does not cover.
+.SH EXAMPLES
+A program that prints a greeting, asks a name and shows the exit prompt:
+.PP
+.nf
+#include <stdio.h>
+#include <v32term.h>
+
+int main(void)
+{
+    char name[40];
+
+    v32_stdio_terminal();
+    printf("Name? ");
+    if (fgets(name, sizeof name, stdin))
+        printf("Hello, %s", name);
+    return 0;
+}
+.fi
+.PP
+Build with
+.RB \(dq "v32cc \-\-hosted hello.c \-o hello.asm" \(dq .
+The prompt
+.RB \(dq "[Press START]" \(dq
+then waits for the START button.
+.SH NOTES
+The v32nix flavours of the library do not contain this code
+.RI ( term.o
+is left out), so a program built with
+.B \-\-hosted\-libc=v32nix
+cannot use these functions.
+Under v32nix, curses draws through escape sequences on file descriptors
+0 and 1 instead (see
+.BR v32\-curses (3)).
+.SH SEE ALSO
+.BR v32cc\-libc (3),
+.BR v32\-stdio (3),
+.BR v32\-curses (3),
+.BR v32cc (1)

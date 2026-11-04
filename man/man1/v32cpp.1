@@ -1,0 +1,218 @@
+.TH V32CPP 1 "2026-11-04" "v32cc 20261102-dev" "v32cc Manual"
+.SH NAME
+v32cpp \- C preprocessor stage of the Vircon32 C compiler
+.SH SYNOPSIS
+.B v32cpp
+.RI [ options ]
+.IR file ...
+.SH DESCRIPTION
+.B v32cpp
+is the first stage of
+.BR v32cc (1)
+built as a program of its own.
+It reads C source, expands macros, conditionals and
+.B #include
+directives, and writes the expanded text.
+It does what
+.B "v32cc \-E"
+does;
+.B \-E
+is implied.
+The output is meant to be read by
+.BR v32cc1 (1),
+which compiles it to an object that
+.BR v32ld (1)
+then links.
+.PP
+Each
+.I file
+is a C source file, or
+.B \-
+for standard input.
+The output goes to standard output, or to the file named by
+.BR \-o .
+It begins with a line marker and has a new one whenever the file changes or the
+output has fallen more than 8 lines behind the source:
+.PP
+.RS
+.EX
+# 12 "inc/types.h" 1
+.EE
+.RE
+.PP
+means that the next line is line 12 of
+.BR inc/types.h ;
+the trailing
+.B 1
+marks a header.
+Smaller gaps are filled with blank lines.
+Two tokens that would otherwise read back differently are separated by a space.
+Later stages use the markers to report the original file and line in diagnostics
+and in
+.B \-g
+debug information.
+Columns are not carried over.
+.PP
+The
+.B #texture
+and
+.B #sound
+files collected so far follow the text as
+.BI "#pragma v32cc texture \(dq" file \(dq
+and
+.BI "#pragma v32cc sound \(dq" file \(dq
+lines, with the ids already substituted.
+Loop pragmas
+.RB ( "#pragma unroll" ,
+.BR "#pragma nounroll" ,
+.BR "#pragma GCC unroll" )
+become one line
+.B #pragma v32cc loop hot unroll 4
+before the loop, followed by a line marker.
+.PP
+The dialect, the predefined macros and the pragmas are described in
+.BR v32cc (1).
+.SH OPTIONS
+.B v32cpp
+is built from the same sources as
+.BR v32cc ,
+and its
+.B \-\-help
+lists every option of the compiler.
+An option that belongs only to another stage is refused with a message such as
+.B "option '\-g' is not accepted by v32cpp (it belongs to v32cc1 or v32ld)".
+Those not described here are such options, or are accepted and have no effect on preprocessing.
+.SS Options of this stage
+.TP
+.BI \-o " file"
+Output file; the default is standard output.
+.B \-o \-
+is standard output.
+.TP
+.B \-E
+Accepted; implied.
+.TP
+.BI \-I " dir"
+Add
+.I dir
+to the include search path.
+Directories given with
+.B \-I
+come first.
+.TP
+.BI \-D " name" [= value ]
+Define a macro (value 1 if none is given).
+.TP
+.BI \-U " name"
+Undefine a macro.
+.TP
+.B \-\-nostdinc
+Do not search the compiler's own include directories.
+.TP
+.B \-\-hosted
+Search the headers of the ISO C library before the stock Vircon32 headers; define
+.B NULL
+as 0 and
+.B __STDC_HOSTED__
+as 1.
+.TP
+.BI \-\-hosted\-libc= name
+As
+.BR \-\-hosted .
+.TP
+.B \-\-freestanding
+Do not search the stock Vircon32 header directory.
+.TP
+.BI \-\-null " value"
+Value of the macro
+.B NULL
+(default \-1).
+.TP
+.BI \-\-target\-compat= convention
+.B v32cxx
+makes
+.B NULL
+0; the default is
+.BR stock .
+.TP
+.B \-MD, \-MMD
+Write a Make dependency file: the output of
+.B v32cpp
+is the preprocessed text, and the file is the rule
+.IB input : " every file read" .
+It is named after the input with the extension
+.BR .d .
+.B \-MMD
+leaves out the compiler's own include directories.
+.TP
+.BI \-MF " file"
+Name of the dependency file; required when the input is standard input.
+.TP
+.BI \-MT " target"
+Target of the rule (default: the input).
+.TP
+.B \-v
+Print each input as it is processed.
+.TP
+.B \-\-stats
+Print memory use at exit, on standard error.
+.TP
+.B \-w, \-W\fIkind\fR, \-Wno\-\fIkind\fR, \-Werror, \-\-warn\-error[=\fIlist\fR], \-\-list\-warnings
+Warning control, as for
+.BR v32cc (1).
+.TP
+.B \-\-help, \-\-version
+Print the usage or the version and exit.
+.PP
+The options
+.BR \-\-standard ,
+.BR \-\-asm\-syntax= ,
+.BR \-O0 " to " \-O3 ,
+.BR \-s ,
+.B \-S
+and
+.B \-\-debugmode
+are accepted and have no effect on the preprocessor.
+.SH FILES
+The include search order is the one described under FILES in
+.BR v32cc (1).
+.SH EXIT STATUS
+0 on success, 1 if the preprocessor reported an error.
+The output file is removed when the run fails.
+.SH EXAMPLES
+Preprocess to standard output, or to a file:
+.PP
+.RS
+.EX
+v32cpp game.c
+v32cpp \-DDEBUG \-I include game.c \-o game.i
+.EE
+.RE
+.PP
+Pass the text to the next stage through a pipe, and link:
+.PP
+.RS
+.EX
+v32cpp \-E x.c | v32cc1 \-c \- \-o x.v32o
+v32ld \-o x.asm x.v32o
+.EE
+.RE
+.PP
+The object is the same as
+.B "v32cc \-c x.c"
+makes.
+An ISO program needs
+.B \-\-hosted
+at each stage:
+.PP
+.RS
+.EX
+v32cpp \-\-hosted x.c | v32cc1 \-\-hosted \-c \- \-o x.v32o
+v32ld \-\-hosted \-o x.asm x.v32o
+.EE
+.RE
+.SH SEE ALSO
+.BR v32cc (1),
+.BR v32cc1 (1),
+.BR v32ld (1),
+.BR v32as (1)

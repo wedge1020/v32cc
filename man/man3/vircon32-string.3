@@ -1,0 +1,305 @@
+.TH VIRCON32\-STRING 3 "2026-11-04" "v32cc 20261102-dev" "Vircon32 C library"
+.SH NAME
+string.h, isdigit, isxdigit, isalpha, isascii, isalphanum, islower, isupper, isspace, tolower, toupper, strlen, strcmp, strncmp, strcpy, strncpy, strcat, strncat, itoa, ftoa \- Vircon32 character and string functions
+.SH SYNOPSIS
+.nf
+#include <string.h>
+
+bool isdigit( int c )
+bool isxdigit( int c )
+bool isalpha( int c )
+bool isascii( int c )
+bool isalphanum( int c )
+bool islower( int c )
+bool isupper( int c )
+bool isspace( int c )
+
+int tolower( int c )
+int toupper( int c )
+
+int strlen( int* text )
+int strcmp( int* text1, int* text2 )
+int strncmp( int* text1, int* text2, int max_characters )
+void strcpy( int* dest_text, int* src_text )
+void strncpy( int* dest_text, int* src_text, int max_characters )
+void strcat( int* initial_text, int* added_text )
+void strncat( int* initial_text, int* added_text, int max_characters )
+
+void itoa( int value, int* result_text, int base )
+void ftoa( float value, int* result_text )
+.fi
+.SH DESCRIPTION
+.I string.h
+is the Vircon32 header for characters and strings.
+All of it is ordinary C compiled into the program; no hardware port is used
+except by an inline-assembly block in
+.BR ftoa .
+.PP
+The header is
+.I not
+the ISO C one.
+On Vircon32 every memory cell is a 32-bit word, and a string is an array of
+words holding one character each, zero terminated, declared
+.BR "int*" .
+Lengths, offsets and sizes are therefore counted in characters, which are also
+words.
+The functions return nothing where ISO C returns a pointer:
+.BR strcpy ,
+.BR strncpy ,
+.B strcat
+and
+.B strncat
+return
+.BR void ,
+and the character tests return a boolean, not an
+.BR int .
+.B isalphanum
+is this header's name for ISO
+.BR isalnum .
+Not provided: any search function
+.RB ( strchr
+and
+.B strstr
+only appear as a comment in the header), the
+.B ato*
+conversions, the remaining
+.B is*
+tests, and memory functions (those are in
+.BR vircon32\-misc (3)).
+.PP
+Nothing here uses fixed point.
+.B ftoa
+works on IEEE single precision floats.
+.PP
+No function checks the size of a destination buffer.
+.SH FUNCTIONS
+.SS Character classification
+All take a character code as an
+.B int
+and return true or false.
+.TP
+.BI "bool isdigit( int " c " )"
+Decimal digit,
+.B '0'
+to
+.BR '9' .
+.TP
+.BI "bool isxdigit( int " c " )"
+Hexadecimal digit: decimal digits,
+.B 'a'
+to
+.BR 'f'
+and
+.B 'A'
+to
+.BR 'F' .
+.TP
+.BI "bool isalpha( int " c " )"
+Letter, ASCII only:
+.B 'a'
+to
+.B 'z'
+or
+.B 'A'
+to
+.BR 'Z' .
+.TP
+.BI "bool isascii( int " c " )"
+Code from 0 to 127.
+.TP
+.BI "bool isalphanum( int " c " )"
+Letter or decimal digit (ASCII only).
+.TP
+.BI "bool islower( int " c " )"
+Lowercase letter:
+.B 'a'
+to
+.BR 'z' ,
+and also codes 224 to 254 except 247 (the lowercase letters of the extended
+ASCII code page Windows\-1252).
+.TP
+.BI "bool isupper( int " c " )"
+Uppercase letter:
+.B 'A'
+to
+.BR 'Z' ,
+and also codes 192 to 222 except 215 (Windows\-1252).
+.TP
+.BI "bool isspace( int " c " )"
+Space, newline, carriage return or tab only (no vertical tab or form feed).
+.SS Character conversion
+.TP
+.BI "int tolower( int " c " )"
+Returns
+.I c
+plus 32 if
+.B isupper(c)
+is true (so including the Windows\-1252 range), otherwise
+.I c
+unchanged.
+.TP
+.BI "int toupper( int " c " )"
+Returns
+.I c
+minus 32 if
+.B islower(c)
+is true, otherwise
+.I c
+unchanged.
+.SS String handling
+.TP
+.BI "int strlen( int* " text " )"
+Returns the number of characters before the terminating zero.
+.TP
+.BI "int strcmp( int* " text1 ", int* " text2 " )"
+Compares two strings.
+Returns 0 if they are equal, otherwise the difference between the first pair of
+characters that differ (negative if
+.I text1
+comes first); when one string is a prefix of the other, the difference
+between the terminator and the extra character.
+.TP
+.BI "int strncmp( int* " text1 ", int* " text2 ", int " max_characters " )"
+Same as
+.BR strcmp ,
+but compares at most
+.I max_characters
+characters.
+Returns 0 when
+.I max_characters
+is less than 1.
+.TP
+.BI "void strcpy( int* " dest_text ", int* " src_text " )"
+Copies
+.I src_text
+including its terminator to
+.IR dest_text .
+The buffer must hold
+.BR "strlen(src_text) + 1"
+characters.
+.TP
+.BI "void strncpy( int* " dest_text ", int* " src_text ", int " max_characters " )"
+Copies at most
+.I max_characters
+characters of
+.I src_text
+and
+.I always
+writes a terminating zero after them, so up to
+.IR max_characters " + 1"
+words are written.
+(Unlike ISO C, it does not pad with zeros.)
+Does nothing when
+.I max_characters
+is less than 1 (not even the terminator is written).
+.TP
+.BI "void strcat( int* " initial_text ", int* " added_text " )"
+Appends
+.I added_text
+to the end of
+.IR initial_text ,
+which is modified and must have room for both plus the terminator.
+.TP
+.BI "void strncat( int* " initial_text ", int* " added_text ", int " max_characters " )"
+Appends at most
+.I max_characters
+characters of
+.I added_text
+and then a terminating zero.
+Does nothing when
+.I max_characters
+is less than 1.
+.SS Converting numbers to strings
+.TP
+.BI "void itoa( int " value ", int* " result_text ", int " base " )"
+Writes
+.I value
+as a zero-terminated string into
+.IR result_text ,
+using digits
+.B 0
+to
+.B 9
+and capital letters
+.B A
+to
+.BR F .
+.I base
+can be 2 to 16; for any other base the function does nothing and the buffer
+is not touched.
+Only base 10 treats the value as signed (a leading
+.B \-
+is written for negative numbers, including
+.BR INT_MIN );
+any other base treats the 32 bits as unsigned, so \-1 in base 16 is
+.BR FFFFFFFF .
+Digits are written without leading zeros or a base prefix.
+The buffer must hold up to 33 characters (32 binary digits plus the
+terminator); 12 are enough for base 10.
+.TP
+.BI "void ftoa( float " value ", int* " result_text " )"
+Writes
+.I value
+as a decimal string into
+.IR result_text ,
+with a leading
+.B \-
+if negative.
+At most five digits are written after the decimal point (rounded to the nearest
+at the fifth), trailing zeros are dropped and, if the fraction is zero, the
+point is omitted too, so 2.5 gives
+.B 2.5
+and 3.0 gives
+.BR 3 .
+A small negative value that rounds to zero is written as
+.BR \-0 .
+There is no exponent form (the header marks it as not supported yet), and the
+integer part is obtained by converting
+.I floor(value)
+to an
+.BR int ,
+so the magnitude must fit in a 32-bit integer; larger magnitudes
+give wrong results.
+The buffer must hold up to 18 characters (sign, 10 digits, point, 5 decimals,
+terminator).
+.SH NOTES
+These headers are from the Vircon32 project.
+They are installed unmodified in the
+.I inc/vircon32
+directory of the v32cc installation, which is on the default include path, so
+.B #include <string.h>
+needs no option, and a program written for the stock Vircon32
+.B compile
+tool builds with v32cc unchanged.
+.PP
+Under
+.B \-\-hosted
+the ISO C
+.I string.h
+of v32cc's hosted library replaces this header (the hosted directory is searched
+first), and strings are then arrays of
+.B char
+as usual; with
+.B \-\-freestanding
+the directory is not searched at all (add it with
+.BR \-I ).
+In v32cc's default (stock) dialect
+.B NULL
+is \-1.
+In the stock dialect a string literal such as
+.B "abc"
+is an array with one word per character, which is what these functions take.
+.PP
+The licence that applies to these headers is in the file
+.I LICENSE.md
+next to them (in the v32cc installation, \fIinc/vircon32/LICENSE.md\fR).
+.SH "SEE ALSO"
+.BR v32cc (1),
+.BR v32cc\-libc (3),
+.BR vircon32\-video (3),
+.BR vircon32\-audio (3),
+.BR vircon32\-input (3),
+.BR vircon32\-time (3),
+.BR vircon32\-math (3),
+.BR vircon32\-memcard (3),
+.BR vircon32\-misc (3)

@@ -1,51 +1,75 @@
-# v32cc status snapshot (2026-10-24; additions 2026-10-27 below)
+# v32cc: status and to-do
 
-2026-11-02 (v32nix's VC-1 / VC-3): curses is split into `libc/curses.c` (windows, mode calls, `refresh()` from a signal handler is queued)
-over a back end: `curses_term.c` (v32term, the bare cartridge) or `curses_tty.c` (escape sequences on fd 1, termios on fd 0: ECHO off,
-cbreak/raw/nl, `nodelay`/`halfdelay` by `poll`, `keypad` decoding, `FIONREAD` for a bare ESC).  A second library flavour,
-`bin/lib/libc-v32nix.v32a` (+ `-std`), has `curses_tty.o` and no `term.o`; `--hosted-libc=v32nix` links it.  `raw cbreak echo nl keypad
-nodelay halfdelay curs_set ...` are functions now, not macros.  stdio flushes all output before a blocking read from any tty.
+The current state of the project. The dated history is in [CHANGES.md](CHANGES.md); how the compiler works is in
+[docs/DESIGN.md](docs/DESIGN.md). The version string is `20261102-dev` (`inc/v32cc.h`).
 
-2026-10-27 (for v32nix's on-system toolchain, its D44-D46): `--data-after-text`; `V32A 2` archives (an index, objects cut into the
-pieces that link alone, members read on demand) and a linker that keeps function text packed and releases its scratch; `malloc` over
-`sbrk` under a kernel; `#line`; `<getopt.h>` (`getopt_long`), `realpath`, `truncf`, `roundf`, `int_least*_t`; the lazy predefined
-macros and the `read_linemarker` fix (2026-10-26).  Linked hello world on the console: the link's peak 963 K -> 111 K words.
+## Status
 
-Done: the full C front end (stock Vircon dialect + standard C + GNU bits + #embed), whole-program linking
-and separate compilation (`-c`, .v32o, `--archive` .v32a; docs/OBJECT-FORMAT.md), stock-ABI codegen,
-`--asm-syntax` (default enhanced: v32as .local labels and label+N; `--standard`: stock `assemble`),
-link errors with file:line, warning kinds (--warn-error=kind, -Wkind, -Wno-kind, --list-warnings), --yield-points[=N],
-attributes (naked/used/no_yield/noreturn take effect; noinline is accepted),
-asm {sym}/{&sym}/mov Rn,{&local} (several per line), __builtin_frame/return_address(0), -g (.debug CSV;
-`v32as --map` makes the C-line file for v32sim), #texture/#sound + --rom-xml, __atomic_*/__sync_*/
-<stdatomic.h>, jump tables, unsigned<->float, register spilling (any expression: a node that does not fit in the registers left saves the live ones and runs from R0), main(argc,argv) via
-v32_main_args and v32_main_exit, ROM const data, unsigned div/mod.
-The stock Vircon32 headers ship unmodified in inc/vircon32 (default include path, BSD 3-clause); pointers follow
-the stock null convention (NULL is -1, a pointer is true when not NULL; `--null 0` for ISO).
-`--hosted`: an ISO C library (libc/, inc/hosted/, built into lib/libc*.v32a by `make -C src`): string, ctype,
-stdlib (next-fit malloc, strtod, qsort), stdio (memory files, stdout/stdin hooks, exact float printf), math, time,
-setjmp, assert, errno, scanf; and, for programs on the console, the v32term terminal + gamepad + on-screen keyboard
-(`v32_stdio_terminal()`), curses, memory-card files behind stdio (`v32_card_use`, via the `v32_set_store` hook), stat/unistd/signal
-stubs (now a full POSIX layer for Molay's programs: docs/POSIX.md, examples/molay, tests/molay.py, `%a`), `#title`/`#version` (tests: t_libc_curses/scanf/store, tests/card.py; tests/rogue.py builds and plays v32cxx's Rogue demo).
-Self-hosting: v32cc built by v32cc runs on the console and compiles its own sources to byte-identical objects, and links them with the C library (`tests/selfhost.py --link`; ~954K words of assembly, streamed through `v32_file_sink` into RAM above the heap) -- also byte-identical. The console is run by
-(tests/selfhost.py, 14 files in ~10 s). docs/DESIGN.md describes the compiler.
-Tests: self-check programs (+ sep_link/multi_link, libc) each whole/separate/enhanced/cartridge (118 builds),
-stock-dialect differential tests (tests/stock) and the stock compiler's own Tests (30/34 identical, 4 known
-differences), tests/linkerr.py, tools/nixcheck.py (v32nix: kernel, user programs, 14 tests + tests/bios).
+* **Front end:** the stock Vircon dialect, C constructs beyond it, GNU extensions (statement expressions, `__attribute__`s,
+  range designators, K&R function definitions) and `#embed`.
+* **Back end and link:** stock-ABI code generation; whole-program linking with dead-code removal; separate compilation (`-c`,
+  `.v32o`, `--archive` into `.v32a`; docs/OBJECT-FORMAT.md); `--asm-syntax` enhanced (default: `v32as` `.local` labels and
+  `label+N`) or `--standard` (the stock `assemble`); link errors with file and line; jump tables for dense `switch`es; unsigned
+  and float conversions; register spilling for any expression.
+* **Options and conventions:** warning kinds (`--warn-error=kind`, `-Wkind`, `-Wno-kind`, `--list-warnings`);
+  `--yield-points[=N]`; attributes `naked`, `used`, `no_yield`, `noreturn`, `address(N)` take effect (`noinline` is accepted);
+  `asm { {sym} {&sym} }` operands; `__builtin_frame_address` / `__builtin_return_address` (level 0); `main(argc, argv)` via
+  `v32_main_args` and `v32_main_exit`; ROM `const` data; `#texture` / `#sound` with `--rom-xml`; `-g` (docs/DEBUG.md); `-O1` and up
+  and `--emit-hints` (hints for `v32opt`, which does the optimizing: docs/HINTS.md); build scripts (`--build-scripts`, which use
+  `v32opt` when it is on the PATH and write `bin/NAMEOpt.v32` as well).
+* **Headers and C library:** the stock Vircon32 headers ship unmodified in `inc/vircon32` (default include path, BSD 3-clause);
+  pointers follow the stock null convention (`NULL` is -1, a pointer is true when it is not `NULL`; `--null 0`, and `--hosted`,
+  use 0). `--hosted` selects the C library in `libc/` and `inc/hosted/`, built by v32cc itself by `make` into `bin/lib/libc*.v32a`:
+  string, ctype, stdlib (next-fit `malloc`, `strtod`, `qsort`), stdio (memory files, stdout/stdin hooks, exact float `printf`,
+  `scanf`), math, time, setjmp, assert, errno; for programs on the console the `v32term` terminal with gamepad and on-screen
+  keyboard (`v32_stdio_terminal()`), curses, and memory-card files behind stdio (`v32_card_use`); and a POSIX layer for Molay's
+  programs (docs/POSIX.md, `examples/molay`, `tests/molay.py`). Two flavours: `libc*.v32a` for the bare console and
+  `libc-v32nix*.v32a` (`--hosted-libc=v32nix`) for programs run by the v32nix kernel. A statement of what the language and the library
+  cover is in docs/CONFORMANCE.md.
+* **Self-hosting:** v32cc built by v32cc runs on the console and compiles its own sources to byte-identical objects, and
+  links them with the C library (`tests/selfhost.py`; `--link` for the link too). All 17 files of `src/` pass (checked
+  2026-11-04).
+* **Stages:** `make stages` builds `v32cpp`, `v32cc1` and `v32ld` from the same sources and `make driver` builds
+  `bin/v32cc-driver`, which runs them as processes; pipe objects are byte-identical to direct ones (`make stagetest`, part of
+  `make check`). The stages are streaming and region-based; figures in docs/MEMORY.md.
+* **Tests:** self-checking programs in `tests/c` (and `sep_link`, `multi_link`) built whole-program, separately, in both assembly
+  syntaxes and optionally as cartridges (`tests/run.py`); stock-dialect differential tests (`tests/stock`, `tests/difftest.py`)
+  and the stock compiler's own tests (last recorded: 30 of 34 identical, 4 known differences; not re-run for this release
+  preparation); `tests/linkerr.py`; `tools/nixcheck.py` (builds v32nix with v32cc alone). `make check` is the cheap subset and needs
+  no assembler or console.
 
-Stages (docs/STAGES.md, v32nix's VS-1..6): `make stages` builds v32cpp / v32cc1 / v32ld from the same sources, `make driver` a v32cc that runs them as
-processes; `-E` writes `# line "file"` markers, `-` is stdin and `-o -` stdout, `--stats` prints memory use. `make stagetest` (part of `make check`): pipe objects are
-byte-identical to direct ones for tests/c. Measured: the image splits well (~41K / ~95K / ~64K words) but heap, not image, limits a kernel file (tokens are never freed).
+## Known limits
 
-TODO (in rough order of value):
-  * streaming v32cpp and a v32cc1 that frees a function's tokens (the heap for src/fs.c is ~hundreds of K words)
-  * (v32nix's proposals P-C9 --warn-error=kind and P-C1 --yield-points are done; P-C5 --origin was declined upstream)
-  * peephole optimisation belongs in the separate `v32opt` tool (the generated build scripts call it when it is on the PATH, producing bin/NAMEOpt.v32 as well)
-  * real 64-bit long long; truncating plain char/short (they are whole words on purpose)
-Known limits: int8_t..uint16_t wrap but still take a word; plain char/short do not wrap; long long is 32-bit; RAM assumed zeroed at start-up; division by zero
-traps on the CPU (infinity and NaN are made from bits).
+* Every type is one 32-bit word (`sizeof(char) == sizeof(int) == sizeof(long long) == sizeof(double) == 1`). `long long` is 32 bits
+  (warning kind `long-long`); `double` and `long double` are 32-bit floats.
+* A plain `char` is a whole word and does not wrap. `signed char`, `unsigned char`, `short`, `unsigned short` and `int8_t`..`uint16_t`
+  wrap and sign-extend as 8 and 16 bit integers, but still take a word each.
+* RAM is assumed zeroed at start-up. Division by zero traps on the CPU (infinity and NaN are made from bits).
+* Not supported (the compiler says so): `_Alignas` (`src/parse_decl.c`), file-scope `asm` (`src/parse_decl.c`), computed goto
+  (`src/parse_stmt.c`). Unknown `#embed` parameters and unknown `__atomic_*` builtins are errors.
+* The staged driver (`bin/v32cc-driver`) rejects `--hosted-libc=NAME` ("unrecognized command line option"), which the all-in-one
+  `v32cc` and the stage programs accept: `option_stages` in `src/stages.c` does not list it. The driver also passes `-O...`
+  options to every stage, so `-Os` is rejected by the first stage rather than ignored.
+* `--build-scripts` is refused by the staged driver (the scripts would name `v32ld`, not `v32cc`).
 
-Build: make (compiler and C library; `make check` is the cheap self-test).  Tests: tests/run.py <assemble> <vrun> <v32cc> <workdir>  (see README.md).
-Test tools: `assemble` and `compile` (stock, ComputerSoftware/DevelopmentTools; SDL.h is only used for the base
-path, a 5-line stub header builds them; build only the files CMakeLists.txt lists), `vrun` (tools/build-vrun.sh),
-`packrom`, v32sim, v32as.
+## To do (in rough order of value)
+
+* Teach `option_stages` (`src/stages.c`) `--hosted-libc=` (see Known limits).
+* A v32cc1 that does less per declaration (docs/MEMORY.md, "What is left": no `Obj` for an unused prototype, smaller `Type`,
+  `Token` and `Node`, a binary `.v32o`).
+* Real 64-bit `long long`; truncating plain `char` (it is a whole word on purpose).
+* `_Alignas`, computed goto, file-scope `asm`.
+* Peephole optimisation belongs in the separate `v32opt` tool; v32cc only tells it what it knows (docs/HINTS.md).
+
+## Decisions
+
+* No `--origin` option: the load address is the assembler's business (`v32as -O`); v32cc's output does not depend on it
+  (v32nix's proposal P-C5, declined).
+* The linker is v32cc itself and links assembly text, not binaries (docs/DESIGN.md, section 6).
+
+## Tools the tests use
+
+`assemble` and `compile` (stock, ComputerSoftware/DevelopmentTools; `SDL.h` is only used for the base path, a 5-line stub header
+builds them; build only the files `CMakeLists.txt` lists), `vrun` (`make vrun CS=...`, `tools/build-vrun.sh`), `packrom`, `v32sim`,
+`v32as`. Build: `make` (compiler and C library; `make check` is the cheap self-test). Tests: `tests/run.py <assemble> <vrun> <v32cc> <workdir>`
+(see README.md).

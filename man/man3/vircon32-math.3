@@ -1,0 +1,247 @@
+.TH VIRCON32\-MATH 3 "2026-11-04" "v32cc 20261102-dev" "Vircon32 C library"
+.SH NAME
+math.h, pi, INT_MIN, INT_MAX, fmod, min, max, abs, fmin, fmax, fabs, floor, ceil, round, sin, cos, tan, asin, acos, atan2, sqrt, pow, exp, log \- Vircon32 math functions
+.SH SYNOPSIS
+.nf
+#include <math.h>
+
+#define pi 3.1415926
+
+#define INT_MIN  0x80000000
+#define INT_MAX  2147483647
+
+float fmod( float x, float y )
+
+int min( int a, int b )
+int max( int a, int b )
+int abs( int a )
+float fmin( float x, float y )
+float fmax( float x, float y )
+float fabs( float x )
+
+float floor( float x )
+float ceil( float x )
+float round( float x )
+
+float sin( float angle )
+float cos( float angle )
+float tan( float angle )
+float asin( float x )
+float acos( float x )
+float atan2( float y, float x )
+
+float sqrt( float x )
+float pow( float x, float y )
+float exp( float x )
+float log( float x )
+.fi
+.SH DESCRIPTION
+.I math.h
+is the Vircon32 header that exposes the math instructions of the console's
+CPU.
+Each function loads its arguments into registers and executes one CPU
+instruction (\fBfmod\fR, \fBimin\fR, \fBflr\fR, \fBsin\fR, \fBacos\fR,
+\fBatan2\fR, \fBpow\fR, \fBlog\fR and so on), or a short combination of two or
+three of them.
+.PP
+Numbers are the console's 32-bit words: integers are 32-bit two's complement
+and floats are IEEE 754 single precision.
+There is no fixed-point format.
+Angles are in radians.
+In v32cc's stock dialect
+.B double
+is also a 32-bit float, and an integer argument passed to a
+.B float
+parameter is converted.
+.PP
+This header is much smaller than ISO C's: it has no
+.BR atan ,
+.BR sinh ,
+.BR trunc ,
+.BR log10 ,
+.B HUGE_VAL
+and so on, and
+.BR abs ,
+.B min
+and
+.B max
+take and return
+.BR int ;
+use
+.BR fabs ,
+.B fmin
+and
+.B fmax
+for floats.
+.SS Hardware errors
+Several functions are not defined for part of their domain.
+The CPU instructions behind them raise a
+.I hardware error
+in these cases instead of returning NaN or infinity, and execution does not
+continue normally.
+The conditions are listed with each function.
+Check the argument before calling when it can be out of range.
+.SH CONSTANTS
+.TP
+.B pi
+3.1415926, as a float constant.
+The name is lowercase (not ISO's
+.BR M_PI ).
+.TP
+.B INT_MIN
+0x80000000, the smallest 32-bit integer (\-2147483648).
+It is written in hexadecimal because a C parser does not take "\-2147483648"
+as a single constant.
+.TP
+.B INT_MAX
+2147483647, the largest 32-bit integer.
+.SH FUNCTIONS
+.SS Arithmetic
+.TP
+.BI "float fmod( float " x ", float " y " )"
+Returns the floating-point remainder of
+.IR x / y .
+Hardware error when
+.I y
+is 0 (the header does not state this; it follows from the CPU's
+.B FMOD
+instruction in the reference emulator).
+.SS Comparison
+.TP
+.BI "int min( int " a ", int " b " )"
+.TQ
+.BI "int max( int " a ", int " b " )"
+Return the smaller or larger of two
+.I integers.
+.TP
+.BI "int abs( int " a " )"
+Returns the absolute value of an integer.
+.B abs(INT_MIN)
+is not representable and is not a meaningful result.
+.TP
+.BI "float fmin( float " x ", float " y " )"
+.TQ
+.BI "float fmax( float " x ", float " y " )"
+Return the smaller or larger of two floats.
+.TP
+.BI "float fabs( float " x " )"
+Returns the absolute value of a float.
+.SS Rounding
+These return a float holding an integral value; convert with an assignment or a
+cast to
+.B int
+(the compiler emits the CPU's float-to-integer conversion) when an integer is
+needed.
+.TP
+.BI "float floor( float " x " )"
+Rounds down, toward negative infinity.
+.TP
+.BI "float ceil( float " x " )"
+Rounds up, toward positive infinity.
+.TP
+.BI "float round( float " x " )"
+Rounds to the nearest integer.
+.SS Trigonometry
+Angles are in radians.
+.TP
+.BI "float sin( float " angle " )"
+Sine.
+.TP
+.BI "float cos( float " angle " )"
+Cosine, computed as
+.RI sin( angle " + 1.570796)."
+.TP
+.BI "float tan( float " angle " )"
+Tangent, computed as
+.RI sin( angle ) " / " sin( angle " + 1.570796)."
+Hardware error when the divisor is exactly 0, that is when the cosine is 0.
+.TP
+.BI "float asin( float " x " )"
+Arc sine, returned in radians, in the range \-pi/2 to pi/2; computed as
+\-acos(x) + 1.570796.
+Hardware error when |\fIx\fR| > 1.
+.TP
+.BI "float acos( float " x " )"
+Arc cosine, returned in radians, in the range 0 to pi.
+Hardware error when |\fIx\fR| > 1.
+.TP
+.BI "float atan2( float " y ", float " x " )"
+Arc tangent of
+.IR y / x
+using the signs of both to find the quadrant; returned in radians.
+Note that the arguments are in the order (\fIy\fR, \fIx\fR).
+Hardware error when both are 0.
+.SS Powers and logarithms
+.TP
+.BI "float sqrt( float " x " )"
+Square root, computed as
+.IR x " to the power 0.5."
+Hardware error when
+.I x
+< 0.
+.TP
+.BI "float pow( float " x ", float " y " )"
+Returns
+.I x
+raised to the power
+.IR y .
+Hardware error when
+.I x
+< 0 and
+.I y
+is not an integer value.
+.TP
+.BI "float exp( float " x " )"
+Returns e to the power
+.IR x ,
+computed as 2.718282 raised to
+.IR x ;
+the base is that rounded constant, so results are slightly different from a
+correctly rounded exponential.
+.TP
+.BI "float log( float " x " )"
+Natural logarithm.
+Hardware error when
+.I x
+<= 0.
+.SH NOTES
+These headers are from the Vircon32 project.
+They are installed unmodified in the
+.I inc/vircon32
+directory of the v32cc installation, which is on the default include path, so
+.B #include <math.h>
+needs no option, and a program written for the stock Vircon32
+.B compile
+tool builds with v32cc unchanged.
+.PP
+Under
+.B \-\-hosted
+the ISO C
+.I math.h
+of v32cc's hosted library replaces this header (the hosted directory is searched
+first); with
+.B \-\-freestanding
+the directory is not searched at all (add it with
+.BR \-I ).
+In v32cc's default (stock) dialect
+.B NULL
+is \-1.
+.PP
+The hardware-error conditions come from the header comments and from the CPU
+sources of the reference emulator of the Vircon32 project.
+Integer division and modulus by zero are hardware errors too; this header has no
+function for them.
+.PP
+The licence that applies to these headers is in the file
+.I LICENSE.md
+next to them (in the v32cc installation, \fIinc/vircon32/LICENSE.md\fR).
+.SH "SEE ALSO"
+.BR v32cc (1),
+.BR v32cc\-libc (3),
+.BR vircon32\-video (3),
+.BR vircon32\-audio (3),
+.BR vircon32\-input (3),
+.BR vircon32\-time (3),
+.BR vircon32\-string (3),
+.BR vircon32\-memcard (3),
+.BR vircon32\-misc (3)

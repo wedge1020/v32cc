@@ -1,0 +1,423 @@
+.TH VIRCON32\-VIDEO 3 "2026-11-04" "v32cc 20261102-dev" "Vircon32 C library"
+.SH NAME
+video.h, screen_width, screen_height, color_black, color_white, color_gray, color_darkgray, color_lightgray, color_red, color_green, color_blue, color_yellow, color_magenta, color_cyan, color_orange, color_brown, make_gray, make_color_rgb, make_color_rgba, get_color_red, get_color_green, get_color_blue, get_color_alpha, select_texture, get_selected_texture, select_region, get_selected_region, define_region, define_region_topleft, define_region_center, define_region_matrix, set_region_hotspot, set_multiply_color, set_drawing_point, set_drawing_scale, set_drawing_angle, blending_alpha, blending_add, blending_subtract, set_blending_mode, get_multiply_color, get_drawing_point, get_drawing_scale, get_drawing_angle, get_blending_mode, clear_screen, draw_region, draw_region_at, draw_region_zoomed, draw_region_zoomed_at, draw_region_rotated, draw_region_rotated_at, draw_region_rotozoomed, draw_region_rotozoomed_at, bios_character_width, bios_character_height, print_at, print \- Vircon32 GPU and screen functions
+.SH SYNOPSIS
+.nf
+#include <video.h>
+
+#define screen_width       640
+#define screen_height      360
+
+#define color_black      0xFF000000
+#define color_white      0xFFFFFFFF
+#define color_gray       0xFF808080
+#define color_darkgray   0xFF404040
+#define color_lightgray  0xFFC0C0C0
+#define color_red        0xFF0000FF
+#define color_green      0xFF00FF00
+#define color_blue       0xFFFF0000
+#define color_yellow     0xFF00FFFF
+#define color_magenta    0xFFFF00FF
+#define color_cyan       0xFFFFFF00
+#define color_orange     0xFF0080FF
+#define color_brown      0xFF204080
+
+#define blending_alpha     0x20
+#define blending_add       0x21
+#define blending_subtract  0x22
+
+#define bios_character_width  10
+#define bios_character_height 20
+
+int make_gray( int brightness )
+int make_color_rgb( int r, int g, int b )
+int make_color_rgba( int r, int g, int b, int a )
+int get_color_red( int color )
+int get_color_green( int color )
+int get_color_blue( int color )
+int get_color_alpha( int color )
+
+void select_texture( int texture_id )
+int get_selected_texture()
+void select_region( int region_id )
+int get_selected_region()
+
+void define_region( int min_x, int min_y, int max_x, int max_y, int hotspot_x, int hotspot_y )
+void define_region_topleft( int min_x, int min_y, int max_x, int max_y )
+void define_region_center( int min_x, int min_y, int max_x, int max_y )
+void define_region_matrix
+(
+    int first_id,
+    int first_min_x, int first_min_y,
+    int first_max_x, int first_max_y,
+    int first_hotspot_x, int first_hotspot_y,
+    int elements_x, int elements_y,
+    int gap
+)
+void set_region_hotspot( int hotspot_x, int hotspot_y )
+
+void set_multiply_color( int color )
+void set_drawing_point( int drawing_x, int drawing_y )
+void set_drawing_scale( float scale_x, float scale_y )
+void set_drawing_angle( float angle )
+void set_blending_mode( int mode )
+
+int get_multiply_color()
+void get_drawing_point( int* drawing_x, int* drawing_y )
+void get_drawing_scale( float* scale_x, float* scale_y )
+float get_drawing_angle()
+int get_blending_mode()
+
+void clear_screen( int color )
+void draw_region()
+void draw_region_at( int drawing_x, int drawing_y )
+void draw_region_zoomed()
+void draw_region_zoomed_at( int drawing_x, int drawing_y )
+void draw_region_rotated()
+void draw_region_rotated_at( int drawing_x, int drawing_y )
+void draw_region_rotozoomed()
+void draw_region_rotozoomed_at( int drawing_x, int drawing_y )
+
+void print_at( int drawing_x, int drawing_y, int* text )
+void print( int* text )
+.fi
+.SH DESCRIPTION
+.I video.h
+is the Vircon32 header for the console's GPU.
+Every function is a small wrapper that reads or writes GPU control ports
+(\fBGPU_*\fR) with the
+.B in
+and
+.B out
+instructions, except the color helpers, which are plain integer arithmetic,
+and
+.BR define_region_matrix ,
+.B print_at
+and
+.BR print ,
+which are written in C on top of the other functions.
+The GPU keeps a state (selected texture and region, drawing point, scale,
+angle, multiply color, blending mode); the draw functions use that state and
+the functions below only change it.
+.SS Numbers and units
+There is no fixed-point format anywhere in this header.
+Pixel positions, texture coordinates, ids and colors are ordinary 32-bit
+integers; the scale factors and the angle are IEEE single precision floats
+(in v32cc, \fBfloat\fR and \fBdouble\fR are both 32-bit floats).
+.PP
+Screen coordinates are in pixels, the origin is the top-left corner of the
+screen, x grows to the right and y grows downwards.
+The screen is
+.B screen_width
+by
+.B screen_height
+pixels (640 by 360).
+Texture coordinates are in texels, origin at the top-left of the texture;
+textures are 1024 by 1024.
+A texture can hold 4096 regions (ids 0 to 4095).
+.PP
+The GPU accepts out-of-range values and clamps them instead of raising an
+error (limits taken from the reference emulator sources of the Vircon32
+project, not from this header):
+the drawing point to \-1000..(screen size + 1000) in each axis; the scale to
+\-1024..1024 and the angle to \-1024..1024 radians (a value that is NaN or
+infinite is ignored and the previous value is kept); region
+minimum and maximum coordinates to 0..1023; region hotspots to
+\-1024..2047.
+.SS Colors
+A color is one 32-bit word.
+Because words are little endian the written form is ABGR:
+.B 0xAABBGGRR
+(alpha in the top byte, then blue, green, red).
+The constants
+.B color_black
+to
+.B color_brown
+follow that layout and are fully opaque.
+Each component is in the range 0 to 255.
+.SS GPU state after reset
+On a freshly reset console (as implemented by the reference emulator): no
+texture region is defined in any cartridge texture (all zero); the selected
+texture is \-1 (the BIOS texture) and the selected region is 0; the drawing
+point is (0, 0); the scale is (1.0, 1.0); the angle is 0.0; the multiply color is
+.B color_white
+(neutral); the blending mode is
+.BR blending_alpha ;
+the clear color is
+.BR color_black .
+.SS GPU capacity
+The GPU can draw a limited number of pixels per frame (9 times the screen
+area in the reference emulator).
+A draw costs its on-screen size, increased by 15% when scaling is on and by 25%
+when rotation is on; clearing the screen costs half a screen.
+Once the budget is used up, further drawing commands are silently ignored until
+the next frame starts, which happens when the program calls
+.BR end_frame ()
+(see
+.BR vircon32\-time (3)).
+.SH FUNCTIONS
+.SS Color helpers
+.TP
+.BI "int make_gray( int " brightness " )"
+Returns an opaque gray: red, green and blue all equal to
+.IR brightness .
+Valid range is 0 (black) to 255 (white).
+No range check is done: values outside 0..255 spill into the neighbouring
+channels.
+.TP
+.BI "int make_color_rgb( int " r ", int " g ", int " b " )"
+Returns the color with the given components and full opacity (alpha 255).
+Each component must be in 0..255 (not checked).
+.TP
+.BI "int make_color_rgba( int " r ", int " g ", int " b ", int " a " )"
+Same, with an explicit alpha (0 transparent to 255 opaque).
+.TP
+.BI "int get_color_red( int " color " )"
+.TQ
+.BI "int get_color_green( int " color " )"
+.TQ
+.BI "int get_color_blue( int " color " )"
+.TQ
+.BI "int get_color_alpha( int " color " )"
+Return one component of
+.IR color ,
+in the range 0 to 255.
+.SS Selecting the texture and the region
+Region definitions, region queries and the draw commands act on the
+.I selected region
+of the
+.I selected texture
+(each texture has its own set of 4096 regions).
+.TP
+.BI "void select_texture( int " texture_id " )"
+Selects the texture that later calls use.
+Cartridge textures are numbered from 0; the BIOS texture, which contains the
+console font, is
+.BR \-1 .
+An id outside the range of textures loaded from the cartridge (and not \-1) is
+ignored and the previous selection remains.
+The selected region id is not changed, but it now refers to that region of the
+new texture.
+.TP
+.B int get_selected_texture()
+Returns the id of the selected texture.
+.TP
+.BI "void select_region( int " region_id " )"
+Selects a region of the selected texture, 0 to 4095.
+Other values are ignored.
+.TP
+.B int get_selected_region()
+Returns the id of the selected region.
+.SS Defining texture regions
+A region is a rectangle of the selected texture, with its minimum and maximum
+corners both included (its width is |max_x \- min_x| + 1 texels), and a
+.I hotspot
+point.
+When the region is drawn, its hotspot is placed on the drawing point; scaling
+and rotation are applied around the hotspot.
+Hotspot coordinates are texture coordinates (not relative to the region).
+If a region's minimum is larger than its maximum in an axis the image is drawn
+mirrored in that axis.
+These functions write the GPU's region ports and so act on the currently
+selected region of the currently selected texture.
+.TP
+.BI "void define_region( int " min_x ", int " min_y ", int " max_x ", int " max_y ", int " hotspot_x ", int " hotspot_y " )"
+Sets the corners and the hotspot of the selected region.
+.TP
+.BI "void define_region_topleft( int " min_x ", int " min_y ", int " max_x ", int " max_y " )"
+Same, with the hotspot at the top-left corner, that is at
+.RI ( min_x ", " min_y ).
+.TP
+.BI "void define_region_center( int " min_x ", int " min_y ", int " max_x ", int " max_y " )"
+Same, with the hotspot at
+.RI "((" min_x "+" max_x ")/2, (" min_y "+" max_y ")/2)"
+using integer division.
+.TP
+.B void define_region_matrix( ... )
+(Parameters, in order: \fIfirst_id\fR, \fIfirst_min_x\fR, \fIfirst_min_y\fR,
+\fIfirst_max_x\fR, \fIfirst_max_y\fR, \fIfirst_hotspot_x\fR,
+\fIfirst_hotspot_y\fR, \fIelements_x\fR, \fIelements_y\fR, \fIgap\fR.)
+Defines a grid of equally sized regions with consecutive ids starting at
+.IR first_id ,
+filled row by row, left to right then top to bottom.
+The coordinates and hotspot given are those of the top-left region; every
+other region has the same size and the hotspot at the same position relative to
+its own corner.
+Columns and rows are separated by
+.I gap
+texels (the same in x and y, 0 for adjacent cells).
+Writes
+.IR elements_x " * " elements_y
+regions.
+Side effect: it calls
+.BR select_region ,
+so afterwards the selected region is the last one defined.
+.TP
+.BI "void set_region_hotspot( int " hotspot_x ", int " hotspot_y " )"
+Changes only the hotspot of the selected region.
+.SS Setting GPU drawing parameters
+.TP
+.BI "void set_multiply_color( int " color " )"
+Sets the color by which every drawn texel is multiplied, component by component.
+Its effect is that of
+.B glColor
+in OpenGL: white (the default) leaves images unchanged.
+The setting stays until changed.
+.TP
+.BI "void set_drawing_point( int " drawing_x ", int " drawing_y " )"
+Sets the screen position where the hotspot of the next drawn regions goes.
+.TP
+.BI "void set_drawing_scale( float " scale_x ", float " scale_y " )"
+Sets the scale used by the zoomed and rotozoomed draw functions
+(1.0 is the original size).
+Negative factors are allowed and flip the image along that axis.
+.TP
+.BI "void set_drawing_angle( float " angle " )"
+Sets the angle used by the rotated and rotozoomed draw functions, in radians.
+Because y grows downwards, increasing angles rotate clockwise.
+.TP
+.BI "void set_blending_mode( int " mode " )"
+Selects how drawn pixels combine with those on the screen, one of:
+.RS
+.TP
+.B blending_alpha
+Default: the alpha channel is the opacity.
+.TP
+.B blending_add
+Colors are added (light effects).
+.TP
+.B blending_subtract
+Colors are subtracted (shadow effects).
+.RE
+.IP
+The mode stays active for all operations until another is set.
+Any other value is ignored and the previous mode remains.
+.SS Getting GPU parameters
+.TP
+.B int get_multiply_color()
+Returns the current multiply color.
+.TP
+.BI "void get_drawing_point( int* " drawing_x ", int* " drawing_y " )"
+Stores the drawing point in the two integers pointed to.
+.TP
+.BI "void get_drawing_scale( float* " scale_x ", float* " scale_y " )"
+Stores the drawing scale in the two floats pointed to.
+.TP
+.B float get_drawing_angle()
+Returns the drawing angle in radians.
+.TP
+.B int get_blending_mode()
+Returns the current blending mode
+.RB ( blending_alpha ", " blending_add " or " blending_subtract ).
+.SS GPU commands
+All draw functions draw the selected region of the selected texture, with the
+multiply color and blending mode in effect.
+.TP
+.BI "void clear_screen( int " color " )"
+Fills the whole screen with
+.IR color .
+Side effect: the GPU's clear color is set to
+.IR color .
+.TP
+.B void draw_region()
+Draws the region at the current drawing point, at its original size, without
+rotation.
+.TP
+.BI "void draw_region_at( int " drawing_x ", int " drawing_y " )"
+Same, at the given position.
+Side effect: the drawing point is set to (\fIdrawing_x\fR, \fIdrawing_y\fR)
+and stays so.
+Every
+.B \&..._at
+function below has this side effect.
+.TP
+.B void draw_region_zoomed()
+Draws the region using the current drawing scale (see
+.BR set_drawing_scale ).
+.TP
+.BI "void draw_region_zoomed_at( int " drawing_x ", int " drawing_y " )"
+Same, at the given position.
+.TP
+.B void draw_region_rotated()
+Draws the region rotated by the current drawing angle.
+.TP
+.BI "void draw_region_rotated_at( int " drawing_x ", int " drawing_y " )"
+Same, at the given position.
+.TP
+.B void draw_region_rotozoomed()
+Draws the region using both the current scale and the current angle.
+.TP
+.BI "void draw_region_rotozoomed_at( int " drawing_x ", int " drawing_y " )"
+Same, at the given position.
+.SS Printing text
+The BIOS texture (id \-1) holds the console font: the region whose id equals
+a character code draws that character.
+Each character cell is
+.B bios_character_width
+by
+.B bios_character_height
+pixels (10 by 20).
+.TP
+.BI "void print_at( int " drawing_x ", int " drawing_y ", int* " text " )"
+Draws the zero-terminated string
+.I text
+(one character per word, see
+.BR vircon32\-string (3))
+with its top-left corner at the given position.
+The cursor advances by
+.B bios_character_width
+per character; the character
+.B \&'\een'
+moves the position to the starting x and down by
+.BR bios_character_height .
+Characters are drawn in a single pass with the plain draw command, so the
+current multiply color and blending mode apply but scale and angle do not.
+Side effects: the BIOS texture is selected while printing and the previously
+selected texture is restored afterwards, but the
+.I selected region is changed
+(it is left at the last character printed), and the drawing point is left at
+the position of the last character drawn (the drawn newline character
+counts as one).
+.TP
+.BI "void print( int* " text " )"
+Like
+.BR print_at ,
+at the current drawing point.
+Same side effects.
+.SH NOTES
+These headers are from the Vircon32 project.
+They are installed unmodified in the
+.I inc/vircon32
+directory of the v32cc installation, which is on the default include path, so
+.B #include <video.h>
+needs no option, and a program written for the stock Vircon32
+.B compile
+tool builds with v32cc unchanged.
+.B video.h
+stays available with
+.BR \-\-hosted ;
+with
+.B \-\-freestanding
+the directory is not searched (add it with
+.BR \-I ).
+In v32cc's default (stock) dialect
+.B NULL
+is \-1.
+.PP
+The functions are written as ordinary definitions in the header, not as
+declarations: including it in a program compiles them into that program (the
+compiler keeps only what is used).
+.PP
+The licence that applies to these headers is in the file
+.I LICENSE.md
+next to them (in the v32cc installation, \fIinc/vircon32/LICENSE.md\fR).
+.SH "SEE ALSO"
+.BR v32cc (1),
+.BR v32cc\-libc (3),
+.BR vircon32\-audio (3),
+.BR vircon32\-input (3),
+.BR vircon32\-time (3),
+.BR vircon32\-math (3),
+.BR vircon32\-string (3),
+.BR vircon32\-memcard (3),
+.BR vircon32\-misc (3)

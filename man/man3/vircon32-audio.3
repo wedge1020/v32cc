@@ -1,0 +1,303 @@
+.TH VIRCON32\-AUDIO 3 "2026-11-04" "v32cc 20261102-dev" "Vircon32 C library"
+.SH NAME
+audio.h, sound_channels, channel_stopped, channel_paused, channel_playing, select_sound, get_selected_sound, select_channel, get_selected_channel, set_sound_loop, set_sound_loop_start, set_sound_loop_end, set_channel_volume, set_channel_speed, set_channel_position, set_channel_loop, assign_channel_sound, get_channel_speed, get_channel_position, get_channel_state, set_global_volume, get_global_volume, play_channel, pause_channel, stop_channel, pause_all_channels, stop_all_channels, resume_all_channels, play_sound_in_channel, play_sound \- Vircon32 SPU sound functions
+.SH SYNOPSIS
+.nf
+#include <audio.h>
+
+#define sound_channels 16
+
+#define channel_stopped  0x40
+#define channel_paused   0x41
+#define channel_playing  0x42
+
+void select_sound( int sound_id )
+int get_selected_sound()
+void select_channel( int channel_id )
+int get_selected_channel()
+
+void set_sound_loop( bool enabled )
+void set_sound_loop_start( int position )
+void set_sound_loop_end( int position )
+
+void set_channel_volume( float volume )
+void set_channel_speed( float speed )
+void set_channel_position( int position )
+void set_channel_loop( bool enabled )
+void assign_channel_sound( int channel_id, int sound_id )
+
+float get_channel_speed( int channel_id )
+int get_channel_position( int channel_id )
+int get_channel_state( int channel_id )
+
+void set_global_volume( float volume )
+float get_global_volume()
+
+void play_channel( int channel_id )
+void pause_channel( int channel_id )
+void stop_channel( int channel_id )
+
+void pause_all_channels()
+void stop_all_channels()
+void resume_all_channels()
+
+void play_sound_in_channel( int sound_id, int channel_id )
+int play_sound( int sound_id )
+.fi
+.SH DESCRIPTION
+.I audio.h
+is the Vircon32 header for the console's SPU (sound processing unit).
+Each function is a short inline-assembly wrapper that reads or writes SPU
+control ports (\fBSPU_*\fR) with the
+.B in
+and
+.B out
+instructions.
+.PP
+The SPU has
+.B sound_channels
+(16) channels, numbered 0 to 15.
+A
+.I sound
+is a sample buffer stored in the cartridge, numbered from 0 (the console BIOS
+also has one built-in sound, id \-1).
+A
+.I channel
+plays one assigned sound at a time; up to 16 channels are mixed together.
+Audio is stereo at 44100 samples per second.
+.PP
+Many functions work on a
+.I selected sound
+or
+.I selected channel
+(chosen with
+.B select_sound
+and
+.BR select_channel ),
+and so on; other functions take an explicit channel id.
+.B Note:
+the functions that take an explicit channel id (everything with
+.IR channel_id ,
+including
+.BR assign_channel_sound ,
+the
+.B get_channel_*
+queries and the play, pause and stop functions) also select that channel,
+so it stays selected afterwards.
+.SS Numbers and units
+There is no fixed-point format in this header: ids and positions are 32-bit
+integers, volumes and speeds are IEEE single precision floats.
+Positions and loop points are in
+.I samples
+counted from the start of the sound.
+.PP
+Out-of-range values are accepted by the SPU and clamped (limits taken from the
+reference emulator sources of the Vircon32 project, not from this header):
+channel volume to 0..8, channel speed to 0..128, global volume to 0..2, a
+position or loop point to 0..(sound length \- 1).
+A float that is NaN or infinite is ignored and the old value is kept.
+A sound or channel id that does not exist is ignored (the previous selection
+or assignment remains).
+.SS Channel states
+.TP
+.B channel_stopped
+The channel is not playing; playing it starts the sound from the beginning.
+.TP
+.B channel_paused
+The channel is paused; playing it resumes from where it was.
+.TP
+.B channel_playing
+The channel is producing sound until its sound ends.
+.PP
+These are the values returned by
+.BR get_channel_state .
+A channel that reaches the end of its sound (and is not looping) becomes
+stopped by itself.
+.SS Initial state
+After a console reset (reference emulator): all channels stopped, assigned to
+the BIOS sound (\-1), volume 0.5, speed 1.0 (original speed), not looping,
+position 0; global volume 1.0; selected sound \-1 and selected channel 0;
+every sound is configured to play without loop, with loop start 0 and loop end
+at its last sample.
+.SH FUNCTIONS
+.SS Selected elements
+.TP
+.BI "void select_sound( int " sound_id " )"
+Selects the sound that the
+.B set_sound_*
+functions configure.
+Valid ids are \-1 (BIOS sound) and 0 up to the number of sounds in the
+cartridge minus 1.
+.TP
+.B int get_selected_sound()
+Returns the selected sound id.
+.TP
+.BI "void select_channel( int " channel_id " )"
+Selects the channel that the
+.B set_channel_*
+functions configure (0 to 15).
+.TP
+.B int get_selected_channel()
+Returns the selected channel id.
+.SS Configuring sounds
+These apply to the currently selected sound, and so to every channel that plays
+it, not to one channel.
+.TP
+.BI "void set_sound_loop( bool " enabled " )"
+Sets whether the sound plays with loop.
+The setting is copied to a channel's own loop flag when the channel starts
+playing the sound (see
+.BR set_channel_loop ).
+.TP
+.BI "void set_sound_loop_start( int " position " )"
+Sets the first sample of the loop region.
+It cannot be larger than the loop end: it is lowered to the current loop end
+if needed.
+.TP
+.BI "void set_sound_loop_end( int " position " )"
+Sets the last sample of the loop region.
+It cannot be smaller than the loop start: it is raised to the current loop
+start if needed.
+A loop only takes effect if the end is larger than the start.
+When the position of a looping channel passes the end it goes back to the start;
+the excess at high speeds is preserved.
+Because of these two rules, to set a loop that moves both points, set the end
+first when the new region lies after the old one, and the start first
+otherwise.
+.SS Configuring channels
+These apply to the currently selected channel (except
+.BR assign_channel_sound ,
+which takes a channel id).
+.TP
+.BI "void set_channel_volume( float " volume " )"
+Sets the channel volume (1.0 is the sound's original volume; range 0 to 8).
+.TP
+.BI "void set_channel_speed( float " speed " )"
+Sets the playback speed: 1.0 is the original speed, 2.0 doubles the rate (and
+raises the pitch), range 0 to 128.
+.TP
+.BI "void set_channel_position( int " position " )"
+Moves the channel to a sample of its sound.
+.TP
+.BI "void set_channel_loop( bool " enabled " )"
+Enables or disables looping on this channel.
+Starting a stopped channel, or restarting a playing one, with
+.B play_channel
+(and so
+.B play_sound
+and
+.BR play_sound_in_channel )
+overwrites this flag with the sound's own loop setting; call this function
+after starting the channel if the two should differ.
+Resuming a paused channel keeps it.
+.TP
+.BI "void assign_channel_sound( int " channel_id ", int " sound_id " )"
+Selects channel
+.I channel_id
+and assigns it
+.IR sound_id .
+The SPU only accepts a new sound for a
+.I stopped
+channel; for a playing or paused channel the call is ignored.
+.SS Querying channels
+.TP
+.BI "float get_channel_speed( int " channel_id " )"
+Returns the playback speed of the channel.
+.TP
+.BI "int get_channel_position( int " channel_id " )"
+Returns the current position of the channel in samples (the integer part;
+the SPU tracks a fractional position internally).
+.TP
+.BI "int get_channel_state( int " channel_id " )"
+Returns
+.BR channel_stopped ,
+.B channel_paused
+or
+.BR channel_playing .
+.SS Global volume
+.TP
+.BI "void set_global_volume( float " volume " )"
+Sets the master volume that multiplies every channel; range 0 to 2, default
+1.0.
+.TP
+.B float get_global_volume()
+Returns the master volume.
+.SS Commands for one channel
+Each selects the channel and then sends the command to the SPU.
+.TP
+.BI "void play_channel( int " channel_id " )"
+Starts the channel's assigned sound.
+A paused channel resumes; a playing channel is retriggered (restarted from
+position 0).
+.TP
+.BI "void pause_channel( int " channel_id " )"
+Pauses the channel, keeping its position.
+.TP
+.BI "void stop_channel( int " channel_id " )"
+Stops the channel and rewinds it to the start of the sound.
+The assigned sound and the channel settings are kept.
+.SS Commands for all channels
+.TP
+.B void pause_all_channels()
+Pauses every playing channel.
+.TP
+.B void resume_all_channels()
+Resumes every paused channel, as if each had received
+.BR play_channel .
+.TP
+.B void stop_all_channels()
+Stops (and rewinds) every channel that is not stopped.
+.SS Playing sounds
+.TP
+.BI "void play_sound_in_channel( int " sound_id ", int " channel_id " )"
+Selects the channel, assigns the sound and starts it.
+Note the argument order: sound first, channel second (the reverse of
+.BR assign_channel_sound ).
+Since an assignment is refused unless the channel is stopped, on a channel that
+is already playing or paused the old sound is the one restarted.
+.TP
+.BI "int play_sound( int " sound_id " )"
+Looks for a stopped channel, trying channel 0 up to 15 in order, assigns
+.I sound_id
+to the first one found and starts it.
+Returns the channel id used, or \-1 if all 16 channels are busy (the sound is
+then not played).
+It leaves the last channel it examined selected, and the volume and speed of
+the channel are those last set for it (they are not reset).
+.SH NOTES
+These headers are from the Vircon32 project.
+They are installed unmodified in the
+.I inc/vircon32
+directory of the v32cc installation, which is on the default include path, so
+.B #include <audio.h>
+needs no option, and a program written for the stock Vircon32
+.B compile
+tool builds with v32cc unchanged.
+.B audio.h
+stays available with
+.BR \-\-hosted ;
+with
+.B \-\-freestanding
+the directory is not searched (add it with
+.BR \-I ).
+In v32cc's default (stock) dialect
+.B NULL
+is \-1.
+.PP
+The type
+.B bool
+in the prototypes is the stock dialect's boolean: any non-zero value enables.
+.PP
+The licence that applies to these headers is in the file
+.I LICENSE.md
+next to them (in the v32cc installation, \fIinc/vircon32/LICENSE.md\fR).
+.SH "SEE ALSO"
+.BR v32cc (1),
+.BR v32cc\-libc (3),
+.BR vircon32\-video (3),
+.BR vircon32\-input (3),
+.BR vircon32\-time (3),
+.BR vircon32\-math (3),
+.BR vircon32\-string (3),
+.BR vircon32\-memcard (3),
+.BR vircon32\-misc (3)

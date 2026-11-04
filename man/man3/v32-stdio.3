@@ -1,0 +1,354 @@
+.TH V32-STDIO 3 "2026-11-04" "v32cc 20261102-dev" "v32cc hosted C library"
+.SH NAME
+v32_set_stdout, v32_set_stdin, v32_set_flush, v32_set_store, v32_file_add,
+v32_file_data, v32_file_sink, struct v32_store
+\- how the environment connects the hosted C library's stdio to the outside world
+.SH SYNOPSIS
+.nf
+.B #include <stdio.h>
+.sp
+.B void v32_set_stdout(void (*put)(int c));
+.B void v32_set_stdin(int (*get)(void));
+.B void v32_set_flush(void (*flush)(void));
+.sp
+.B struct v32_store {
+.B "    int (*load)(const char *name, int **data, int *len);"
+.B "    int (*save)(const char *name, const int *data, int len);"
+.B "    int (*erase)(const char *name);"
+.B "    int (*rename)(const char *from, const char *to);"
+.B "    int (*size)(const char *name);"
+.B "    int (*writable)(void);"
+.B };
+.B void v32_set_store(const struct v32_store *s);
+.sp
+.B void v32_file_add(const char *name, const int *data, int len);
+.B const int *v32_file_data(const char *name, int *len);
+.B void v32_file_sink(const char *name, void (*put)(int c));
+.fi
+.SH DESCRIPTION
+The Vircon32 console has neither a terminal nor a file system, so the
+hosted C library
+.RB ( v32cc\-libc (3))
+does not assume any.
+Its
+.B <stdio.h>
+works on three things that the environment that runs the program
+supplies: hooks for the standard streams, files held in memory, and,
+optionally, a backing store.
+The environment is an operating system such as v32nix, a test harness, or
+the program itself (for example, via
+.BR v32_stdio_terminal ()
+from
+.BR v32term (3),
+or
+.BR v32_card_use ()
+from
+.BR v32card (3)).
+All sizes and positions in files are counted in words, and a character is a
+word.
+.SS Standard streams
+.TP
+.B v32_set_stdout
+Registers
+.I put
+as the destination of
+.I stdout
+and
+.IR stderr :
+it is called once for every character written, with the character as its
+argument.
+Until a hook is set, output to
+.I stdout
+and
+.I stderr
+is thrown away.
+.TP
+.B v32_set_stdin
+Registers
+.I get
+as the source of
+.IR stdin :
+it is called to read each character and returns it, or \-1 (EOF) at the
+end of the input.
+Until a hook is set, reading
+.I stdin
+returns EOF.
+.TP
+.B v32_set_flush
+Registers a function that is called by
+.BR fflush (stdout),
+.BR fflush (stderr)
+and
+.BR fflush (NULL).
+.PP
+Setting either of the stream hooks also tells the library that the
+standard streams are not file descriptors.
+Under an operating system kernel (see
+.BR v32cc\-libc (3)),
+when no hook has been set, the standard streams are the descriptors 0, 1
+and 2 instead.
+.SS Memory files
+Without a backing store (and without a kernel), every file is a memory
+file: a named array of words that lives as long as the program.
+.BR fopen (3)
+with mode
+.B w
+or
+.B a
+creates one, and with mode
+.B r
+finds one that exists.
+The mode letter after the first, other than
+.BR + ,
+is ignored (so
+.B b
+is accepted); a first letter other than
+.BR r ,
+.B w
+or
+.B a
+fails with
+.BR EINVAL .
+At most
+.B FOPEN_MAX
+(16) files are open at the same time
+.RB ( EMFILE
+otherwise), and at most 160 memory files exist at the same time
+.RB ( ENOSPC
+otherwise).
+.BR remove (3)
+and
+.BR rename (3)
+act on memory files.
+.TP
+.B v32_file_add
+Creates a file called
+.I name
+before the program runs, with
+.I len
+words at
+.IR data .
+The words are not copied: they must stay valid for as long as the file
+exists, and are copied only if the program writes to the file.
+An existing file of that name is replaced.
+(Opening such a file with mode
+.B w
+empties it.)
+.TP
+.B v32_file_data
+Returns a pointer to the contents of the file called
+.I name
+and stores its length in words in
+.I *len
+(which may be NULL), or returns NULL if there is no such file.
+This is how the environment collects what a program wrote.
+.TP
+.B v32_file_sink
+Creates a file called
+.I name
+that is written but not kept: every word written to it is passed to
+.IR put ,
+and nothing is stored (its length counts the words written).
+It is meant for a program's biggest outputs, which the environment would
+rather collect itself than have a copy of in the heap.
+Opening it with
+.B w
+starts the count again but keeps the sink.
+.SS Backing store
+A backing store makes files outlive the program: the console's memory card
+(see
+.BR v32card (3)),
+or an operating system's disk.
+After
+.BR v32_set_store ,
+a file that is not already a memory file is looked for in the store when
+it is opened, and is written back to it when it is closed, flushed or
+rewound.
+New files created with
+.B fopen
+then go to the store as well (the store's
+.B writable
+function decides whether this is allowed).
+Files made with
+.B v32_file_add
+or
+.B v32_file_sink
+stay in memory.
+.PP
+Every function in
+.B struct v32_store
+returns 0 for success and \-1 for failure with
+.B errno
+set, except
+.BR load " and " size :
+.TP
+.B load
+Looks for the file.
+Returns 1 if it was found, storing a pointer to its contents (obtained from
+.BR malloc ;
+the library takes it over and frees it) in
+.I *data
+and its length in words in
+.IR *len ;
+returns 0 if there is no such file; \-1 on error.
+.TP
+.B save
+Stores the whole file (creating or replacing it).
+.TP
+.B erase
+Deletes the file.
+.TP
+.B rename
+Renames the file.
+.TP
+.B size
+Returns the length of the file in words, or \-1.
+.TP
+.B writable
+Returns 0 if files can be created, else \-1.
+.SS Formatted input and output
+The printf family
+.RB ( printf ", " fprintf ", " sprintf ", " snprintf ", " dprintf
+and the
+.B v
+forms) and the scanf family
+.RB ( scanf ", " fscanf ", " sscanf
+and the
+.B v
+forms) are declared in
+.B <stdio.h>
+as usual.
+Where they differ from other C libraries:
+.IP \(bu 3
+Every integer, character and pointer is one word, so the length modifiers
+.BR h ,
+.BR l ,
+.BR ll ,
+.BR z ,
+.BR t ,
+.BR j ,
+.B L
+and
+.B q
+are accepted by printf and have no effect; the same modifiers (except
+.BR q )
+are accepted and ignored by scanf.
+.B %ld
+and
+.B %lld
+therefore print a 32-bit value.
+.IP \(bu 3
+printf supports the flags
+.BR "\-  + space # 0" ,
+a width and a precision (each also as
+.BR * ),
+and the conversions
+.BR "d i u o x X c s p f F e E g G a A n" " and " %%.
+.B %p
+prints in the form
+.BR 0x1f4 .
+.B %s
+with a NULL pointer prints
+.BR (null) .
+An unknown conversion is written out as it stands, starting with the
+.BR % .
+.IP \(bu 3
+Floating-point conversions are exact: a
+.B float
+(which is also what
+.B double
+is, see
+.BR v32cc\-libc (3))
+is converted with decimal arithmetic on its exact value, so
+.B %.40f
+of 0.1f prints
+.BR 0.1000000014901161193847656250000000000000 .
+Infinity and NaN print as
+.B inf
+and
+.B nan
+.RB ( INF
+and
+.B NAN
+for the upper-case conversions).
+.IP \(bu 3
+.B %a
+and
+.B %A
+print a hexadecimal floating-point number such as
+.BR 0x1.8p+1 .
+As with glibc, the value is shown as the double it converts to: a
+normalised value with at most 6 hexadecimal digits; a denormal float is
+normalised.
+A precision rounds half to even and is capped at 80.
+.IP \(bu 3
+scanf supports the conversions
+.BR "d i u o x X p c s [set] f e g E G a A F n" " and " %% ,
+with a field width and
+.B *
+(assignment suppression).
+.B %f
+and its relatives store a
+.BR float ,
+whatever the length modifier.
+At the end of the input before the first conversion, scanf returns EOF.
+.SH EXAMPLES
+A harness that collects output into a buffer and feeds input from a string:
+.PP
+.nf
+#include <stdio.h>
+
+static char captured[200];
+static int ncaptured;
+static const char *input = "typed\\nline 2";
+static int input_pos;
+
+static void put_hook(int c)
+{
+    if (ncaptured < 199)
+        captured[ncaptured++] = (char)c;
+    captured[ncaptured] = 0;
+}
+
+static int get_hook(void)
+{
+    return input[input_pos] ? input[input_pos++] : EOF;
+}
+
+int main(void)
+{
+    char line[40];
+
+    v32_set_stdout(put_hook);
+    v32_set_stdin(get_hook);
+    fgets(line, sizeof line, stdin);
+    printf("got %s", line);
+    return 0;
+}
+.fi
+.SH NOTES
+The functions of this page are linked into every program that uses stdio.
+A hosted program on the bare console that registers none of them sees no
+output; the usual way to get a screen and keys is
+.BR v32_stdio_terminal ()
+(see
+.BR v32term (3)).
+.PP
+The POSIX stream functions
+.RB ( fileno ", " fdopen ", " popen ", " pclose ", " getline ", " getdelim ", " dprintf ", " fseeko ", " ftello ", " tmpfile )
+are declared as well.
+With a kernel, and no hooks and no store, a stream opened with
+.BR fopen
+is a buffered file descriptor: a 256-word buffer, stdout line-buffered
+when it is a terminal and fully buffered otherwise, stderr unbuffered, and
+all output is flushed before a blocking read from a terminal.
+See
+.BR v32cc\-libc (3).
+.SH LIMITATIONS
+.B freopen
+is not declared.
+.SH SEE ALSO
+.BR v32cc\-libc (3),
+.BR v32term (3),
+.BR v32card (3),
+.BR v32\-main (3)

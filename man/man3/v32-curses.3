@@ -1,0 +1,504 @@
+.TH V32-CURSES 3 "2026-11-04" "v32cc 20261102-dev" "v32cc hosted C library"
+.SH NAME
+v32\-curses, initscr, endwin, isendwin, newwin, subwin, delwin, mvwin, wmove,
+waddch, waddstr, waddnstr, wprintw, mvwprintw, printw, mvprintw, winch,
+wclear, werase, wclrtoeol, wclrtobot, wstandout, wstandend, wattron,
+wattroff, wrefresh, touchwin, clearok, box, wgetch, wgetnstr, mvwaddch,
+mvwaddstr, mvwinch, winsch, wdelch, unctrl, mvcur, beep, flash, napms,
+flushinp, baudrate, erasechar, killchar, cbreak, nocbreak, crmode, nocrmode,
+raw, noraw, echo, noecho, nl, nonl, nodelay, halfdelay, keypad, curs_set,
+curses_ink_hook, curses_shown
+\- curses for the Vircon32 console and for v32nix
+.SH SYNOPSIS
+.nf
+.B #include <curses.h>
+.sp
+.B extern WINDOW *stdscr;
+.B extern WINDOW *curscr;
+.B extern int LINES;
+.B extern int COLS;
+.B extern WINDOW *curses_shown;
+.B extern int (*curses_ink_hook)(WINDOW *win, int y, int x, int ch);
+.sp
+.B WINDOW *initscr(void);
+.B int endwin(void);
+.B int isendwin(void);
+.B WINDOW *newwin(int lines, int cols, int begin_y, int begin_x);
+.B WINDOW *subwin(WINDOW *parent, int lines, int cols, int begin_y, int begin_x);
+.B int delwin(WINDOW *win);
+.B int mvwin(WINDOW *win, int y, int x);
+.B int wmove(WINDOW *win, int y, int x);
+.B int waddch(WINDOW *win, chtype ch);
+.B int waddstr(WINDOW *win, const char *s);
+.B int wprintw(WINDOW *win, const char *fmt, ...);
+.B int mvwprintw(WINDOW *win, int y, int x, const char *fmt, ...);
+.B int printw(const char *fmt, ...);
+.B int mvprintw(int y, int x, const char *fmt, ...);
+.B chtype winch(WINDOW *win);
+.B int wclear(WINDOW *win);
+.B int werase(WINDOW *win);
+.B int wclrtoeol(WINDOW *win);
+.B int wclrtobot(WINDOW *win);
+.B int wstandout(WINDOW *win);
+.B int wstandend(WINDOW *win);
+.B int wattron(WINDOW *win, int attrs);
+.B int wattroff(WINDOW *win, int attrs);
+.B int wrefresh(WINDOW *win);
+.B int touchwin(WINDOW *win);
+.B int clearok(WINDOW *win, int flag);
+.B int box(WINDOW *win, chtype vertical, chtype horizontal);
+.B int wgetch(WINDOW *win);
+.B int wgetnstr(WINDOW *win, char *buf, int n);
+.B int mvwaddch(WINDOW *win, int y, int x, chtype ch);
+.B int mvwaddstr(WINDOW *win, int y, int x, const char *s);
+.B chtype mvwinch(WINDOW *win, int y, int x);
+.B char *unctrl(chtype ch);
+.B int mvcur(int old_y, int old_x, int new_y, int new_x);
+.B int beep(void);
+.B int flash(void);
+.B int napms(int ms);
+.B int waddnstr(WINDOW *win, const char *s, int n);
+.B int winsch(WINDOW *win, chtype ch);
+.B int wdelch(WINDOW *win);
+.B int flushinp(void);
+.B int baudrate(void);
+.B int erasechar(void);
+.B int killchar(void);
+.B int cbreak(void);
+.B int nocbreak(void);
+.B int crmode(void);
+.B int nocrmode(void);
+.B int raw(void);
+.B int noraw(void);
+.B int echo(void);
+.B int noecho(void);
+.B int nl(void);
+.B int nonl(void);
+.B int nodelay(WINDOW *win, int flag);
+.B int halfdelay(int tenths);
+.B int keypad(WINDOW *win, int flag);
+.B int curs_set(int visibility);
+.fi
+.SH DESCRIPTION
+.B <curses.h>
+is the classic (4.3BSD and System V) curses that a terminal program is
+written against: windows of characters, a cursor in each, and
+.BR wrefresh ()
+to make the screen match.
+It is not ncurses and it is much smaller.
+This page lists what is supported and what differs from the curses that you
+know from other systems.
+The library is part of the hosted C library
+.RB ( v32cc\-libc (3)),
+and is linked only into programs that use it.
+.PP
+The windows and the mode flags are common to both flavours of the library;
+what draws them and reads the keys is a back end, chosen when the library
+is built, not at run time:
+.TP
+.B libc.v32a, libc\-std.v32a
+(a bare cartridge) draws on the
+.B v32term
+screen, an 80x24 grid of BIOS-font characters (see
+.BR v32term (3)),
+and takes keys from
+.BR v32term_key_source ,
+which is the on-screen keyboard unless the program installs its own
+mapping.
+.TP
+.B libc\-v32nix.v32a, libc\-v32nix\-std.v32a
+(programs run by the v32nix kernel; use
+.BR \-\-hosted\-libc=v32nix )
+write cursor-addressing escape sequences to file descriptor 1 and read file
+descriptor 0 through termios.
+.PP
+Link against the flavour that fits the environment; there is no run-time
+switch.
+.SS Supported calls
+The functions are those declared in the synopsis above.
+They are functions, not macros, so they can be called through pointers and
+their arguments are evaluated once.
+.PP
+These forms are macros of the header, expanding to calls of the
+.B w
+forms with
+.IR stdscr :
+.BR move ,
+.BR addch ,
+.BR addstr ,
+.BR addnstr ,
+.BR inch ,
+.BR insch ,
+.BR delch ,
+.BR clear ,
+.BR erase ,
+.BR clrtoeol ,
+.BR clrtobot ,
+.BR standout ,
+.BR standend ,
+.BR attron ,
+.BR attroff ,
+.BR attrset ,
+.BR refresh ,
+.BR getch ,
+.BR getstr ,
+.BR getnstr ,
+.BR wgetstr ,
+.BR wattrset ,
+.BR mvaddch ,
+.BR mvaddstr ,
+.BR mvinch ,
+.BR mvinsch ,
+.BR mvdelch ,
+and the cursor queries
+.BR getyx ,
+.BR getmaxyx ,
+.BR getmaxy ,
+.BR getmaxx ,
+.BR getbegyx .
+Because they are macros, a macro such as
+.B refresh
+or
+.B getch
+has no address, and
+.B getyx
+and the like assign to their arguments:
+.B getyx(win, y, x)
+sets
+.I y
+and
+.IR x .
+.B getstr
+is
+.BR "wgetnstr(stdscr, buf, 1024)" ,
+so
+.I buf
+must have room for 1024 characters;
+.B wgetstr
+likewise.
+.PP
+These are accepted and do nothing (they expand to
+.BR OK ):
+.BR idlok ,
+.BR leaveok ,
+.BR scrollok ,
+.BR typeahead .
+Windows never scroll:
+.BR waddch
+returns
+.B ERR
+when a character would go past the last cell of the window.
+.PP
+Not provided, at the time of writing: colour pairs
+.RB ( start_color ,
+.BR init_pair ,
+.BR COLOR_PAIR ),
+.BR wnoutrefresh " and " doupdate ,
+pads, panels, soft labels, mouse, the
+.B ACS_
+line-drawing characters, background characters,
+.BR scroll ,
+the
+.B mvgetch
+family, and the attributes other than
+.B A_STANDOUT
+and
+.B A_INK
+(there is no
+.BR A_UNDERLINE ).
+.SS Characters and attributes
+A
+.B chtype
+is an
+.BR int :
+the character in the low byte
+.RB ( A_CHARTEXT ),
+reverse video
+.RB ( A_STANDOUT ,
+the same as
+.BR A_REVERSE ),
+and a colour in the bits of
+.BR V32TERM_COLOR ,
+.BR A_INK(n) ,
+where
+.I n
+is a
+.B V32INK_
+index from
+.B <v32term.h>
+(see
+.BR v32term (3)).
+.B A_BOLD
+and
+.B A_NORMAL
+are 0.
+Characters below a space are shown as
+.BI ^ X
+by
+.BR waddch ;
+tab is expanded to spaces up to the next multiple of 8; newline clears to
+the end of the line and moves to the start of the next one.
+.B box
+draws with
+.B |
+and
+.B \-
+if its arguments are 0.
+.B printw
+and its relatives format into one shared buffer of 2048 words, so a result
+longer than 2047 characters is cut.
+.B unctrl
+returns a pointer to a static buffer.
+.PP
+Colour goes out only on the
+.B v32term
+back end.
+On the tty back end it is dropped, and
+.B A_REVERSE
+is sent as an escape sequence that the v32nix console accepts and ignores in
+this version.
+.SS Colour hook
+.B curses_ink_hook
+is NULL initially.
+When it is set, it is called for every character that a window refresh puts
+on the screen, with the window, the position
+.RI ( y ,
+.IR x )
+in that window, and the character code (without attributes).
+It returns a
+.B V32INK_
+index to use as the colour of that character, or \-1 to keep the colour the
+cell already has.
+An old monochrome program can be given colour this way without touching its
+drawing code.
+.B curses_shown
+is the window whose refresh last changed the screen (what the player is
+looking at); it is not part of curses, and is for code that needs to know
+whether a pop-up window is up.
+.SS Keys
+.B wgetch
+refreshes the window, then reads one key.
+.PP
+On the
+.B v32term
+back end the key comes from
+.BR v32term_getkey (),
+so by default every
+.B getch
+pops up the on-screen keyboard.
+Curses does not echo the key itself.
+The mode calls
+.RB ( cbreak ,
+.BR raw ,
+.BR echo ,
+.BR nl ,
+.BR nodelay ,
+.BR halfdelay ,
+.BR keypad ,
+.BR curs_set )
+only record their flags there and have no effect on how keys are read.
+.BR napms (ms)
+waits for that many milliseconds rounded up to whole frames.
+.PP
+On the tty back end:
+.IP \(bu 3
+.B getch
+retries
+.BR read (2)
+after
+.BR EINTR .
+It returns
+.B ERR
+at the end of the input, with
+.B nodelay
+when nothing is waiting, and when a
+.B halfdelay
+time-out passes (a signal also ends that wait).
+Waiting uses
+.BR poll (2).
+.IP \(bu 3
+With
+.B keypad(win, TRUE)
+the sequences
+.B ESC [ A
+to
+.BR D ,
+.BR "ESC [ H" ,
+.BR "ESC [ F" ,
+.BR "ESC [ \fIn\fP ~"
+and
+.B ESC O P
+to
+.B S
+become
+.BR KEY_UP ,
+.BR KEY_DOWN ,
+.BR KEY_RIGHT ,
+.BR KEY_LEFT ,
+.BR KEY_HOME ,
+.BR KEY_END ,
+.BR KEY_IC ,
+.BR KEY_DC ,
+.BR KEY_PPAGE ,
+.BR KEY_NPAGE
+and
+.BR KEY_F(1)
+to
+.BR KEY_F(4) .
+(The values are those of ncurses.)
+A bare ESC is told from a sequence with
+.BR FIONREAD ;
+other sequences are dropped.
+.B nodelay
+and
+.B keypad
+are global, not per window.
+.IP \(bu 3
+.B initscr
+saves the termios of the terminal and always switches the tty's
+.B ECHO
+off; with
+.B echo
+(the default) curses shows the key itself.
+.B cbreak
+and
+.B crmode
+clear
+.BR ICANON ;
+.B raw
+also clears
+.B ISIG
+and
+.BR IXON ;
+.B nl
+and
+.B nonl
+set and clear
+.B ICRNL
+(untouched until asked).
+.B endwin
+restores the termios, puts the cursor on the last line and writes a
+newline; the next refresh starts curses mode again and repaints.
+.PP
+.B wgetnstr
+reads key by key whatever the mode, with the function keys decoded and
+ignored.
+Backspace edits; Enter, carriage return, Escape or the end of the input end
+the line.
+Only characters from space to 126 are stored, at most
+.I n
+\- 1 of them, and the result is always terminated.
+.SS Output on the tty back end
+Only
+.BR ESC[y;xH ,
+.BR ESC[2J ,
+.BR ESC[0m ,
+.BR ESC[7m ,
+.BR ESC[?25l ,
+.B ESC[?25h
+and the characters are ever written, so a console that swallows other
+sequences loses nothing.
+A refresh compares the windows with a copy of the screen
+.RB ( LINES * COLS
+from the
+.B TIOCGWINSZ
+ioctl; 24x80 if it fails) and writes the changed runs in one
+.BR write (2)
+(more only when more than 1024 words change).
+Before a blocking read from any terminal the stdio library flushes all
+output, so a prompt written with
+.B printf
+shows.
+.SS Refresh from a signal handler
+A call of
+.B wrefresh
+from a signal handler while the program is inside a refresh (as in
+programs that animate from
+.BR SIGALRM )
+is queued and done by the outer one when it has finished.
+Up to three windows are queued; a window already queued is not queued
+twice; if the queue is full nothing is lost, because the rows stay marked as
+changed for the next refresh.
+.PP
+Overlapping windows are not tracked: only rows changed since the last
+refresh are copied, so a window that another one was drawn over must be
+touched with
+.BR touchwin ()
+before it is refreshed again.
+.SS Starting and ending
+.BR initscr ()
+returns
+.IR stdscr ,
+which is
+.I LINES
+x
+.I COLS
+(24x80 on the
+.B v32term
+back end), or NULL if the back end could not be set up.
+.B newwin
+with a
+.I lines
+or
+.I cols
+of 0 or less uses the rest of the screen from the given origin.
+.B subwin
+makes a window that shares the characters of its parent; the origin is
+given in screen coordinates, and the window must lie inside the parent.
+.B endwin
+on the
+.B v32term
+back end leaves the picture on the screen and puts the cursor on the bottom
+line, so plain output continues from there.
+.SH RETURN VALUE
+Functions that return
+.B int
+return
+.B OK
+(0) or
+.BR ERR (\-1),
+except
+.BR wgetch ,
+which returns the key or
+.BR ERR ,
+and
+.BR curs_set ,
+which returns the previous setting, or
+.B ERR
+for an argument outside 0 to 2.
+.B halfdelay
+returns
+.B ERR
+unless its argument is from 1 to 255.
+.SH EXAMPLES
+.nf
+#include <curses.h>
+
+int main(void)
+{
+    initscr();
+    cbreak();
+    noecho();
+    keypad(stdscr, TRUE);
+    mvprintw(1, 2, "Press a key");
+    box(stdscr, 0, 0);
+    refresh();
+    getch();
+    endwin();
+    return 0;
+}
+.fi
+.SH NOTES
+On a bare console this program also needs a stdio connection for anything
+it prints outside curses, such as
+.BR v32_stdio_terminal ()
+(see
+.BR v32term (3)).
+.PP
+The tty back end and the termios/poll calls it uses come from the POSIX
+layer described in
+.BR v32cc\-libc (3).
+.SH SEE ALSO
+.BR v32cc\-libc (3),
+.BR v32term (3),
+.BR v32\-stdio (3)

@@ -23,7 +23,7 @@
 #define V32CC_HAVE_REALPATH 1
 #endif
 
-#define V32CC_VERSION "20261102-dev"
+#define V32CC_VERSION "20261104-dev"
 
 typedef struct Type Type;
 typedef struct Node Node;
@@ -184,6 +184,7 @@ struct Token {
     Token *origin;              /* for macro-expanded tokens */
     int *sdata;                 /* TK_STR: decoded characters (one per word) */
     int slen;                   /* TK_STR: number of words, excluding the final 0 */
+    int strpfx;                 /* TK_STR: 0 none, 1 L, 2 u8, 3 u, 4 U */
 };
 
 Token *tokenize_file(const char *path, File **out);
@@ -288,6 +289,7 @@ struct Type {
     Type *cq;           /* the const-qualified copy made while parsing declarations (shared) */
     /* the struct/union definition this one is a copy of (qualified copies) */
     Type *origin;
+    int spell;          /* which of the same-width spellings an int/float type is (SP_*): a distinct type for _Generic, the same code */
 };
 
 struct Member {
@@ -300,6 +302,9 @@ struct Member {
 
 extern Type *ty_void, *ty_bool, *ty_int, *ty_uint, *ty_float;
 extern Type *ty_int8, *ty_uint8, *ty_int16, *ty_uint16;
+enum { SP_NONE, SP_CHAR, SP_LONG, SP_LLONG, SP_DOUBLE, SP_LDOUBLE };
+Type *ty_spelled(Type *t, int spell);   /* the shared int / unsigned / float type that is spelled char, long, long long, double or long double */
+int type_same(Type *a, Type *b);        /* the same type for _Generic and __builtin_types_compatible_p (qualifiers count) */
 int int_type_fits(Type *from, Type *to);      /* every value of `from` is a value of `to` (integers) */
 
 int is_integer(Type *t);                /* bool, int, enum */
@@ -445,6 +450,8 @@ struct Obj {
     int is_noinline, is_no_yield, is_used, is_noreturn;
     int is_always_inline, is_hot, is_cold;   /* __attribute__((always_inline / hot / cold)): hints for v32opt (docs/HINTS.md) */
     int is_embedded;            /* `embedded` : data comes from a file */
+    int has_cval;               /* C23 constexpr integer object: cval is its value, folded in constant expressions */
+    long long cval;
     int is_const_data;          /* lives in ROM */
     int is_string;              /* string literal object */
     int is_header;              /* defined in a header (linked once) */

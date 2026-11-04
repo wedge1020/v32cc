@@ -16,6 +16,7 @@ struct timespec {
 };
 #define CLOCK_REALTIME  0
 #define CLOCK_MONOTONIC 1
+#define TIME_UTC 1
 
 /* the console's own clock and frame timing (the stock <time.h> of Vircon32 has these names too) */
 int get_cycle_counter(void);
@@ -43,6 +44,7 @@ extern int daylight;
 extern long timezone;
 extern char *tzname[2];
 int clock_gettime(int clock_id, struct timespec *ts);
+int timespec_get(struct timespec *ts, int base);       /* TIME_UTC only; the fraction has 1/60 s resolution */
 int nanosleep(const struct timespec *req, struct timespec *rem);
 
 #endif

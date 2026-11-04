@@ -55,12 +55,15 @@ Each option belongs to the stages that use it; the driver sends it there, a stag
 
 | stages | options |
 |---|---|
-| all | `-o -v --stats -w -W* --warn-error* --list-warnings --hosted --freestanding --null --target-compat= --standard --asm-syntax=` |
+| all | `-o -v --stats -w -W* --warn-error* --list-warnings --hosted --freestanding --null --target-compat= --standard --asm-syntax= -O* -s -S --debugmode` |
 | cpp | `-D -U -E` |
 | cpp, cc1 | `-I -MD -MMD -MF -MT --nostdinc` |
 | cc1 | `-c` |
 | cc1, ld | `-g -b -e --yield-* --embed-paths= --emit-hints --no-emit-hints` (and `-O1`.. : docs/HINTS.md) |
-| ld | `-k --data-base --keep-data --allow-undefined --print-kept --rom-xml* --build-scripts* --assembler= --pic-data --asm-objects --archive` |
+| ld | `-k --data-base --keep-data --allow-undefined --print-kept --rom-xml* --build-scripts* --assembler= --pic-data --data-after-text --asm-objects --archive` |
+
+`--hosted-libc=NAME` is accepted by the three stage programs (it is not in this table) but not by the driver, which reports it as an
+unrecognized option (`option_stages` in `src/stages.c` is the table behind all of this).
 
 ## Driver (VS-4) and dependency files (VS-5)
 
@@ -82,7 +85,7 @@ process with**. The fields are explained in docs/MEMORY.md.
 
 ## What the pieces cost
 
-Image size (measured 2026-10-25; `--hosted`, `-DV32CC_STAGE=n src/*.c`, ~1.94 words per assembly line):
+Image size (measured 2026-10-25 and not repeated since, so the sources have grown a little; `--hosted`, `-DV32CC_STAGE=n src/*.c`, ~1.94 words per assembly line):
 
 | | asm lines | ~words |
 |---|---|---|
@@ -94,7 +97,7 @@ Image size (measured 2026-10-25; `--hosted`, `-DV32CC_STAGE=n src/*.c`, ~1.94 wo
 
 The heap was the problem, not the image: the first console measurement had `v32cc1` at 829 K words and `v32cpp` at 312 K on `src/fs.c`.
 The stages are now streaming and region-based (VM-1 .. VM-7); on the console `fs.c` needs 77 K (`v32cpp`) and 171 K (`v32cc1`), hello
-world 28 K for both. The per-program table, what is still large and `make memtest` are in **docs/MEMORY.md**.
+world 19 K (`v32cpp`) and 28 K (`v32cc1`; re-measured 2026-11-04). The per-program table, what is still large and `make memtest` are in **docs/MEMORY.md**.
 
 ## Checks (`make stagetest`)
 

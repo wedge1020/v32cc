@@ -1,0 +1,226 @@
+.TH VIRCON32\-TIME 3 "2026-11-04" "v32cc 20261102-dev" "Vircon32 C library"
+.SH NAME
+time.h, frames_per_second, frame_time, get_cycle_counter, get_frame_counter, get_date, get_time, date_info, translate_date, time_info, translate_time, end_frame, sleep \- Vircon32 timer and frame synchronization functions
+.SH SYNOPSIS
+.nf
+#include <time.h>
+
+#define frames_per_second   60
+#define frame_time  (1.0 / frames_per_second)
+
+struct date_info
+{
+    int year;
+    int month;
+    int day;
+};
+
+struct time_info
+{
+    int hours;
+    int minutes;
+    int seconds;
+};
+
+int get_cycle_counter()
+int get_frame_counter()
+int get_date()
+int get_time()
+
+void translate_date( int date, date_info* translated )
+void translate_time( int time, time_info* translated )
+
+void end_frame()
+void sleep( int frames )
+.fi
+.SH DESCRIPTION
+.I time.h
+is the Vircon32 header for the console's timer and for frame synchronization.
+Despite its name it is not the ISO C
+.IR <time.h> :
+none of
+.BR time (),
+.BR clock ()
+and so on exist here.
+.PP
+A Vircon32 program runs in frames: the console runs at
+.B frames_per_second
+(60) frames per second, 250000 CPU cycles per frame (15 million cycles per
+second).
+A program draws and plays its output during a frame and calls
+.B end_frame
+to wait for the next one.
+.SS Frame boundaries
+.B end_frame
+executes the CPU
+.B wait
+instruction.
+When the next frame begins, in the reference emulator: the GPU recovers its
+per-frame drawing capacity (see
+.BR vircon32\-video (3)),
+the gamepad states are refreshed (see
+.BR vircon32\-input (3)),
+the SPU produces the audio for the frame, the cycle counter returns to 0 and
+the frame counter increases by 1.
+.SS Units
+Nothing in this header is fixed point: all values are 32-bit integers (and
+.B frame_time
+is a float constant expression, in seconds).
+.SH FUNCTIONS
+.SS Constants
+.TP
+.B frames_per_second
+Number of frames per second, 60.
+.TP
+.B frame_time
+Duration of one frame in seconds, the expression
+.BR "(1.0 / frames_per_second)" ,
+about 0.016667.
+.SS Reading the timer
+.TP
+.B int get_cycle_counter()
+Returns the number of CPU cycles elapsed within the current frame (0 at the
+start of each frame).
+The header notes that emulators make no guarantee about the exact timing of
+cycles inside a frame.
+.TP
+.B int get_frame_counter()
+Returns the number of frames elapsed since the console was last switched on or
+reset.
+.TP
+.B int get_date()
+Returns the current date as a compound: the year in the upper 16 bits
+.RB ( date " >> 16)"
+and the number of days elapsed since January 1st of that year in the lower 16
+bits
+.RB ( "date & 0x0000FFFF" ;
+0 on January 1st).
+Use
+.B translate_date
+to get year, month and day.
+.TP
+.B int get_time()
+Returns the time of day as the number of seconds elapsed since 00:00 of the
+current day (0 to 86399).
+Use
+.B translate_time
+for hours, minutes and seconds.
+.PP
+In the reference emulator the date and time are read from the host clock when
+the console is created; afterwards the console advances them itself, one second
+every 60 frames, and does not follow the host clock.
+.SS Translating date and time
+.TP
+.B struct date_info
+Date in the usual form:
+.I year
+is the year AD (years BC are not supported),
+.I month
+runs from 1 (January) to 12 (December) and
+.I day
+starts at 1.
+The prototypes name the type as plain
+.BR date_info ,
+without the
+.B struct
+keyword, which the stock Vircon32 dialect accepts.
+.TP
+.BI "void translate_date( int " date ", date_info* " translated )
+Converts a value returned by
+.B get_date
+into the three fields of
+.IR *translated ,
+which must point to a valid
+.BR date_info .
+Only the Gregorian rule that a year divisible by 4 is a leap year unless it
+is divisible by 100 is applied, see
+.B LIMITATIONS
+below.
+.TP
+.B struct time_info
+Time in the usual form:
+.I hours
+0 to 23,
+.I minutes
+0 to 59,
+.I seconds
+0 to 59.
+.TP
+.BI "void translate_time( int " time ", time_info* " translated )
+Converts a value returned by
+.B get_time
+into hours, minutes and seconds stored in
+.IR *translated .
+.SS Timing control
+.TP
+.B void end_frame()
+Waits until the current frame ends: the CPU blocks until the next frame begins.
+A game loop normally calls it once per iteration, after drawing.
+See "Frame boundaries" above for what happens at the boundary.
+.TP
+.BI "void sleep( int " frames )
+Waits for the given number of frames by calling
+.B end_frame
+repeatedly until
+.B get_frame_counter
+reaches its starting value plus
+.IR frames .
+Unlike ISO
+.BR sleep (3)
+the argument is
+.I not
+in seconds: use
+.RB "60 * " seconds .
+For
+.I frames
+of 0 or less it returns immediately.
+.SH LIMITATIONS
+.B translate_date
+does not apply the rule that years divisible by 400 are leap years, so for a
+date in the year 2000 (or 2400, ...) it treats February as 28 days long:
+from February 29 on, every date comes out one day later than the real one, and
+December 31 comes out as "December 32"
+(the console's own timer, in the reference emulator, does apply the rule).
+.PP
+.B get_frame_counter
+is a 32-bit integer and
+.B sleep
+compares with
+.BR < ,
+so a sleep that crosses the wrap of the counter is not handled.
+.SH NOTES
+These headers are from the Vircon32 project.
+They are installed unmodified in the
+.I inc/vircon32
+directory of the v32cc installation, which is on the default include path, so
+.B #include <time.h>
+needs no option, and a program written for the stock Vircon32
+.B compile
+tool builds with v32cc unchanged.
+.PP
+Under
+.B \-\-hosted
+the ISO C
+.I time.h
+of v32cc's hosted library replaces this header (the hosted directory is searched
+first); with
+.B \-\-freestanding
+the directory is not searched at all (add it with
+.BR \-I ).
+This header does not define
+.BR NULL ,
+which in v32cc's default (stock) dialect is \-1.
+.PP
+The licence that applies to these headers is in the file
+.I LICENSE.md
+next to them (in the v32cc installation, \fIinc/vircon32/LICENSE.md\fR).
+.SH "SEE ALSO"
+.BR v32cc (1),
+.BR v32cc\-libc (3),
+.BR vircon32\-video (3),
+.BR vircon32\-audio (3),
+.BR vircon32\-input (3),
+.BR vircon32\-math (3),
+.BR vircon32\-string (3),
+.BR vircon32\-memcard (3),
+.BR vircon32\-misc (3)

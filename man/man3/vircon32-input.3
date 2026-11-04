@@ -1,0 +1,160 @@
+.TH VIRCON32\-INPUT 3 "2026-11-04" "v32cc 20261102-dev" "Vircon32 C library"
+.SH NAME
+input.h, select_gamepad, get_selected_gamepad, gamepad_is_connected, gamepad_left, gamepad_right, gamepad_up, gamepad_down, gamepad_direction, gamepad_direction_normalized, gamepad_button_a, gamepad_button_b, gamepad_button_x, gamepad_button_y, gamepad_button_l, gamepad_button_r, gamepad_button_start \- Vircon32 gamepad input functions
+.SH SYNOPSIS
+.nf
+#include <input.h>
+
+void select_gamepad( int gamepad_id )
+int get_selected_gamepad()
+bool gamepad_is_connected()
+
+int gamepad_left()
+int gamepad_right()
+int gamepad_up()
+int gamepad_down()
+void gamepad_direction( int* delta_x, int* delta_y )
+void gamepad_direction_normalized( float* delta_x, float* delta_y )
+
+int gamepad_button_a()
+int gamepad_button_b()
+int gamepad_button_x()
+int gamepad_button_y()
+int gamepad_button_l()
+int gamepad_button_r()
+int gamepad_button_start()
+.fi
+.SH DESCRIPTION
+.I input.h
+is the Vircon32 header for the console's gamepad controller.
+The console has four gamepad ports (ids 0 to 3).
+One of them is the
+.I selected gamepad
+and every state-reading function in this header reads from it.
+After a console reset the selected gamepad is 0.
+This header defines no macros.
+.SS Direction and button values
+The direction and button functions return a signed integer that tells both
+whether the control is pressed and for how long:
+.IP \(bu 3
+A value greater than 0 means the control is pressed; the value is the number of
+frames it has been held (1 on the first frame in which it is seen pressed).
+.IP \(bu 3
+A value of 0 or less means it is not pressed; its magnitude is the number of
+frames since it was released, as a negative number.
+.PP
+Consequently the usual test for "is pressed" is
+.BI "if( gamepad_button_a() > 0 )"
+and "was just pressed" is
+.BR "== 1" .
+The reference emulator limits the count to 3600 frames (one minute) in
+either direction, and holds the values constant during a frame: they are
+refreshed when a new frame begins (see
+.BR end_frame ()
+in
+.BR vircon32\-time (3)).
+A gamepad that is not connected reports all controls as released.
+The opposite directions (left and right, up and down) are never reported as
+pressed at the same time: pressing one releases the other.
+.PP
+Nothing in this header is fixed point.
+.SH FUNCTIONS
+.SS General
+.TP
+.BI "void select_gamepad( int " gamepad_id )
+Selects which of the four gamepads (0 to 3) the other functions read.
+Other values are ignored and the previous selection remains.
+.TP
+.B int get_selected_gamepad()
+Returns the id of the selected gamepad.
+.TP
+.B bool gamepad_is_connected()
+Returns true when the selected gamepad is connected.
+Unlike the directions and buttons it is only a yes/no value and gives no
+time information.
+.SS D-pad
+.TP
+.B int gamepad_left()
+.TQ
+.B int gamepad_right()
+.TQ
+.B int gamepad_up()
+.TQ
+.B int gamepad_down()
+Return the state of one direction of the selected gamepad, as described under
+"Direction and button values".
+.TP
+.BI "void gamepad_direction( int* " delta_x ", int* " delta_y )
+Stores the combined direction in the two integers pointed to:
+.I delta_x
+is \-1 (left), 0 or 1 (right) and
+.I delta_y
+is \-1 (up), 0 or 1 (down).
+A direction counts as pressed when its function returns more than 0.
+The result covers a square: diagonals have both components of magnitude 1.
+Screen y grows downwards, so up is \-1.
+.TP
+.BI "void gamepad_direction_normalized( float* " delta_x ", float* " delta_y )
+Same as
+.BR gamepad_direction ,
+into floats, but when both components are non-zero each is multiplied by
+0.70710678 (the square root of 2 divided by 2), so a non-zero result always has
+length 1.
+.SS Buttons
+.TP
+.B int gamepad_button_a()
+.TQ
+.B int gamepad_button_b()
+.TQ
+.B int gamepad_button_x()
+.TQ
+.B int gamepad_button_y()
+.TQ
+.B int gamepad_button_l()
+.TQ
+.B int gamepad_button_r()
+.TQ
+.B int gamepad_button_start()
+Return the state of one button of the selected gamepad, as described under
+"Direction and button values".
+.B l
+and
+.B r
+are the shoulder buttons.
+.SH NOTES
+These headers are from the Vircon32 project.
+They are installed unmodified in the
+.I inc/vircon32
+directory of the v32cc installation, which is on the default include path, so
+.B #include <input.h>
+needs no option, and a program written for the stock Vircon32
+.B compile
+tool builds with v32cc unchanged.
+.B input.h
+stays available with
+.BR \-\-hosted ;
+with
+.B \-\-freestanding
+the directory is not searched (add it with
+.BR \-I ).
+In v32cc's default (stock) dialect
+.B NULL
+is \-1.
+.PP
+The statements about frame counts, the 3600-frame limit and unconnected
+gamepads come from the source of the reference emulator of the Vircon32
+project; the header itself only documents the functions' purpose.
+.PP
+The licence that applies to these headers is in the file
+.I LICENSE.md
+next to them (in the v32cc installation, \fIinc/vircon32/LICENSE.md\fR).
+.SH "SEE ALSO"
+.BR v32cc (1),
+.BR v32cc\-libc (3),
+.BR vircon32\-video (3),
+.BR vircon32\-audio (3),
+.BR vircon32\-time (3),
+.BR vircon32\-math (3),
+.BR vircon32\-string (3),
+.BR vircon32\-memcard (3),
+.BR vircon32\-misc (3)

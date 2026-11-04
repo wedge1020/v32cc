@@ -86,6 +86,31 @@ static void print_stats(void)
 #endif
 }
 
+/* --help: each option is listed once, under its group.  A stage program (V32CC_STAGE 1..3) lists only the options it accepts
+ * (option_stages tells which stages take an option; an option it does not know is listed everywhere). */
+static const char *help_heading;
+
+static void help_group(const char *title)
+{
+    help_heading = title;
+}
+
+static void help_opt(const char *key, const char *text)
+{
+#if V32CC_STAGE
+    int mask = option_stages(key), mine = V32CC_STAGE == 1 ? S_CPP : V32CC_STAGE == 2 ? S_CC1 : S_LD;
+    if (mask && !(mask & mine))
+        return;
+#else
+    (void)key;
+#endif
+    if (help_heading) {
+        printf("\n%s\n", help_heading);
+        help_heading = NULL;
+    }
+    puts(text);
+}
+
 static void usage(void)
 {
     printf("USAGE: %s [options] file...\n", prog_name);
@@ -97,74 +122,109 @@ static void usage(void)
     puts("  The linker stage of v32cc: objects (.v32o) and archives (.v32a) in, assembly out.");
 #endif
     puts("  An input of - is standard input, -o - is standard output (docs/STAGES.md).");
+#if V32CC_STAGE == 0
     puts("  Inputs are C sources, .v32o objects and .v32a archives (see docs/OBJECT-FORMAT.md).");
-    puts("Options:");
-    puts("  --help          Displays this information");
-    puts("  --version       Displays compiler version");
-    puts("  -o <file>       Output file, default name is the first input with extension .asm");
-    puts("  -c              Compile each C source to an object file (.v32o) without linking");
-    puts("  --archive       Pack the .v32o inputs into an archive (.v32a, name given with -o)");
-    puts("  -b              Compiles the program as a BIOS (needs error_handler())");
-    puts("  -v              Displays additional information (verbose)");
-    puts("  --stats         At the end print input and output sizes and the memory used (bytes on a host, words on the console)");
-    puts("  -g              Debug info: ;@src / ;@var / ;@scope lines in the assembly (docs/DEBUG.md) and FILE.asm.debug");
-    puts("  -O0 -O1 -O2 -O3 No other effect than the hints: -O1 and up imply --emit-hints (the compiler does not optimize)");
-    puts("  --emit-hints    Write ;@ comments for v32opt (calling convention, which locals have their address taken,");
-    puts("                  volatile accesses; docs/HINTS.md); --no-emit-hints overrides -O. Give it to -c and to the link");
-    puts("  -w              Inhibit all warnings");
-    puts("  -Werror         Treat warnings as errors (same as --warn-error)");
-    puts("  --warn-error[=list]  Make warnings errors: all of them, or the listed kinds (comma separated; -kind removes one:");
-    puts("                  --warn-error=all,-long-long); -Werror=kind is the same for one kind");
-    puts("  -Wkind, -Wno-kind  Switch one warning kind on or off;  --list-warnings shows the kinds");
-    puts("  -I <dir>        Add a directory to the include search path");
-    puts("  -D name[=val]   Define a macro");
-    puts("  -U name         Undefine a macro");
-    puts("  -e <function>   Entry function (default: main)");
-    puts("  -k <name>       Keep a definition even if nothing refers to it (like __attribute__((used)))");
-    puts("  --standard      Write only what the stock `assemble` accepts (same as --asm-syntax=standard)");
-    puts("  --asm-syntax=<enhanced|standard>  Assembly dialect; default enhanced (needs v32as)");
-    puts("  --rom-xml <file>  Write a packrom definition (#texture / #sound files, <output>.vbin as the binary)");
-    puts("  --yield-points[=N]  Scheduler checks (if the cycle counter passed the deadline, call yield) at function entry, loop");
-    puts("                  iterations and backward-goto targets, every Nth time with =N; skipped in no_yield functions and asm;");
-    puts("                  --yield-fn=NAME (default yield) and --yield-deadline=NAME (default v32_yield_deadline) name the symbols");
-    puts("                  =loops: only functions on a call cycle or making indirect calls, and loop back-edges (--yield-points=all is the default)");
-    puts("  -MD -MMD -MF <file> -MT <target>  Write a Make dependency file (includes and #embed files)");
-    puts("  --asm-objects   Keep every non-static function so the output can be linked with hand-written v32as modules (not --standard)");
-    puts("  --build-scripts[=sh,bat,make]  Write Make.sh / Make.bat / Makefile next to the sources (never over foreign files); --no-build-scripts,");
-    puts("                  --build-script-dir=DIR, --assembler=PATH");
-    puts("  -Wall / -Wextra  Also enable unused-variable, unused-function, uninitialized, missing-return");
-    puts("  --embed-paths=<auto|absolute|relative|name>  How `embedded` files are named in the assembly: relative to the");
-    puts("                  output file's directory when possible, else absolute (auto); name = as written in the source");
-    puts("  -MD, -MMD       Also write a Makefile dependency file (the output name with .d): every file read (sources, headers,");
-    puts("                  `embedded` and #embed files); -MMD leaves out the compiler's own include directories");
-    puts("  -MF <file>, -MT <target>  Name of the dependency file, and of the target in it");
-    puts("  --asm-objects   Write `global`/`extern` lines so the output can be assembled with `v32as -C` and linked by `v32ld` with");
-    puts("                  hand-written assembly modules: every C function and constant table is global and kept; a function");
-    puts("                  declared but not defined is `extern` (its label is __function_NAME); implies --allow-undefined");
-    puts("  --build-scripts[=sh,bat,make]  Write Make.sh, Make.bat (and a Makefile with `make`) that rebuild the program: compile,");
-    puts("                  assemble, png2vircon / wav2vircon for each #texture / #sound .png / .wav, packrom. Written whenever");
-    puts("                  --rom-xml is, next to the first source (or in its parent for a src/ + obj/ layout); run them from there.");
-    puts("                  --no-build-scripts turns it off, --build-script-dir=DIR chooses the directory, --assembler=CMD the assembler");
-    puts("  --hosted        ISO C library: its headers come before the stock Vircon32 ones, libc.v32a is linked");
-    puts("  --hosted-libc=NAME  --hosted with a flavour of the library: libc-NAME.v32a (libc-NAME-std.v32a for --standard);");
-    puts("                  v32nix is the library for programs run under the v32nix kernel (curses on its tty, no v32term)");
-    puts("  --freestanding  Neither the stock Vircon32 headers nor the ISO C library");
-    puts("  --nostdinc      Do not search the compiler's include directory");
-    puts("  --null <value>  Value of NULL and of the constant 0 as a pointer; a pointer is true when it differs from it (default -1, as in the stock compiler)");
-    puts("  -k 'PREFIX*'    Keep every definition whose name starts with PREFIX (also -k NAME); same for objects and archives");
-    puts("  --print-kept    After linking, list the surviving functions (F, @label), variables (V, address) and ROM data (R) on standard output");
-    puts("  -E              Preprocess only: write the expanded source to standard output or -o");
-    puts("  --pic-data      Write every address of a global as __data_base+N (datasym) so `v32as -r` lists data relocations with kind D");
-    puts("  --data-after-text  Place the globals right after the program: __data_base+N, with __data_base a label after the");
-    puts("                  last word, and %define __V32X_DATAWORDS for `v32as --v32x` (one pass, no --data-base needed)");
-    puts("  --rom-xml-ext   --rom-xml names converted resources by changing the extension of the source's path (x.png -> x.vtex, x.wav -> x.vsnd)");
-    puts("  --target-compat=<v32cxx|stock>  v32cxx: the conventions of v32c++ / V32DOS sources (NULL == 0); stock: v32cc's own defaults");
-    puts("  --keep-data     Keep all global variables even when unreferenced");
-    puts("  --data-base <n> First RAM address used for globals (default 1: address 0 stays null)");
-    puts("  --allow-undefined  Do not fail on references to undefined symbols");
-    puts("Several input files are compiled and linked into one program.");
-    puts("These are accepted for compatibility but have no effect:");
-    puts("  -s -O1 -O2 -O3 -Wall --debugmode");
+    puts("  Several input files are compiled and linked into one program.");
+#endif
+
+    help_group("General:");
+    help_opt("--help",    "  --help          Display this information");
+    help_opt("--version", "  --version       Display the version");
+    help_opt("-v",        "  -v              Verbose: name each file as it is compiled on standard error");
+    help_opt("--stats",   "  --stats         At the end print input and output sizes and the memory used (bytes on a host, words on the console)");
+
+    help_group("Output:");
+    help_opt("-o",        "  -o <file>       Output file; the default is the first input with the extension .asm");
+    help_opt("-c",        "  -c              Compile each C source to an object file (.v32o) without linking");
+    help_opt("-E",        "  -E              Preprocess only: write the expanded source to standard output or -o");
+    help_opt("--archive", "  --archive       Pack the .v32o inputs into an archive (.v32a, name given with -o)");
+    help_opt("-b",        "  -b              Compile the program as a BIOS (needs error_handler())");
+    help_opt("-g",        "  -g              Debug info: ;@src / ;@var / ;@scope lines in the assembly (docs/DEBUG.md) and FILE.asm.debug");
+    help_opt("--standard",
+             "  --standard      Write only what the stock `assemble` accepts (same as --asm-syntax=standard)\n"
+             "  --asm-syntax=<enhanced|standard>  Assembly dialect; default enhanced (needs v32as)");
+    help_opt("-O1",
+             "  -O0 -O1 -O2 -O3  The compiler does not optimize at any level. -O1 and up only imply --emit-hints (-O0 is the default)");
+    help_opt("--emit-hints",
+             "  --emit-hints    Write ;@ comments for v32opt (calling convention, which locals have their address taken,\n"
+             "                  volatile accesses; docs/HINTS.md); --no-emit-hints overrides -O. Give it to -c and to the link");
+    help_opt("--yield-points",
+             "  --yield-points[=N]  Scheduler checks (if the cycle counter passed the deadline, call yield) at function entry, loop\n"
+             "                  iterations and backward-goto targets, every Nth time with =N; skipped in no_yield functions and asm;\n"
+             "                  =loops: only functions on a call cycle or making indirect calls, and loop back-edges (=all is the default);\n"
+             "                  --yield-fn=NAME (default yield) and --yield-deadline=NAME (default v32_yield_deadline) name the symbols");
+    help_opt("--embed-paths=",
+             "  --embed-paths=<auto|absolute|relative|name>  How `embedded` files are named in the assembly: relative to the\n"
+             "                  output file's directory when possible, else absolute (auto); name = as written in the source");
+
+    help_group("Language and library:");
+    help_opt("--hosted",
+             "  --hosted        C library: its headers come before the stock Vircon32 ones, libc.v32a is linked");
+    help_opt("--hosted-libc=",
+             "  --hosted-libc=NAME  --hosted with a flavour of the library: libc-NAME.v32a (libc-NAME-std.v32a for --standard);\n"
+             "                  v32nix is the library for programs run under the v32nix kernel (curses on its tty, no v32term)");
+    help_opt("--freestanding", "  --freestanding  Neither the stock Vircon32 headers nor the C library");
+    help_opt("--nostdinc",     "  --nostdinc      Do not search the compiler's include directory");
+    help_opt("-I",             "  -I <dir>        Add a directory to the include search path");
+    help_opt("-D",             "  -D name[=val]   Define a macro");
+    help_opt("-U",             "  -U name         Undefine a macro");
+    help_opt("--null",
+             "  --null <value>  Value of NULL and of the constant 0 as a pointer; a pointer is true when it differs from it (default -1, as in the stock compiler)");
+    help_opt("--target-compat=",
+             "  --target-compat=<v32cxx|stock>  v32cxx: the conventions of v32c++ / V32DOS sources (NULL == 0); stock: v32cc's own defaults");
+
+    help_group("Warnings:");
+    help_opt("-w",    "  -w              Inhibit all warnings");
+    help_opt("-W",    "  -Wkind, -Wno-kind  Switch one warning kind on or off;  --list-warnings shows the kinds and which are off by default");
+    help_opt("-W",    "  -Wall, -Wextra  The same for both: switch on unused-variable, unused-function, uninitialized and missing-return");
+    help_opt("-Werror",
+             "  -Werror         Treat warnings as errors (same as --warn-error); -Werror=kind is the same for one kind");
+    help_opt("--warn-error",
+             "  --warn-error[=list]  Make warnings errors: all of them, or the listed kinds (comma separated; -kind removes one:\n"
+             "                  --warn-error=all,-long-long)");
+    help_opt("--list-warnings", "  --list-warnings Print the warning kinds and exit");
+
+    help_group("Linking and program layout:");
+    help_opt("-e",             "  -e <function>   Entry function (default: main)");
+    help_opt("-k",
+             "  -k <name>       Keep a definition even if nothing refers to it (like __attribute__((used)));\n"
+             "  -k 'PREFIX*'    keeps every definition whose name starts with PREFIX");
+    help_opt("--keep-data",    "  --keep-data     Keep all global variables even when unreferenced");
+    help_opt("--data-base",    "  --data-base <n> First RAM address used for globals (default 1: address 0 stays null)");
+    help_opt("--allow-undefined", "  --allow-undefined  Do not fail on references to undefined symbols");
+    help_opt("--print-kept",
+             "  --print-kept    After linking, list the surviving functions (F, @label), variables (V, address) and ROM data (R) on standard output");
+    help_opt("--pic-data",
+             "  --pic-data      Write every address of a global as __data_base+N (datasym) so `v32as -r` lists data relocations with kind D");
+    help_opt("--data-after-text",
+             "  --data-after-text  Place the globals right after the program: __data_base+N, with __data_base a label after the\n"
+             "                  last word, and %define __V32X_DATAWORDS for `v32as --v32x` (one pass, no --data-base needed)");
+    help_opt("--asm-objects",
+             "  --asm-objects   Write `global`/`extern` lines so the output can be assembled with `v32as -C` and linked by `v32ld` with\n"
+             "                  hand-written assembly modules: every C function and constant table is global and kept; a function\n"
+             "                  declared but not defined is `extern` (its label is __function_NAME); implies --allow-undefined;\n"
+             "                  not with --standard");
+
+    help_group("Dependency files:");
+    help_opt("-MD",
+             "  -MD, -MMD       Also write a Makefile dependency file (the output name with .d): every file read (sources, headers,\n"
+             "                  `embedded` and #embed files); -MMD leaves out the compiler's own include directories\n"
+             "  -MF <file>, -MT <target>  Name of the dependency file, and of the target in it");
+
+    help_group("ROM definition and build scripts:");
+    help_opt("--rom-xml",
+             "  --rom-xml <file>  Write a packrom definition (#texture / #sound files, <output>.vbin as the binary)");
+    help_opt("--rom-xml-ext",
+             "  --rom-xml-ext   --rom-xml names converted resources by changing the extension of the source's path (x.png -> x.vtex, x.wav -> x.vsnd)");
+    help_opt("--build-scripts",
+             "  --build-scripts[=sh,bat,make]  Write Make.sh, Make.bat (and a Makefile with `make`) that rebuild the program: compile,\n"
+             "                  assemble, png2vircon / wav2vircon for each #texture / #sound .png / .wav, packrom. Written whenever\n"
+             "                  --rom-xml is (as sh,bat), next to the first source (or in its parent for a src/ + obj/ layout); run them\n"
+             "                  from there. Never over files not written by v32cc.\n"
+             "  --no-build-scripts  Do not write them;  --build-script-dir=DIR chooses the directory, --assembler=CMD the assembler");
+
+    help_group("Accepted for compatibility, no effect:");
+    help_opt("-s", "  -s -S --debugmode");
 }
 
 /* The directory the executable lives in: absolute and free of symlinks wherever the host allows (VC-11).  Headers are named

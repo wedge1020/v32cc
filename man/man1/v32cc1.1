@@ -1,0 +1,195 @@
+.TH V32CC1 1 "2026-11-04" "v32cc 20261102-dev" "v32cc Manual"
+.SH NAME
+v32cc1 \- front end and code generator of the Vircon32 C compiler
+.SH SYNOPSIS
+.B v32cc1
+.RI [ options ]
+.IR file ...
+.SH DESCRIPTION
+.B v32cc1
+is the second stage of
+.BR v32cc (1)
+built as a program of its own.
+It reads C text that is already preprocessed (the output of
+.BR v32cpp (1),
+or
+.B \-
+for standard input), parses it, generates code, and writes one object
+.RB ( .v32o )
+per input.
+It has no preprocessor:
+.B \-c
+is implied.
+It reads the line markers that
+.BR v32cpp (1)
+writes, so that diagnostics, debug information, the rule for duplicate definitions
+in headers, and the lookup of
+.B embedded
+files name the original file and line, and the
+.B #pragma v32cc
+lines that carry the
+.B #texture
+and
+.B #sound
+files and the loop pragmas.
+Columns in a diagnostic are those of the expanded text.
+.PP
+Objects are linked by
+.BR v32ld (1),
+or by
+.BR v32cc (1)
+itself.
+The format is described in docs/OBJECT\-FORMAT.md in the source distribution.
+.PP
+The object written by
+.B v32cc1
+from the output of
+.B v32cpp
+is byte for byte the one that
+.B "v32cc \-c"
+writes.
+.SH OPTIONS
+An option that belongs only to another stage is refused with a message such as
+.B "option '\-D' is not accepted by v32cc1 (it belongs to v32cpp)".
+.SS Input and output
+.TP
+.BI \-o " file"
+Output object.
+.B \-o \-
+is standard output.
+The default is the input with its extension replaced by
+.BR .v32o ,
+and standard output if the input is
+.BR \- .
+Cannot be used with several inputs.
+.TP
+.B \-c
+Accepted; implied.
+.SS Dialect
+.TP
+.B \-\-hosted, \-\-hosted\-libc=\fIname\fR
+Null pointers are 0 (\fBNULL\fR is a macro defined by
+.BR v32cpp ,
+so give the same option there).
+The library itself is selected when linking.
+.TP
+.BI \-\-null " value"
+The value of a null pointer (default \-1).
+Give the same value to
+.BR v32cpp .
+.TP
+.BI \-\-target\-compat= convention
+.B v32cxx
+makes the null pointer 0.
+.TP
+.B \-\-standard, \-\-asm\-syntax=\fIsyntax\fR
+Write code in the syntax of the stock assembler, or (\fBenhanced\fR, the default) in that of
+.BR v32as (1).
+The choice is recorded in the object; an enhanced object cannot be linked into a standard program.
+.TP
+.BI \-I " dir"
+Directory searched for
+.B embedded
+files, after the directory of the file that names them.
+.TP
+.B \-MD, \-MMD, \-MF \fIfile\fR, \-MT \fItarget\fR
+Write a dependency rule naming the input and the
+.B embedded
+and
+.B #embed
+files that
+.B v32cc1
+read itself (the default file is the object with the extension
+.BR .d ).
+The headers are
+.BR v32cpp 's
+business.
+.TP
+.B \-\-nostdinc
+Do not search the compiler's own include directories (for data files).
+.SS Debugging, hints, scheduler
+.TP
+.B \-g
+Store the source lines and the variables in the object, as
+.B ;@src
+and
+.B ;@var
+markers.
+A link with
+.B \-g
+(see
+.BR v32ld (1))
+writes them out; one without removes them.
+.TP
+.BR \-O1 ", " \-O2 ", " \-O3 ", " \-\-emit\-hints ", " \-\-no\-emit\-hints
+Write the
+.B ;@
+hint comments for
+.B v32opt
+for each function.
+.B \-O1
+and up imply
+.BR \-\-emit\-hints ;
+the code is the same at every level.
+Give the option to the link as well, which writes the header line.
+.TP
+.BR \-\-yield\-points [= \fIN\fR "], " \-\-yield\-fn= \fIname\fR ", " \-\-yield\-deadline= \fIname\fR
+Insert scheduler checks; see
+.BR v32cc (1).
+The checks are in the object.
+.TP
+.BI \-\-embed\-paths= mode
+How data files are named in the assembly: auto, absolute, relative or name.
+.TP
+.B \-b
+Compile for a BIOS.
+.TP
+.BI \-e " function"
+Entry function.
+.PP
+Both are properties of the whole program and matter when the program is linked;
+they are accepted here.
+.SS General
+.TP
+.B \-w, \-W\fIkind\fR, \-Wno\-\fIkind\fR, \-Wall, \-Wextra, \-Werror, \-\-warn\-error[=\fIlist\fR], \-\-list\-warnings
+Warning control, as for
+.BR v32cc (1).
+.TP
+.B \-v
+Print each input as it is compiled.
+.TP
+.B \-\-stats
+Print memory use at exit, on standard error.
+.TP
+.B \-\-help, \-\-version
+Print the usage or the version and exit.
+.PP
+.B \-s
+.B \-S
+and
+.B \-\-debugmode
+are accepted and ignored.
+.SH EXIT STATUS
+0 on success, 1 if an error was reported.
+No object is left behind when code generation fails.
+.SH EXAMPLES
+.RS
+.EX
+v32cpp \-E x.c | v32cc1 \-c \- \-o x.v32o
+v32cpp x.c > x.i
+v32cc1 x.i
+.EE
+.RE
+.PP
+The second form writes x.v32o.
+The link is then
+.RS
+.EX
+v32ld \-o x.asm x.v32o
+.EE
+.RE
+.SH SEE ALSO
+.BR v32cc (1),
+.BR v32cpp (1),
+.BR v32ld (1),
+.BR v32as (1)

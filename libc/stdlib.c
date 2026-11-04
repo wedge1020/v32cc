@@ -393,6 +393,7 @@ void v32_heap_info(int *start, int *end, int *used, int *free_words, int *larges
 
 int abs(int v) { return v < 0 ? -v : v; }
 long labs(long v) { return v < 0 ? -v : v; }
+int llabs(int v) { return v < 0 ? -v : v; }
 
 div_t div(int a, int b)
 {
@@ -405,6 +406,14 @@ div_t div(int a, int b)
 ldiv_t ldiv(long a, long b)
 {
     ldiv_t r;
+    r.quot = a / b;
+    r.rem = a % b;
+    return r;
+}
+
+lldiv_t lldiv(int a, int b)
+{
+    lldiv_t r;
     r.quot = a / b;
     r.rem = a % b;
     return r;
@@ -575,7 +584,85 @@ float strtof(const char *s, char **end)
 }
 
 double strtod(const char *s, char **end) { return strtof(s, end); }
+long double strtold(const char *s, char **end) { return strtof(s, end); }
 double atof(const char *s) { return strtof(s, NULL); }
+
+/* ------------------------------------------------- multibyte characters
+ * The C locale only, and a character is one word: a multibyte character is one char, a wide character is the same value, so
+ * every conversion is the identity and there is no shift state (the functions are state-less, mblen(NULL, 0) is 0). */
+
+int mblen(const char *s, size_t n)
+{
+    if (!s)
+        return 0;
+    if (n == 0)
+        return -1;
+    return *s ? 1 : 0;
+}
+
+int mbtowc(wchar_t *pwc, const char *s, size_t n)
+{
+    if (!s)
+        return 0;
+    if (n == 0)
+        return -1;
+    if (pwc)
+        *pwc = (wchar_t)*s;
+    return *s ? 1 : 0;
+}
+
+int wctomb(char *s, wchar_t wc)
+{
+    if (!s)
+        return 0;
+    *s = (char)wc;
+    return 1;
+}
+
+size_t mbstowcs(wchar_t *pwcs, const char *s, size_t n)
+{
+    size_t i;
+    if (!pwcs) {
+        for (i = 0; s[i]; i++)
+            ;
+        return i;
+    }
+    for (i = 0; i < n; i++) {
+        pwcs[i] = (wchar_t)s[i];
+        if (!s[i])
+            return i;
+    }
+    return n;
+}
+
+size_t wcstombs(char *s, const wchar_t *pwcs, size_t n)
+{
+    size_t i;
+    if (!s) {
+        for (i = 0; pwcs[i]; i++)
+            ;
+        return i;
+    }
+    for (i = 0; i < n; i++) {
+        s[i] = (char)pwcs[i];
+        if (!pwcs[i])
+            return i;
+    }
+    return n;
+}
+
+/* ----------------------------------------------------------------- aligned_alloc
+ * Every object is a whole word and malloc already returns a block that starts on one, so any alignment is met.  Only the
+ * C11 contract is checked: the size is a multiple of the alignment. */
+
+void *aligned_alloc(size_t alignment, size_t size)
+{
+    if (alignment == 0 || size % alignment != 0) {
+        errno = EINVAL;
+        return NULL;
+    }
+    return malloc(size);
+}
 
 /* -------------------------------------------------------------------- rand */
 
@@ -676,6 +763,25 @@ void exit(int status)
     __v32_exit_status = status;
     while (n_exit_fns)
         exit_fns[--n_exit_fns]();
+    _Exit(status);
+}
+
+/* quick_exit: the at_quick_exit handlers (reverse order), then _Exit; atexit handlers and stdio are left alone */
+static void (*quick_exit_fns[32])(void);
+static int n_quick_exit_fns;
+
+int at_quick_exit(void (*fn)(void))
+{
+    if (n_quick_exit_fns == 32)
+        return -1;
+    quick_exit_fns[n_quick_exit_fns++] = fn;
+    return 0;
+}
+
+void quick_exit(int status)
+{
+    while (n_quick_exit_fns)
+        quick_exit_fns[--n_quick_exit_fns]();
     _Exit(status);
 }
 

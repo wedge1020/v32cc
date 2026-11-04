@@ -49,6 +49,7 @@ typedef struct {
     int is_const;
     int is_volatile;
     int is_noreturn;
+    int is_constexpr;           /* C23 constexpr: const, and the initializer must be a constant */
 } VarAttr;
 
 int is_typename(Token *tok);
@@ -64,6 +65,7 @@ void resize_last_lvar(Obj *v, Type *newty);
 Obj *new_gvar(const char *name, Type *ty, int is_static);
 Obj *new_anon_gvar(Type *ty);
 Obj *new_string_literal(int *data, int len);
+Obj *new_string_literal_ty(int *data, int len, Type *elem);   /* elem: char, or unsigned int for u"" / U"" */
 void note_ref(Obj *o);
 char *new_unique_name(void);
 int get_struct_offset_dummy(void);

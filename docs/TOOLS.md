@@ -4,6 +4,10 @@
 what `v32cc` needs or would like from `v32as`, `v32sim`, `v32dos` and `v32io`, and what it does
 meanwhile. Items are marked **needed** (blocks a feature), **wanted** (a clear gain) or **idea**.
 
+The documents named below by file name only (`V32DBG-SPEC.md`, `V32CC-PROPOSAL.md`, `V32DOS-PROPOSAL`, `MODULES.md`,
+`ARCHITECTURE.md`, `CURRICULUM.md`, `docs/PROPOSALS.md`, `tools/mkuser.sh`, `doc/hints.md`, ...) belong to the other projects (v32as,
+v32opt, V32DOS, v32nix) and are not part of this tree; the VC-n, VS-n and P-Cn numbers are the ones those projects use.
+
 Assembly dialect: `v32cc` writes the enhanced syntax by default (labels inside functions are v32as `.local`
 labels) and only what the stock `assemble` reads with `--standard` (`--asm-syntax=standard|enhanced`). The two assemble to
 identical VBINs (`tests/run.py` with `V32_AS` set checks it for every test). Everything that needs `v32as` extensions (`label + constant`) is enhanced-only.
@@ -27,8 +31,8 @@ Delivered by the v32as changes of 2026-10 (and used by v32cc):
   (checked: `0x20000046,check.h,7,__check`).
 - **Objects and `v32ld` (was item 2).** `v32as -C`, `global`/`extern`, `v32ld`. `v32cc` keeps its own object format
   (`OBJECT-FORMAT.md`: it carries what the C link needs, such as dead-code removal and ROM/RAM layout, which come before
-  assembly); the assembler's objects are the way to add hand-written assembly modules. Open question: should `v32cc`
-  write `global`/`extern` for its functions so `v32as -C`/`v32ld` can link them with such modules? **idea**
+  assembly); the assembler's objects are the way to add hand-written assembly modules. `v32cc --asm-objects` writes
+  `global`/`extern` for its functions so that `v32as -C`/`v32ld` can link them with such modules (see VC-5 below).
 
 Still open:
 
@@ -76,8 +80,10 @@ All pass. What `v32cc` does natively that `tools/mkuser.sh` and the sources work
 - `void v32_main_exit(int status)`: if defined, the start-up code calls it with `main`'s value instead of halting
   (V32CXX-GAPS G13). `user/ulib.c`'s `_exit0` and the `sed` that patches the start-up `hlt` in `mkuser.sh` are then unnecessary.
 - `--data-base N` replaces the `int __v32x_pad[N]` array, `-k NAME` keeps `_exit0` and `__v32x_end`.
-- Not covered: `tests/bios/*` (`-b` builds need `#texture`/`#sound` and the packrom XML that `compile` writes; v32cc
-  ignores those directives so far), `make simtest` (needs `v32dev.py`), and a run of the kernel itself.
+- `tools/nixcheck.py` also runs v32nix's `tests/bios/*` under a stub BIOS built from `src/bios/nixbios.c` (`-b` builds; v32cc writes the
+  packrom XML with `--rom-xml`). Not covered: `make simtest` (needs `v32dev.py`), and a run of the kernel itself.
+  (The counts in this section, and the usage `nixcheck.py --nix DIR --sdk DIR --v32cc BIN --assemble BIN --v32as BIN --packrom BIN
+  --vrun BIN --bios FILE`, come from the script and from v32nix's tree; v32nix is not part of this one, so they were not re-run.)
 - `vrun --memc FILE` (new) keeps a memory card between runs, like `tools/peek.sh` does with `CART.memc`.
 
 ## v32nix's requests to the compiler (docs/PROPOSALS.md there) and what v32cc does

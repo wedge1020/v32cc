@@ -34,6 +34,39 @@ int int_type_fits(Type *from, Type *to)
     return !to->is_unsigned && tb >= fb;
 }
 
+/* char, long, long long, double and long double are as wide as int / float here and generate the same code, but are
+ * different types to _Generic: each is one shared Type that differs from the plain one only in `spell`. */
+Type *ty_spelled(Type *t, int spell)
+{
+    static Type *cache[3][6];
+    int row = t->kind == TY_FLOAT ? 2 : (t->is_unsigned ? 1 : 0);
+    Type *c;
+    if (!spell || t->bits || (t->kind != TY_INT && t->kind != TY_FLOAT))
+        return t;
+    if (t->spell == spell && !t->is_const && !t->is_volatile)
+        return t;
+    if (t->is_const || t->is_volatile)
+        return qualify(ty_spelled(t->origin ? t->origin : t, spell), t->is_const, t->is_volatile);
+    c = cache[row][spell];
+    if (!c) {
+        Arena *saved = perm_enter();
+        c = xalloc(sizeof(Type));
+        *c = *t;
+        c->ptr = NULL;
+        c->cq = NULL;
+        c->origin = NULL;
+        c->spell = spell;
+        perm_leave(saved);
+        cache[row][spell] = c;
+    }
+    return c;
+}
+
+static int spell_rank(Type *t)
+{
+    return t->spell == SP_LLONG ? 3 : t->spell == SP_LONG ? 2 : t->spell == SP_LDOUBLE ? 5 : t->spell == SP_DOUBLE ? 4 : 0;
+}
+
 static Type *new_type(TypeKind kind, int size)
 {
     Type *t = xalloc(sizeof(Type));
@@ -241,15 +274,66 @@ Type *struct_type(void)
 /* the type both operands are converted to for arithmetic */
 Type *get_common_type(Type *a, Type *b)
 {
+    int ra, rb, r;
     if (a->bits)                    /* integer promotion: the narrow types become int */
         a = ty_int;
     if (b->bits)
         b = ty_int;
+    ra = spell_rank(a);
+    rb = spell_rank(b);
+    if (a->spell == SP_CHAR)
+        ra = 0;
+    if (b->spell == SP_CHAR)
+        rb = 0;
+    r = ra > rb ? ra : rb;
     if (is_float(a) || is_float(b))
-        return ty_float;
+        return ty_spelled(ty_float, r >= SP_DOUBLE ? r : 0);
     if ((a->kind == TY_INT && a->is_unsigned) || (b->kind == TY_INT && b->is_unsigned))
-        return ty_uint;
-    return ty_int;
+        return ty_spelled(ty_uint, r);
+    return ty_spelled(ty_int, r);
+}
+
+int type_same(Type *a, Type *b)
+{
+    if (a == b)
+        return 1;
+    if (a->kind == TY_ENUM && b->kind == TY_ENUM)
+        return a == b || (a->origin && a->origin == (b->origin ? b->origin : b)) || (b->origin && b->origin == a);
+    if (a->kind == TY_ENUM)
+        a = ty_int;
+    if (b->kind == TY_ENUM)
+        b = ty_int;
+    if (a->kind != b->kind)
+        return 0;
+    if (a->is_const != b->is_const || a->is_volatile != b->is_volatile)
+        return 0;
+    switch (a->kind) {
+    case TY_VOID: case TY_BOOL:
+        return 1;
+    case TY_INT:
+        return a->is_unsigned == b->is_unsigned && a->bits == b->bits && a->spell == b->spell;
+    case TY_FLOAT:
+        return a->spell == b->spell;
+    case TY_PTR:
+        return type_same(a->base, b->base);
+    case TY_ARRAY:
+        return type_same(a->base, b->base) && (a->array_len < 0 || b->array_len < 0 || a->array_len == b->array_len);
+    case TY_FUNC: {
+        Type *p, *q;
+        if (!type_same(a->return_ty, b->return_ty))
+            return 0;
+        if (a->is_oldstyle || b->is_oldstyle)
+            return 1;
+        if (a->is_variadic != b->is_variadic)
+            return 0;
+        for (p = a->params, q = b->params; p && q; p = p->next, q = q->next)
+            if (!type_same(p, q))
+                return 0;
+        return p == NULL && q == NULL;
+    }
+    default:
+        return is_compatible(a, b);
+    }
 }
 
 int is_compatible(Type *a, Type *b)

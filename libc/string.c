@@ -138,6 +138,19 @@ int strcoll(const char *a, const char *b)
     return strcmp(a, b);
 }
 
+/* C locale: the transformation is a copy (so strcmp of the results orders like strcoll) */
+size_t strxfrm(char *dst, const char *src, size_t n)
+{
+    size_t len = strlen(src);
+    if (n) {
+        size_t i;
+        for (i = 0; i < n - 1 && i < len; i++)
+            dst[i] = src[i];
+        dst[i] = 0;
+    }
+    return len;
+}
+
 char *strchr(const char *s, int c)
 {
     for (;; s++) {

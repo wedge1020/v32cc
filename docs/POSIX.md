@@ -1,9 +1,10 @@
 # The C library for a systems-programming course (Molay and v32nix)
 
-`--hosted` gives an ISO C library (`docs/DESIGN.md` section 7, `inc/hosted/README.md`).  This document is about the
+`--hosted` gives a C library (`docs/DESIGN.md` section 7, `inc/hosted/README.md`).  This document is about the
 rest: the POSIX layer that lets the programs of Bruce Molay's *Understanding UNIX/Linux Programming* run on v32nix, how it
 reaches the kernel, and what the kernel is expected to do for it.  The library side is done and tested against a fake
-kernel (`tests/c/t_libc_posix.c`); every program in `examples/molay/` compiles and links (`tests/molay.py`).
+kernel (`tests/c/t_libc_posix.c`); every program in `examples/molay/` compiles and links (`tests/molay.py`).  Documents named here without a path
+(`ARCHITECTURE.md`, `CURRICULUM.md`, `docs/V32CC-PROPOSAL-CURSES.md`, `user/usys.c`, `inc/memlayout.h`) are v32nix's and are not in this tree.
 
 ## 1. How the library reaches the kernel
 
@@ -20,7 +21,7 @@ and result one word; a call that needs more takes a pointer to a block (`select`
   `fork`, `exec`, `pipe`, `tcgetattr`... fail with `ENOSYS`.
 * A test (or another kernel) installs its own handler with `v32_set_syscall(fn)`.
 
-`<sys/syscall.h>` holds the numbers.  1..23 are v32nix's today; 24..69 are what the library would like to find.  A kernel
+`<sys/syscall.h>` holds the numbers.  1..23 are v32nix's today; 24..74 are what the library would like to find.  A kernel
 that numbers them differently only edits that header.
 
 ### Results and errno
@@ -123,7 +124,7 @@ Tests: `tests/c/t_libc_curses_tty.c` (a fake console that parses the escape sequ
 
 ## 4. Inventory of what the library has
 
-ISO C: `assert ctype errno float limits math setjmp signal stdarg stdbool stddef stdint stdio stdlib string time` (and
+Headers of the C standard library: `assert ctype errno float limits math setjmp signal stdarg stdbool stddef stdint stdio stdlib string time` (and
 `inttypes locale`).  `stdio` has the whole printf family (`%a` too) and scanf family; `time` has `strftime ctime asctime
 gmtime localtime mktime`; no time zones (UTC); `long long` and `double` are 32 bits.
 
@@ -143,7 +144,7 @@ real sockets and threads.
 ## 5. Tests
 
 * `tests/c/t_libc_posix.c`: a fake kernel (descriptors, files, a terminal, directories, processes, signals) behind
-  `v32_set_syscall`; 100 checks over stdio on descriptors, `exec*`, `system`, `popen`, `wait`, signals, termios, time
+  `v32_set_syscall`; over 100 `CHECK`s on stdio on descriptors, `exec*`, `system`, `popen`, `wait`, signals, termios, time
   formatting, the user databases, `utmp`, `getopt`, the environment and the string additions.
 * `tests/c/t_libc_posix_bare.c`: the same calls with no kernel.
 * `tests/c/t_libc_hexfloat.c`: `%a`.

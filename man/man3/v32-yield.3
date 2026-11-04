@@ -1,0 +1,169 @@
+.TH V32-YIELD 3 "2026-11-04" "v32cc 20261102-dev" "v32cc hosted C library"
+.SH NAME
+yield, v32_yield_deadline, no_yield \- the \-\-yield\-points scheduler contract
+.SH SYNOPSIS
+.nf
+.B void yield(void);                         /* defined by the program */
+.B int v32_yield_deadline;                   /* defined by the program */
+.sp
+.B __attribute__((no_yield)) \fItype\fP f(\fI...\fP);
+.fi
+.PP
+Compile with
+.B v32cc \-\-yield\-points[=\fIN\fP|loops|all]
+[\fB\-\-yield\-fn=\fINAME\fR] [\fB\-\-yield\-deadline=\fINAME\fR]
+.SH DESCRIPTION
+The Vircon32 CPU has no interrupts, so a scheduler cannot preempt a running
+program.
+With
+.B \-\-yield\-points
+the compiler puts a cheap check into the code instead, and the program calls
+the scheduler when its time slice is used up.
+This page describes what the program (or the scheduler linked with it) must
+provide.
+.PP
+The compiler inserts a check:
+.IP \(bu 3
+at the entry of every function;
+.IP \(bu 3
+at the end of every iteration of every
+.BR for ,
+.B while
+and
+.B do
+loop (the back-edge, once per completed iteration);
+.IP \(bu 3
+at the target of every backward
+.BR goto .
+.PP
+Each check reads the console's cycle counter (the
+.B TIM_CycleCounter
+port, which
+.B get_cycle_counter()
+also reads), compares it to the variable
+.BR v32_yield_deadline ,
+and calls
+.B yield
+if the counter is greater (a signed comparison).
+In assembly:
+.PP
+.nf
+in   Rs, TIM_CycleCounter
+mov  Rt, [v32_yield_deadline]
+igt  Rs, Rt
+jf   Rs, skip
+call yield
+skip:
+.fi
+.PP
+The check costs 5 to 6 instructions.
+Registers that hold a partial value of an enclosing statement expression
+are saved around the call, as for any other call.
+Forward gotos are not checked.
+.SS What the program must provide
+.TP
+.B void yield(void)
+The function that the checks call.
+It takes no arguments.
+Its return value, if any, is ignored.
+It normally switches to another task, and returns when the task is resumed.
+If it returns at once, the program simply continues.
+.TP
+.B int v32_yield_deadline
+An
+.B int
+that the scheduler owns and writes.
+It is read at each check, so it may be changed at any time between two
+checks.
+Setting it to a value that the cycle counter is always above (for example
+\-1) makes every check call
+.BR yield .
+.PP
+Neither has to be declared by the program that is compiled with the option:
+the compiler declares them itself, and the link fails if no object defines
+them.
+Only objects built with the option carry the checks: code compiled without
+it, such as the C library's archives, never yields.
+.PP
+.B \-\-yield\-fn=NAME
+and
+.B \-\-yield\-deadline=NAME
+use other names than
+.B yield
+and
+.BR v32_yield_deadline .
+.SS Choosing how often to check
+.TP
+.BR \-\-yield\-points ", " \-\-yield\-points=all
+All the checks above.
+.TP
+.BI \-\-yield\-points= N
+(N at least 1) The same points, but only every Nth point does the test
+against the deadline.
+The others only increment a counter (the variable
+.BR __v32_yield_count ,
+which the compiler defines and the link merges), which makes a point cost
+about 4 instructions.
+.TP
+.B \-\-yield\-points=loops
+Only functions that are on a call cycle (recursion, direct or mutual) or that make an
+indirect call (through a function pointer) keep the check at their entry;
+all loop back-edges and backward gotos are still checked.
+.SS Where no checks are made
+.IP \(bu 3
+In functions marked
+.BR __attribute__((no_yield)) .
+The attribute can be combined with others, as in
+.BR "__attribute__((noinline, no_yield))" .
+.IP \(bu 3
+In functions marked
+.BR "__attribute__((naked))" .
+.IP \(bu 3
+In the yield function itself.
+.IP \(bu 3
+Inside
+.B asm
+blocks.
+.PP
+Functions that
+.B yield
+calls are not exempt.
+If the deadline has not been moved, a check in such a function calls
+.B yield
+again, so mark the scheduler's own code
+.BR no_yield ,
+or move the deadline before calling anything else.
+.PP
+The compiler knows nothing about critical sections.
+Code that must not be preempted (for instance a spinlock) must be marked
+.BR no_yield ,
+or the scheduler must make
+.B yield
+return at once while a guard variable is set.
+.SH EXAMPLES
+A test scheduler that counts how often it is called:
+.PP
+.nf
+int yields;
+int v32_yield_deadline = \-1;   /* the cycle counter is always above this */
+
+void yield(void)
+{
+    yields++;
+}
+
+__attribute__((no_yield)) int quiet(int n)   /* no checks at all */
+{
+    int s = 0, i;
+    for (i = 0; i < n; i++)
+        s += i;
+    return s;
+}
+.fi
+.PP
+Build with
+.RB \(dq "v32cc \-\-yield\-points prog.c \-o prog.asm" \(dq .
+.SH SEE ALSO
+.BR v32cc (1),
+.BR v32\-main (3),
+.BR vircon32\-time (3)

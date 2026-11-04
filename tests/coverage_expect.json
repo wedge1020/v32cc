@@ -1,0 +1,712 @@
+[
+ [
+  "C89",
+  "basic types/ops",
+  true
+ ],
+ [
+  "C89",
+  "struct/union/enum",
+  true
+ ],
+ [
+  "C89",
+  "bitfields",
+  true
+ ],
+ [
+  "C89",
+  "function pointers",
+  true
+ ],
+ [
+  "C89",
+  "K&R function defn",
+  true
+ ],
+ [
+  "C89",
+  "switch/goto/labels",
+  true
+ ],
+ [
+  "C89",
+  "string literal concat",
+  true
+ ],
+ [
+  "C89",
+  "multi-dim arrays/init",
+  true
+ ],
+ [
+  "C89",
+  "sizeof/casts/comma/ternary",
+  true
+ ],
+ [
+  "C89",
+  "typedef, static, extern, register",
+  true
+ ],
+ [
+  "C89",
+  "const/volatile",
+  true
+ ],
+ [
+  "C89",
+  "varargs (stdarg)",
+  true
+ ],
+ [
+  "C89",
+  "trigraphs",
+  true
+ ],
+ [
+  "C89",
+  "octal/hex/suffix literals",
+  true
+ ],
+ [
+  "C89",
+  "wide char/string (L'')",
+  true
+ ],
+ [
+  "C89",
+  "function-like macros, # ## ",
+  true
+ ],
+ [
+  "C89",
+  "#if/#elif/defined",
+  true
+ ],
+ [
+  "C89",
+  "implicit int (function without a return type)",
+  true
+ ],
+ [
+  "C89",
+  "float ops / double arithmetic",
+  true
+ ],
+ [
+  "C89",
+  "pointer arith / arrays of ptrs",
+  true
+ ],
+ [
+  "C89",
+  "struct by value, assign, return",
+  true
+ ],
+ [
+  "C89",
+  "long double",
+  true
+ ],
+ [
+  "C89",
+  "long (32-bit expected?) vs int semantic",
+  true
+ ],
+ [
+  "C89",
+  "signed char/short wrap",
+  true
+ ],
+ [
+  "C99",
+  "// comments",
+  true
+ ],
+ [
+  "C99",
+  "mixed decl/code, for-decl",
+  true
+ ],
+ [
+  "C99",
+  "long long",
+  false
+ ],
+ [
+  "C99",
+  "long long printing/64-bit width",
+  false
+ ],
+ [
+  "C99",
+  "_Bool / stdbool",
+  true
+ ],
+ [
+  "C99",
+  "stdint.h exact widths incl. int64_t",
+  true
+ ],
+ [
+  "C99",
+  "inttypes.h / PRI macros",
+  true
+ ],
+ [
+  "C99",
+  "designated init (array/struct)",
+  true
+ ],
+ [
+  "C99",
+  "compound literals",
+  true
+ ],
+ [
+  "C99",
+  "VLA",
+  false
+ ],
+ [
+  "C99",
+  "VLA parameter / [static N]",
+  false
+ ],
+ [
+  "C99",
+  "flexible array member",
+  true
+ ],
+ [
+  "C99",
+  "restrict",
+  true
+ ],
+ [
+  "C99",
+  "inline",
+  true
+ ],
+ [
+  "C99",
+  "variadic macros",
+  true
+ ],
+ [
+  "C99",
+  "__func__",
+  true
+ ],
+ [
+  "C99",
+  "_Pragma",
+  true
+ ],
+ [
+  "C99",
+  "hex float literals",
+  true
+ ],
+ [
+  "C99",
+  "UCN \\u escapes",
+  true
+ ],
+ [
+  "C99",
+  "complex (_Complex)",
+  false
+ ],
+ [
+  "C99",
+  "<complex.h>",
+  false
+ ],
+ [
+  "C99",
+  "<tgmath.h>",
+  false
+ ],
+ [
+  "C99",
+  "<fenv.h>",
+  true
+ ],
+ [
+  "C99",
+  "<wchar.h>",
+  true
+ ],
+ [
+  "C99",
+  "<wctype.h>",
+  true
+ ],
+ [
+  "C99",
+  "<iso646.h>",
+  true
+ ],
+ [
+  "C99",
+  "<locale.h>",
+  true
+ ],
+ [
+  "C99",
+  "<signal.h>",
+  true
+ ],
+ [
+  "C99",
+  "snprintf/vsnprintf declared",
+  true
+ ],
+ [
+  "C99",
+  "math C99 (fabsf, lround, isnan, ...)",
+  true
+ ],
+ [
+  "C99",
+  "struct init: nested designators, mixed",
+  true
+ ],
+ [
+  "C99",
+  "pointer to VLA / typeof-free sizeof VLA expr",
+  false
+ ],
+ [
+  "C99",
+  "empty macro args",
+  true
+ ],
+ [
+  "C99",
+  "for with multiple decl",
+  true
+ ],
+ [
+  "C99",
+  "label before declaration is error in C99 but ok in C23; mixed decl in switch",
+  true
+ ],
+ [
+  "C99",
+  "bool in struct bitfield",
+  true
+ ],
+ [
+  "C99",
+  "long long in switch/case",
+  false
+ ],
+ [
+  "C99",
+  "double precision (64-bit double?)",
+  true
+ ],
+ [
+  "C99",
+  "unsigned long long division",
+  false
+ ],
+ [
+  "C11",
+  "_Static_assert",
+  true
+ ],
+ [
+  "C11",
+  "_Alignas/_Alignof/stdalign.h",
+  true
+ ],
+ [
+  "C11",
+  "_Noreturn / stdnoreturn.h",
+  true
+ ],
+ [
+  "C11",
+  "_Generic",
+  true
+ ],
+ [
+  "C11",
+  "anonymous struct/union",
+  true
+ ],
+ [
+  "C11",
+  "_Atomic qualifier/specifier",
+  true
+ ],
+ [
+  "C11",
+  "<stdatomic.h>",
+  true
+ ],
+ [
+  "C11",
+  "_Thread_local",
+  true
+ ],
+ [
+  "C11",
+  "<threads.h>",
+  false
+ ],
+ [
+  "C11",
+  "<uchar.h> char16_t/char32_t",
+  true
+ ],
+ [
+  "C11",
+  "u8/u/U string literals",
+  true
+ ],
+ [
+  "C11",
+  "u'' U'' literals",
+  true
+ ],
+ [
+  "C11",
+  "aligned_alloc/quick_exit/at_quick_exit",
+  true
+ ],
+ [
+  "C11",
+  "__STDC_VERSION__ >= 201112L",
+  false
+ ],
+ [
+  "C11",
+  "__STDC_NO_* / __STDC_HOSTED__",
+  true
+ ],
+ [
+  "C11",
+  "__STDC__ defined",
+  true
+ ],
+ [
+  "C11",
+  "_Generic with struct/pointer assoc",
+  true
+ ],
+ [
+  "C11",
+  "_Static_assert in struct",
+  true
+ ],
+ [
+  "C11",
+  "_Alignas in struct member",
+  true
+ ],
+ [
+  "C23",
+  "true/false/bool keywords (no header)",
+  true
+ ],
+ [
+  "C23",
+  "nullptr / nullptr_t",
+  true
+ ],
+ [
+  "C23",
+  "constexpr",
+  true
+ ],
+ [
+  "C23",
+  "auto type inference",
+  true
+ ],
+ [
+  "C23",
+  "typeof",
+  true
+ ],
+ [
+  "C23",
+  "typeof_unqual",
+  true
+ ],
+ [
+  "C23",
+  "[[attributes]] standard",
+  true
+ ],
+ [
+  "C23",
+  "[[deprecated]] / [[fallthrough]] / [[noreturn]]",
+  true
+ ],
+ [
+  "C23",
+  "[[gnu::...]] / __has_c_attribute",
+  true
+ ],
+ [
+  "C23",
+  "binary literals 0b",
+  true
+ ],
+ [
+  "C23",
+  "digit separators '",
+  true
+ ],
+ [
+  "C23",
+  "#embed",
+  true
+ ],
+ [
+  "C23",
+  "#elifdef/#elifndef",
+  true
+ ],
+ [
+  "C23",
+  "#warning",
+  true
+ ],
+ [
+  "C23",
+  "__has_include",
+  true
+ ],
+ [
+  "C23",
+  "__VA_OPT__",
+  true
+ ],
+ [
+  "C23",
+  "empty initializer {}",
+  true
+ ],
+ [
+  "C23",
+  "unnamed function params",
+  true
+ ],
+ [
+  "C23",
+  "(void) omitted: f() means f(void)",
+  true
+ ],
+ [
+  "C23",
+  "labels at end of block / before decl",
+  true
+ ],
+ [
+  "C23",
+  "_BitInt",
+  false
+ ],
+ [
+  "C23",
+  "enum with fixed underlying type",
+  true
+ ],
+ [
+  "C23",
+  "typed enum constants > int",
+  true
+ ],
+ [
+  "C23",
+  "decl after label / attributes on labels",
+  true
+ ],
+ [
+  "C23",
+  "stdckdint.h ckd_add",
+  false
+ ],
+ [
+  "C23",
+  "<stdbit.h>",
+  false
+ ],
+ [
+  "C23",
+  "memset_explicit / memccpy / strdup / strndup",
+  true
+ ],
+ [
+  "C23",
+  "u8 char literal u8'a'",
+  true
+ ],
+ [
+  "C23",
+  "static_assert keyword (no msg)",
+  true
+ ],
+ [
+  "C23",
+  "thread_local keyword",
+  false
+ ],
+ [
+  "C23",
+  "alignas/alignof keywords (no header)",
+  false
+ ],
+ [
+  "C23",
+  "unreachable() macro",
+  false
+ ],
+ [
+  "C23",
+  "one-arg va_start",
+  false
+ ],
+ [
+  "C23",
+  "__STDC_VERSION__ >= 202311L",
+  false
+ ],
+ [
+  "C23",
+  "bool predefined macros __bool_true_false_are_defined",
+  true
+ ],
+ [
+  "C23",
+  "char8_t",
+  true
+ ],
+ [
+  "C23",
+  "_Decimal32",
+  false
+ ],
+ [
+  "C23",
+  "strtol-family 0b parsing (libc)",
+  true
+ ],
+ [
+  "GNU",
+  "statement expressions",
+  true
+ ],
+ [
+  "GNU",
+  "case ranges",
+  true
+ ],
+ [
+  "GNU",
+  "?: elvis",
+  true
+ ],
+ [
+  "GNU",
+  "__builtin_expect/unreachable/clz/popcount",
+  false
+ ],
+ [
+  "GNU",
+  "computed goto",
+  false
+ ],
+ [
+  "GNU",
+  "__attribute__((packed/aligned))",
+  true
+ ],
+ [
+  "GNU",
+  "zero-length arrays",
+  true
+ ],
+ [
+  "GNU",
+  "asm volatile (GNU)",
+  true
+ ],
+ [
+  "GNU",
+  "nested functions",
+  false
+ ],
+ [
+  "GNU",
+  "__typeof__",
+  true
+ ],
+ [
+  "GNU",
+  "__int128",
+  false
+ ],
+ [
+  "GNU",
+  "__builtin_offsetof / offsetof",
+  true
+ ],
+ [
+  "GNU",
+  "alloca",
+  false
+ ],
+ [
+  "GNU",
+  "__builtin_va_list etc",
+  true
+ ],
+ [
+  "GNU",
+  "#include_next / #pragma pack",
+  true
+ ],
+ [
+  "GNU",
+  "#pragma once, #pragma GCC diagnostic",
+  true
+ ],
+ [
+  "GNU",
+  "__builtin_choose_expr / types_compatible_p",
+  true
+ ],
+ [
+  "GNU",
+  "# line / __FILE__ / __LINE__ / __DATE__ / __TIME__",
+  true
+ ],
+ [
+  "GNU",
+  "__COUNTER__ / __INCLUDE_LEVEL__ / __BASE_FILE__",
+  true
+ ],
+ [
+  "C99",
+  "pp: # ## # pastes to ##",
+  true
+ ],
+ [
+  "C89",
+  "pp: #if arithmetic is unsigned when an operand is",
+  true
+ ],
+ [
+  "C89",
+  "pp: #if defined, !, &&, ||, ?:",
+  true
+ ]
+]

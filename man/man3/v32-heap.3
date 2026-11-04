@@ -1,0 +1,137 @@
+.TH V32-HEAP 3 "2026-11-04" "v32cc 20261102-dev" "v32cc hosted C library"
+.SH NAME
+v32_heap_info, v32_set_heap, malloc \- the hosted C library's allocator and its statistics
+.SH SYNOPSIS
+.nf
+.B #include <stdlib.h>
+.sp
+.B void *malloc(size_t n);
+.B void *calloc(size_t count, size_t size);
+.B void *realloc(void *p, size_t n);
+.B void free(void *p);
+.sp
+.B void v32_set_heap(void *start, void *end);
+.B void v32_heap_info(int *start, int *end, int *used, int *free, int *largest);
+.fi
+.SH DESCRIPTION
+The hosted C library
+.RB ( v32cc\-libc (3))
+manages its own heap.
+All sizes in this page are in words, not bytes: a
+.B size_t
+count passed to
+.B malloc
+is a number of words (and, since
+.B sizeof(int)
+is 1, also the number of
+.BR int s).
+.PP
+The heap is a sequence of blocks, each with a header of three words (its
+size, whether it is free, and the block before it).
+A request is served from the smallest free block that is large enough (best
+fit) and the block is split; on
+.B free
+a block is merged with a free neighbour on either side.
+The smallest payload is 2 words:
+.B malloc(0)
+returns a block of 2 words.
+When no block is large enough
+.B malloc
+returns NULL with
+.B errno
+set to
+.BR ENOMEM .
+.SS Where the heap is
+.IP \(bu 3
+On the bare console, or after
+.B v32_set_heap
+has been called: a fixed region of RAM.
+The default is the words from 1048576 (1 M words) up to 3932159 (3.75 M words
+minus one).
+The first megaword of the 4 M-word RAM is for the program's global variables
+and the last quarter megaword for the stack.
+.IP \(bu 3
+Under an operating system kernel (v32nix) and with no region set: the heap
+starts empty at the program break and is grown on demand with
+.BR sbrk (2),
+by at least 4096 words at a time.
+A free block at the end of at least 16384 words is given back, keeping 4096
+words.
+.PP
+.B v32_set_heap
+sets the region
+.RI [ start ,
+.IR end ]
+(inclusive, in words) that
+.B malloc
+hands out.
+Call it before the first
+.BR malloc :
+it forgets every block, so memory allocated before the call must not be
+used or freed afterwards.
+It also selects a fixed region even when there is a kernel.
+.SS v32_heap_info
+Reports the state of the allocator, in words.
+Any argument may be NULL.
+.TP
+.I start
+The first word of the heap.
+.TP
+.I end
+The last word of the heap.
+(With the kernel's
+.BR sbrk ,
+the heap that has been obtained so far; it is empty before the first
+allocation, with
+.I end
+one less than
+.IR start .)
+.TP
+.I used
+The payload words in allocated blocks.
+.TP
+.I free
+The payload words in free blocks.
+.TP
+.I largest
+The payload of the largest free block, which is the biggest
+.B malloc
+that can succeed.
+.PP
+The three-word header of each block is counted in none of these.
+Before the first
+.B malloc
+the heap is one free block.
+The function walks the list of blocks, so it costs one step per block.
+The numbers move by exactly the sizes allocated and freed, and return to
+their starting values when everything has been freed.
+.SH EXAMPLES
+.nf
+#include <stdio.h>
+#include <stdlib.h>
+
+void report(void)
+{
+    int used, free_words, largest;
+
+    v32_heap_info(NULL, NULL, &used, &free_words, &largest);
+    printf("used %d free %d largest %d\\n", used, free_words, largest);
+}
+.fi
+.SH NOTES
+The prototype in
+.B <stdlib.h>
+names a parameter
+.IR free ,
+which hides the function of that name within the prototype only.
+.PP
+This is not the allocator of the stock Vircon32 header
+.IR misc.h ,
+which has its own
+.B malloc
+over the words from 1 M to 3 M\-1; both start at the same address, so a
+program should use only one of them.
+.SH SEE ALSO
+.BR v32cc\-libc (3),
+.BR v32\-main (3),
+.BR vircon32\-misc (3)

@@ -10,9 +10,9 @@ v32as prog.asm                                      # the assembler sees one ord
 
 Linking is done by `v32cc` itself and its result is an ordinary `.asm` file, so no assembler support
 is needed (see `TOOLS.md` for what native assembler objects would need). Every option that only
-affects the link (`-b`, `-e`, `-k`, `--data-base`, `--keep-data`, `--allow-undefined`, `-g`) is given
+affects the link (`-b`, `-e`, `-k`, `--data-base`, `--keep-data`, `--allow-undefined`) is given
 when linking, not to `-c`. Options that affect parsing (`-I`, `-D`, `-U`, `--freestanding`,
-`--null`) belong to `-c`.
+`--null`) belong to `-c`. `-g` and `--emit-hints` are given to both (see "Limits and notes" below and docs/HINTS.md).
 
 Linking an object gives the same `.asm` as compiling its sources together (`tests/run.py` builds every
 test both ways and runs them).
@@ -32,8 +32,9 @@ The code generator never writes a final label or RAM address. It writes a *marke
 `KEY` is the symbol's name, or `~name` for something local to the unit: a `static` function or
 variable, a static local (`name.12`), a compound literal or a string literal.
 
-The code generator picks different instruction sequences for ROM and RAM data (`mov R0, [name]`
-against loading the label and indexing it, because the assembler has no `label+offset`). An
+In `--standard` output the code generator picks different instruction sequences for ROM and RAM data (`mov R0, [name]`
+against loading the label and indexing it, because the stock assembler has no `label+offset`; the default enhanced syntax has it
+and does not care). An
 `extern` declaration says nothing about where the definition lives, so **the declaration decides**: a
 `const`-qualified extern is read-only data, anything else is RAM. The link checks every reference
 against the definition and fails with a message such as
@@ -47,6 +48,7 @@ reported by the link as a mismatch.
 Text, line oriented, UTF-8/ASCII plus the two marker bytes. The first line is `V32O 1`.
 
 ```
+texture FILE | sound FILE                     the #texture / #sound files of the unit, one line each, before the first record
 func KEY FLAGS LINE NREFS NBYTES SRCFILE      then NREFS "ref KEY" lines, then NBYTES of code, "\n"
 var  KEY FLAGS WORDS LINE NREFS HASINIT NCELLS SRCFILE
                                               then NREFS "ref KEY" lines; if HASINIT: "size N" and
