@@ -2,7 +2,21 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261102-dev`; no numbered release is recorded in this file.
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261105-dev`; no numbered release is recorded in this file.
+
+## 2026-11-05 (SC-2, SC-3; version `20261105-dev`)
+
+- **Globals in `-g` (SC-2).** One `;@var NAME loc=global_NAME type=T` per kept global, at the top of the program, outside any function
+  (`loc=__data_base+N` under `--data-after-text`; none with `--pic-data`). Needs the v32as of 2026-11-05 (a variable outside a function
+  lasts to the end of the program; before, the first `;@src -` ended it). A separately compiled object stores the type in an optional
+  `dbgtype` record (flag `g`; docs/OBJECT-FORMAT.md); objects without it still link.
+- **Struct members (SC-3).** `type=struct:TAG:WORDS{x:int@0;y:int@1}` (union likewise; nested aggregates spelled out to depth 6, anonymous
+  members flattened). The `struct:TAG:WORDS` prefix is unchanged, so a reader that stops at `{` still sees the old type.
+- **SC-4** is answered by v32as (`NAME.vbin.sym`). **SC-5** (macro origins) stays a known limit. **SC-1** was done on 2026-11-04.
+- `make version [V=... VDATE=...]` stamps the version everywhere it is written (the header, the man pages, README / NOTES / CHANGES lines);
+  `make showversion` prints it. `install` and `sysinstall` were already there.
+- `tests/debuginfo.py` skips the `# lang c` first line that v32as 20261105 writes to `.debug` / `.vars` (it failed on it), checks globals
+  and struct members (193 checks).
 
 ## 2026-11-04 (release audit)
 

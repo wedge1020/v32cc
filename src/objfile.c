@@ -87,6 +87,7 @@ static void write_var(FILE *fp, Obj *o)
     if (o->is_embedded) *f++ = 'm';
     if (o->is_used) *f++ = 'k';
     if (o->has_fixed_addr) *f++ = 'x';
+    if (opt_debug_info && o->ty) *f++ = 'g';       /* a dbgtype line follows (-g only) */
     *f = 0;
     if (o->init)
         for (c = o->init->cells; c; c = c->next)
@@ -115,6 +116,8 @@ static void write_var(FILE *fp, Obj *o)
     }
     if (o->has_fixed_addr)
         fprintf(fp, "at %ld\n", o->fixed_addr);
+    if (opt_debug_info && o->ty)
+        fprintf(fp, "dbgtype %s\n", o->dbg_type ? o->dbg_type : dbg_type_string(o->ty));
 }
 
 static void write_string(FILE *fp, Obj *o)
@@ -299,7 +302,7 @@ Program *read_object(char *data, const char *name)
         } else if (!strcmp(cmd, "func") || !strcmp(cmd, "var")) {
             int is_func = cmd[0] == 'f';
             char *key = field(&line), *flags = field(&line), *f;
-            int size = 0, nrefs, nbytes = 0, hasinit = 0, ncells = 0;
+            int size = 0, nrefs, nbytes = 0, hasinit = 0, ncells = 0, has_dbgtype = 0;
             o = new_object(key, is_func);
             for (f = flags; *f; f++) {
                 switch (*f) {
@@ -313,6 +316,7 @@ Program *read_object(char *data, const char *name)
                 case 'c': o->is_const_data = 1; break;
                 case 'm': o->is_embedded = 1; break;
                 case 'x': o->has_fixed_addr = 1; break;
+                case 'g': has_dbgtype = 1; break;
                 }
             }
             if (!is_func)
@@ -407,6 +411,13 @@ Program *read_object(char *data, const char *name)
                         bad(&rd, "fixed address");
                     o->fixed_addr = strtol(l2 + 3, NULL, 10);
                 }
+                if (has_dbgtype) {
+                    char *l3 = rd_line(&rd);
+                    if (!l3 || strncmp(l3, "dbgtype ", 8))
+                        bad(&rd, "debug type");
+                    o->dbg_type = xstrdup(l3 + 8);
+                } else
+                    o->dbg_type = "";               /* made without -g: the type is not known */
             }
             s_map_put(&local, key, o);
         } else {
@@ -593,6 +604,8 @@ int split_object(const char *obj, const char *name, Vec *out)
                 p = sr_eol(sr_eol(sr_eol(p)));  /* emb, path, resolved */
             if (strchr(flags, 'x'))
                 p = sr_eol(p);                  /* at */
+            if (strchr(flags, 'g'))
+                p = sr_eol(p);                  /* dbgtype */
         } else if (!strncmp(p, "str ", 4)) {
             x->kind = 's';
             p = sr_eol(sr_eol(p));

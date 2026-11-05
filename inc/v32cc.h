@@ -23,7 +23,7 @@
 #define V32CC_HAVE_REALPATH 1
 #endif
 
-#define V32CC_VERSION "20261104-dev"
+#define V32CC_VERSION "20261105-dev"
 
 typedef struct Type Type;
 typedef struct Node Node;
@@ -327,6 +327,7 @@ int is_const_object(Type *ty);          /* const-qualified (or array of const) *
 Type *get_common_type(Type *a, Type *b);
 char *type_name(Type *t);               /* for diagnostics */
 int type_words(Type *t);                /* size, 1 for void */
+char *dbg_type_string(Type *t);         /* the type= text of a ;@var line (gen.c; docs/DEBUG.md) */
 
 /* -------------------------------------------------------------------- AST */
 
@@ -463,6 +464,7 @@ struct Obj {
     int used;                   /* referenced somewhere (parameters: for -Wunused-argument) */
 
     /* globals */
+    char *dbg_type;             /* -g: the debugger type string of a global ("int", "struct:pt:2{x:int@0;y:int@1}"); "" = not known (an object without it) */
     long addr;                  /* RAM address once laid out */
     int placed;
     char *label;                /* assembler label for functions and ROM data */

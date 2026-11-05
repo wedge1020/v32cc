@@ -60,7 +60,9 @@ end
 
 FLAGS is `-` or letters: `s` static, `h` defined in a header (the same header definition in several
 objects is linked once), `u` the code uses the unsigned divide helper, `k` `__attribute__((used))`, `a` the entry function takes parameters (filled in by `v32_main_args`), `e` the code is in the enhanced syntax (`.local` labels, needs v32as; an object without `e` links into either),
-`t` tentative definition, `c` const data (ROM), `m` embedded file. `ref` lines list what a
+`t` tentative definition, `c` const data (ROM), `m` embedded file, `g` (only with `-g`, on a `var`) a line `dbgtype TEXT` follows the
+record (after `at`): the debugger type of the variable (`int`, `float[4]`, `struct:pt:2{x:int@0;y:int@1}`; docs/DEBUG.md), which the link
+writes into the program's `;@var` line for the global. An object without `g` links as before (the global has no type). `ref` lines list what a
 definition refers to; the link keeps only what is reachable from `main` (and `-k` names and `used`
 functions), exactly as in a one-step build. Embedded files are read at link time from the path
 recorded when the object was compiled (`resolved`), so keep the working directory or use

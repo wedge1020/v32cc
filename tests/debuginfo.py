@@ -86,7 +86,7 @@ int main(int argc, char **argv)
 EXPECT_VARS = {
     "add": [("a", "BP+2", "int"), ("b", "BP+3", "int"), ("c", "BP-1", "int"), ("c2", "BP-2", "int")],
     "shadow": [("n", "BP+2", "int"), ("k", "BP-1", "int"), ("i", "BP-2", "int"), ("k", "BP-3", "int")],
-    "agg": [("p", "BP-2", "struct:P:2"), ("arr", "BP-5", "int[3]"), ("ch", "BP-6", "int"), ("u", "BP-7", "uint"),
+    "agg": [("p", "BP-2", "struct:P:2{x:int@0;y:int@1}"), ("arr", "BP-5", "int[3]"), ("ch", "BP-6", "int"), ("u", "BP-7", "uint"),
             ("f", "BP-8", "float"), ("q", "BP-9", "ptr")],
     "main": [("argc", "BP-1", "int"), ("argv", "BP-2", "ptr")],
 }
@@ -124,7 +124,9 @@ def well_formed(name, text):
             if not re.match(r"^;@src (-|.+:\d+)$", l):
                 return False, "bad ;@src: " + l
         elif l.startswith(";@var "):
-            m = re.match(r"^;@var (\w+) loc=(BP[+-]\d+) type=(\S+)$", l)
+            # a local: loc=BP+n; a global (SC-2, outside any function): loc=global_NAME / __data_base+N, type= may be missing
+            m = re.match(r"^;@var (\w+) loc=(BP[+-]\d+) type=(\S+)$", l) or \
+                re.match(r"^;@var ([\w.$]+) loc=(global_[\w.$]+|__data_base\+\d+)( type=(\S+))?$", l)
             if not m:
                 return False, "bad ;@var: " + l
         elif l.startswith(";@scope "):
@@ -318,7 +320,7 @@ if V32AS:
     r = run([V32AS, "-g", asmf, "-o", vb])
     check("v32as -g accepts the markers", r.returncode == 0 and os.path.exists(vb + ".debug"), r.stdout[-300:])
     if os.path.exists(vb + ".debug"):
-        lines = [l.split(",") for l in open(vb + ".debug").read().strip().split("\n")]
+        lines = [l.split(",") for l in open(vb + ".debug").read().strip().split("\n") if not l.startswith("#")]
         names = {l[3] for l in lines if len(l) > 3}
         check("v32as -g names the functions (and not their .local labels)", {"add", "shadow", "agg", "main"} <= names and
               not any("__" in n and n.startswith(("add", "shadow", "agg", "main")) for n in names), str(sorted(names)))
@@ -335,8 +337,10 @@ if V32AS:
     if os.path.exists(rv + ".vars"):
         spans = {}                      # function -> [first start, last end]
         order = []
-        for l in open(rv + ".vars").read().strip().split("\n"):
+        for l in [x for x in open(rv + ".vars").read().strip().split("\n") if not x.startswith("#")]:
             f = l.split(",")
+            if f[0] == "var" and len(f) == 8:       # a global (SC-2): no function column, lives to the end of the program
+                continue
             if f[0] in ("var", "scope"):
                 lo, hi, fn = int(f[1], 16), int(f[2], 16), f[-1]
                 if fn not in spans:
@@ -346,6 +350,10 @@ if V32AS:
         check("ranges: the variables of work, half and main are listed", order == ["work", "half", "main"], str(order))
         check("ranges: the end of each function's variables is <= the next function's first address",
               all(spans[a][1] <= spans[b][0] for a, b in zip(order, order[1:])), str(spans))
+        gl = [l.split(",") for l in open(rv + ".vars").read().split("\n") if l.startswith("var,") and len(l.split(",")) == 8]
+        last_end = max(int(f[2], 16) for f in map(lambda l: l.split(","), open(rv + ".vars").read().split("\n")) if f[0] in ("var", "scope"))
+        check("globals (SC-2): ;@var NAME loc=@ADDR type=T, in scope for the whole program",
+              len(gl) >= 1 and all(f[4].startswith("@0x") and int(f[2], 16) == last_end for f in gl), str(gl[:3]))
 if V32OPT:
     for lvl in ("-O1", "-O2", "-O3"):
         hp = os.path.join(WORK, "dbgcase_opt.asm")

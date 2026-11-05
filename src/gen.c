@@ -1531,8 +1531,33 @@ static void dbg_src(Node *n)
     buf_printf(out, ";@src %s:%d\n", f, n->line);
 }
 
-/* The type of a variable as the debugger is told: int uint float bool ptr, T[N], struct:TAG:WORDS, union:TAG:WORDS */
-static void dbg_type(Type *t, Buf *b)
+/* The type of a variable as the debugger is told: int uint float bool ptr, T[N], and for a struct or union
+ * struct:TAG:WORDS{NAME:TYPE@OFFSET;NAME:TYPE@OFFSET} / union:TAG:WORDS{...} (SC-3; the members of an anonymous member are
+ * listed as the enclosing type's own, an offset is in words from the start; ';' because the .vars file is comma separated).
+ * A nested aggregate is spelled out to a depth of DBG_DEPTH, deeper ones give only TAG:WORDS. */
+#define DBG_DEPTH 6
+
+static void dbg_type_depth(Type *t, Buf *b, int depth);
+
+static void dbg_members(Type *t, int base, int depth, Buf *b, int *first)
+{
+    Member *m;
+    for (m = t->members; m; m = m->next) {
+        if (!m->name || !m->name[0]) {
+            if (m->ty && (m->ty->kind == TY_STRUCT || m->ty->kind == TY_UNION))
+                dbg_members(m->ty, base + m->offset, depth, b, first);     /* C11 anonymous struct / union */
+            continue;
+        }
+        if (!*first)
+            buf_putc(b, ';');
+        *first = 0;
+        buf_printf(b, "%s:", m->name);
+        dbg_type_depth(m->ty, b, depth + 1);
+        buf_printf(b, "@%d", base + m->offset);
+    }
+}
+
+static void dbg_type_depth(Type *t, Buf *b, int depth)
 {
     switch (t->kind) {
     case TY_BOOL:
@@ -1546,7 +1571,7 @@ static void dbg_type(Type *t, Buf *b)
         buf_puts(b, "ptr");
         break;
     case TY_ARRAY:
-        dbg_type(t->base, b);
+        dbg_type_depth(t->base, b, depth);
         if (t->array_len >= 0)
             buf_printf(b, "[%d]", t->array_len);
         else
@@ -1555,6 +1580,12 @@ static void dbg_type(Type *t, Buf *b)
     case TY_STRUCT:
     case TY_UNION:
         buf_printf(b, "%s:%s:%d", t->kind == TY_STRUCT ? "struct" : "union", t->tag && t->tag[0] ? t->tag : "-", t->size);
+        if (t->members && !t->is_incomplete && depth < DBG_DEPTH) {
+            int first = 1;
+            buf_putc(b, '{');
+            dbg_members(t, 0, depth, b, &first);
+            buf_putc(b, '}');
+        }
         break;
     case TY_INT:
         buf_puts(b, t->is_unsigned ? "uint" : "int");    /* char, short, int8_t.. are words of an int type (bits only wraps the value) */
@@ -1563,6 +1594,19 @@ static void dbg_type(Type *t, Buf *b)
         buf_puts(b, "int");
         break;
     }
+}
+
+static void dbg_type(Type *t, Buf *b)
+{
+    dbg_type_depth(t, b, 0);
+}
+
+char *dbg_type_string(Type *t)
+{
+    Buf b;
+    memset(&b, 0, sizeof b);
+    dbg_type(t, &b);
+    return b.data ? b.data : xstrdup("int");
 }
 
 static void dbg_var(Obj *v)
@@ -2438,8 +2482,27 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
          * --asm-objects are not ours to promise for */
         buf_puts(&pre, opt_asm_objects ? ";@hints 1\n" : ";@hints 1 abi=caller-save\n");
     }
-    if (opt_debug_info)                 /* the source language, and no source for the startup code (docs/DEBUG.md) */
+    if (opt_debug_info) {               /* the source language, and no source for the startup code (docs/DEBUG.md) */
         buf_puts(&pre, ";@lang c\n;@src -\n");
+        /* SC-2: the globals, one ;@var each outside any function (v32as keeps them to the end of the program).  The location is
+         * the assembly symbol, so v32as -D global_NAME=ADDR and the link's layout are followed; under --data-after-text it is
+         * __data_base+N; with --pic-data an address is a data relocation and none is written. */
+        if (!opt_pic_data) {
+            for (i = 0; i < im->ram.len; i++) {
+                Obj *o = im->ram.data[i];
+                const char *ty = o->dbg_type ? o->dbg_type : (o->dbg_type = dbg_type_string(o->ty));
+                if (!o->name || !o->name[0] || !o->label)
+                    continue;
+                if (opt_data_after_text && !o->has_fixed_addr)
+                    buf_printf(&pre, ";@var %s loc=__data_base+%ld", o->name, o->addr);
+                else
+                    buf_printf(&pre, ";@var %s loc=%s", o->name, o->label);
+                if (ty[0])
+                    buf_printf(&pre, " type=%s", ty);
+                buf_putc(&pre, '\n');
+            }
+        }
+    }
     if (opt_bios) {
         buf_puts(&pre, "; hardware error vector\n");
         buf_printf(&pre, "  call %s\n  wait\n  hlt\n\n", im->error_handler->label);

@@ -9,7 +9,10 @@
 #   make stages       also build bin/v32cpp, bin/v32cc1 and bin/v32ld: the three stages of the compiler as separate
 #                     programs (docs/STAGES.md); `make` alone builds only the all-in-one v32cc
 #   make driver       also build bin/v32cc-driver, the all-in-one's command line running the stages as processes
-#   make version      print the version string (V32CC_VERSION in inc/v32cc.h, what `v32cc --version` prints)
+#   make version      stamp a version everywhere it is written (V32CC_VERSION in inc/v32cc.h, the .TH line of every man page, the
+#                     lines of README.md, NOTES.md and CHANGES.md that name it) and print it:
+#                         make version V=20261105-dev [VDATE=2026-11-05]     (default: today's date + -dev)
+#   make showversion  only print the version string (what `v32cc --version` prints)
 #   make clean        remove build/ and bin/, __pycache__ directories and editor leftovers
 #
 # Checking (the tests need python3; the ones marked * also need the stock `assemble` and the `vrun` tool, see below)
@@ -438,7 +441,17 @@ sysuninstall: man-uninstall
 
 # ---- housekeeping --------------------------------------------------------------------
 
+V     ?= $(shell date +%Y%m%d)-dev
+VDATE ?= $(shell date +%Y-%m-%d)
 version:
+	@sed -i 's/^\(#define V32CC_VERSION \)"[^"]*"/\1"$(V)"/' inc/v32cc.h
+	@sed -i '1s/^\(\.TH [^"]*\)"[^"]*" "v32cc [^"]*"/\1"$(VDATE)" "v32cc $(V)"/' $(MANPAGES)
+	@sed -i '/`v32cc --version` prints/s/[0-9]\{8\}-dev/$(V)/' README.md
+	@sed -i '/The version string is/s/[0-9]\{8\}-dev/$(V)/' NOTES.md
+	@sed -i '/V32CC_VERSION. in .inc\/v32cc.h.) is/s/[0-9]\{8\}-dev/$(V)/' CHANGES.md
+	@echo $(V)
+
+showversion:
 	@echo $(VERSION)
 
 clean:
@@ -453,4 +466,4 @@ archive:
 	    '*.patch' '*~' '.*.sw[op]' '*.o' '*.d'
 
 .PHONY: covtest FORCE all compiler stages driver stagetest hintstest debugtest optexec libc debug vrun check test selfhost memtest molay card \
-        difftest smoke mancheck man-install man-uninstall version install uninstall sysinstall sysuninstall clean archive
+        difftest smoke mancheck man-install man-uninstall version showversion install uninstall sysinstall sysuninstall clean archive
