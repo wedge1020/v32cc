@@ -6,6 +6,7 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 
 ## 2026-11-05 (SC-2, SC-3; version `20261105-dev`)
 
+- **Headers and libc beside the program, also for a moved install.** v32cc already looked for `inc/` and `../inc/` next to the executable. It now also tries `../Vircon32/v32tools/include/v32cc` (with `hosted/` and `vircon32/`) and, for `--hosted`, `../Vircon32/v32tools/library/v32cc/libc*.v32a`: the layout `make sysinstall` writes, so an install moved to another prefix still works. On Windows the executable's directory comes from `GetModuleFileNameA` and both `/` and `\` separate it (not compiled here). Checked on Linux: `make sysinstall PREFIX=/opt/x DESTDIR=...` moved elsewhere compiles with `<video.h>` and `--hosted`. `make test` needs `vrun`/`assemble` and was not run.
 - **Globals in `-g` (SC-2).** One `;@var NAME loc=global_NAME type=T` per kept global, at the top of the program, outside any function
   (`loc=__data_base+N` under `--data-after-text`; none with `--pic-data`). Needs the v32as of 2026-11-05 (a variable outside a function
   lasts to the end of the program; before, the first `;@src -` ended it). A separately compiled object stores the type in an optional

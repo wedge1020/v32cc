@@ -10,6 +10,9 @@
 #ifdef __APPLE__
 #include <mach-o/dyld.h>
 #endif
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 /* V32CC_STAGE selects what this program is (docs/STAGES.md):
  *   0 v32cc   everything in one process (the default)
@@ -238,6 +241,10 @@ static char *dir_of_path(const char *path)
     memcpy(buf, path, n);                   /* (strncpy would zero-fill all 4096 words: ~65 K cycles on the console) */
     buf[n] = 0;
     slash = strrchr(buf, '/');
+#ifdef _WIN32
+    if (strrchr(buf, '\\') && (!slash || strrchr(buf, '\\') > slash))
+        slash = strrchr(buf, '\\');
+#endif
     if (!slash)
         return xstrdup(".");
     if (slash == buf)
@@ -254,6 +261,13 @@ static char *exe_dir(const char *argv0)
     if (n > 0) {
         buf[n] = 0;
         return dir_of_path(buf);
+    }
+#endif
+#ifdef _WIN32
+    {
+        DWORD wn = GetModuleFileNameA(NULL, buf, (DWORD)sizeof buf);
+        if (wn > 0 && wn < sizeof buf)
+            return dir_of_path(buf);
     }
 #endif
 #ifdef __APPLE__
@@ -914,7 +928,7 @@ int main(int argc, char **argv)
         const char *name = opt_asm_standard ? "libc-std.v32a" : "libc.v32a";
         if (hosted_libc)
             name = xformat(opt_asm_standard ? "libc-%s-std.v32a" : "libc-%s.v32a", hosted_libc);
-        char *cand[3];
+        char *cand[4];
         int c;
         if (!null_given)
             opt_null_value = 0;
@@ -924,7 +938,8 @@ int main(int argc, char **argv)
 #ifdef V32CC_LIBDIR
         cand[2] = xformat("%s/%s", V32CC_LIBDIR, name);   /* installed apart from the binary */
 #endif
-        for (c = 0; c < 3 && !lib; c++) {
+        cand[3] = xformat("%s/../Vircon32/v32tools/library/v32cc/%s", dir, name);
+        for (c = 0; c < 4 && !lib; c++) {
             if (!cand[c])
                 continue;
             FILE *t = fopen(cand[c], "r");
@@ -948,12 +963,14 @@ int main(int argc, char **argv)
 #ifdef V32CC_INCDIR
         cpp_add_include_path(V32CC_INCDIR, 1);
 #endif
+        cpp_add_include_path(xformat("%s/../Vircon32/v32tools/include/v32cc", dir), 1);   /* the install layout, moved */
         if (opt_hosted) {
             cpp_add_include_path(xformat("%s/inc/hosted", dir), 1);
             cpp_add_include_path(xformat("%s/../inc/hosted", dir), 1);
 #ifdef V32CC_INCDIR
             cpp_add_include_path(V32CC_INCDIR "/hosted", 1);
 #endif
+            cpp_add_include_path(xformat("%s/../Vircon32/v32tools/include/v32cc/hosted", dir), 1);
         }
         if (!opt_freestanding) {
             /* the headers of the stock Vircon32 tools, as `compile` has them */
@@ -962,6 +979,7 @@ int main(int argc, char **argv)
 #ifdef V32CC_INCDIR
             cpp_add_include_path(V32CC_INCDIR "/vircon32", 1);
 #endif
+            cpp_add_include_path(xformat("%s/../Vircon32/v32tools/include/v32cc/vircon32", dir), 1);
         }
     }
 
