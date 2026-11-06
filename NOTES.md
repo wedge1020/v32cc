@@ -70,6 +70,6 @@ The current state of the project. The dated history is in [CHANGES.md](CHANGES.m
 ## Tools the tests use
 
 `assemble` and `compile` (stock, ComputerSoftware/DevelopmentTools; `SDL.h` is only used for the base path, a 5-line stub header
-builds them; build only the files `CMakeLists.txt` lists), `vrun` (`make vrun CS=...`, `tools/build-vrun.sh`), `packrom`, `v32sim`,
+builds them; build only the files `CMakeLists.txt` lists), `vrun` (v32sim's, `make vrun CS=...`), `packrom`, `v32sim`,
 `v32as`. Build: `make` (compiler and C library; `make check` is the cheap self-test). Tests: `tests/run.py <assemble> <vrun> <v32cc> <workdir>`
 (see README.md).

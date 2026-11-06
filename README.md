@@ -89,8 +89,8 @@ tests/difftest.py STOCKBIN VRUN V32CC WORKDIR tests/stock/*.c   # against the st
 ```
 
 `make test` takes `ASSEMBLE=`, `VRUN=` and `V32AS=` (see the Makefile). `ASSEMBLE` is the stock `assemble` (it builds without SDL if
-`SDL.h` is stubbed, it only uses it for the base path) and `VRUN` is built by `make vrun CS=/path/to/ComputerSoftware` into
-`build/vrun` ([tools/build-vrun.sh](tools/build-vrun.sh) compiles [tools/vrun.cpp](tools/vrun.cpp) against the ComputerSoftware sources).
+`SDL.h` is stubbed, it only uses it for the base path) and `VRUN` is v32sim's `vrun` (`tools/oracle/bin/vrun`, a wrapper over its one headless runner `v32orun`; v32cc keeps no runner of its own):
+`make vrun CS=/path/to/ComputerSoftware` builds v32sim's oracle tools through `V32SIM_HOME` (default `../v32sim`).
 The Makefile sets `PYTHONDONTWRITEBYTECODE`, so running the tests leaves no `__pycache__` behind.
 
 ## More

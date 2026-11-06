@@ -25,7 +25,7 @@
 #                     man -l when they are installed)
 #   make test *       run the self-checking programs (tests/run.py) and the link diagnostics
 #   make smoke        compile a hello world with --hosted (output only, nothing is run)
-#   make vrun         build the vrun console runner into build/vrun:  make vrun CS=/path/to/ComputerSoftware
+#   make vrun         build v32sim's oracle tools (vrun = v32orun --compat=vrun):  make vrun CS=/path/to/ComputerSoftware
 #   make optexec *    run tests/c through v32opt at several levels (V32OPT=/path/to/v32opt)
 #   make selfhost *   v32cc built by v32cc compiles its own sources on the console (V32AS=...)
 #   make memtest *    the stages inside the heap of a v32nix process slot (docs/MEMORY.md; V32AS=...)
@@ -45,7 +45,7 @@
 #
 # Layout:  src/ compiler sources   libc/ the C library (C, built by v32cc itself)
 #          inc/ headers (stock Vircon32, freestanding, inc/hosted for --hosted)
-#          tests/ regression tests   tools/ vrun and helper scripts   docs/ design notes
+#          tests/ regression tests   tools/ helper scripts   docs/ design notes
 #          build/ objects and dependency files (made on demand)   bin/ the finished compiler
 #
 # The compiler finds its headers and C library relative to its own location
@@ -63,7 +63,7 @@
 # stdint.h and string.h would shadow the host's.
 #
 # Requires: a C99 compiler and make. Python 3 for the tests, plus the stock
-# `assemble` and the `vrun` tool (make vrun; see tools/build-vrun.sh).
+# `assemble` and the `vrun` tool (make vrun: v32sim's oracle tools).
 
 PROJ     = v32cc
 ARCH    := $(shell uname -m)
@@ -115,11 +115,13 @@ PYTHON  ?= python3
 
 # Tools the tests drive. Set these on the command line or in the environment:
 #   ASSEMBLE  the stock Vircon32 assembler (`assemble`)
-#   VRUN      tools/vrun, built by `make vrun CS=/path/to/ComputerSoftware`
+#   VRUN      v32sim's vrun (a thin wrapper over its v32orun): `make vrun CS=/path/to/ComputerSoftware` builds v32sim's
+#             oracle tools; V32SIM_HOME names the v32sim tree (default: ../v32sim, ../v32sim-project, ~/share/v32sim)
 #   V32AS     a v32as binary: with it the tests also build in the enhanced syntax
 #   WORK      scratch directory for test output
 ASSEMBLE ?= assemble
-VRUN     ?= $(BUILD)/vrun
+V32SIM_HOME ?= $(firstword $(wildcard ../v32sim ../v32sim-project $(HOME)/share/v32sim))
+VRUN     ?= $(firstword $(wildcard $(V32SIM_HOME)/tools/oracle/bin/vrun) vrun)
 V32AS    ?= $(firstword $(wildcard ../v32as/bin/v32as))
 WORK     ?= $(BUILD)/work
 CS       ?=
@@ -242,16 +244,15 @@ $(BUILD)/libc/standard/%.v32o: libc/%.c $(V32CC) $(LIBC_HDRS) $(wildcard libc/*.
 #
 # `make test` needs the stock assembler and vrun:
 #     make test ASSEMBLE=/path/to/assemble VRUN=/path/to/vrun [V32AS=bin/v32as]
-# (`make vrun CS=/path/to/ComputerSoftware` builds vrun into build/vrun.)
+# (`make vrun CS=/path/to/ComputerSoftware` builds v32sim's oracle tools, vrun among them.)
 # The remaining targets name the scripts they run; see README.md and tests/*.py.
 
-# the vrun console runner (tools/vrun.cpp against the ComputerSoftware sources)
-vrun: $(BUILD)/vrun
-
-$(BUILD)/vrun: tools/vrun.cpp tools/build-vrun.sh
+# the vrun console runner: v32cc has none of its own; it is v32sim's v32orun under vrun's command line
+vrun:
 	@test -n "$(CS)" || { echo "make vrun: set CS=/path/to/ComputerSoftware"; exit 2; }
-	@mkdir -p $(BUILD)
-	sh tools/build-vrun.sh "$(CS)" $@
+	@test -d "$(V32SIM_HOME)" || { echo "make vrun: v32sim not found; set V32SIM_HOME=/path/to/v32sim"; exit 2; }
+	$(MAKE) -C "$(V32SIM_HOME)" oracle COMPUTERSOFTWARE="$(abspath $(CS))"
+	@echo "vrun: $(V32SIM_HOME)/tools/oracle/bin/vrun"
 
 # the cheap check: the compiler builds, links diagnostics come out right, the stages give the all-in-one's results,
 # the man pages are well formed
