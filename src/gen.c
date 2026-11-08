@@ -1588,7 +1588,12 @@ static void dbg_type_depth(Type *t, Buf *b, int depth)
         }
         break;
     case TY_INT:
-        buf_puts(b, t->is_unsigned ? "uint" : "int");    /* char, short, int8_t.. are words of an int type (bits only wraps the value) */
+        /* char, signed char, unsigned char and int8_t are `char` for the debugger (V32DBG: it shows the code and, when printable, the
+         * character); short and int16_t stay int / uint: they are words of an int type (bits only wraps the value) */
+        if (t->spell == SP_CHAR || t->bits == 8)
+            buf_puts(b, "char");
+        else
+            buf_puts(b, t->is_unsigned ? "uint" : "int");
         break;
     default:                            /* enum, void */
         buf_puts(b, "int");

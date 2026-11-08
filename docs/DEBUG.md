@@ -41,8 +41,8 @@ result. The instructions are those of a build without `-g` (a test checks it); `
   the length is unknown); `struct:TAG:WORDS{NAME:TYPE@OFFSET;NAME:TYPE@OFFSET}` / `union:TAG:WORDS{...}` (`-` for no tag; **SC-3**: the
   members in declaration order, each with its type and its offset in words from the start of the struct; the members of an anonymous
   struct or union are listed as the enclosing type's own; a nested aggregate is spelled out to a depth of 6, then only
-  `TAG:WORDS`; `;` separates members because the `.vars` file is comma separated). `char`, `short`, `__int8` and enums are `int` /
-  `uint`: they are words, and the value is kept wrapped. A `type=` the debugger does not know is shown as raw words, but the *size*
+  `TAG:WORDS`; `;` separates members because the `.vars` file is comma separated). `char` (plain, `signed`, `unsigned`, and `__int8`/`int8_t`/`uint8_t`) is
+  `char` (V32DBG-SPEC `type=char`: v32sim shows `65 'A'`); `short`, `__int16` and enums are `int` / `uint`. All are words, and the value is kept wrapped. A `type=` the debugger does not know is shown as raw words, but the *size*
   of an aggregate is also in this string (the `:WORDS`).
 * **Globals (SC-2)**: one `;@var NAME loc=global_NAME type=T` per global variable, written once, at the top of the program (after
   `;@lang c` and `;@src -`), outside any function: v32as keeps such a variable in scope to the end of the program (it shows in

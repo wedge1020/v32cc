@@ -86,7 +86,7 @@ int main(int argc, char **argv)
 EXPECT_VARS = {
     "add": [("a", "BP+2", "int"), ("b", "BP+3", "int"), ("c", "BP-1", "int"), ("c2", "BP-2", "int")],
     "shadow": [("n", "BP+2", "int"), ("k", "BP-1", "int"), ("i", "BP-2", "int"), ("k", "BP-3", "int")],
-    "agg": [("p", "BP-2", "struct:P:2{x:int@0;y:int@1}"), ("arr", "BP-5", "int[3]"), ("ch", "BP-6", "int"), ("u", "BP-7", "uint"),
+    "agg": [("p", "BP-2", "struct:P:2{x:int@0;y:int@1}"), ("arr", "BP-5", "int[3]"), ("ch", "BP-6", "char"), ("u", "BP-7", "uint"),
             ("f", "BP-8", "float"), ("q", "BP-9", "ptr")],
     "main": [("argc", "BP-1", "int"), ("argv", "BP-2", "ptr")],
 }

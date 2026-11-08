@@ -13,6 +13,10 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
   runs the version, coverage, link-error, symlink, man-page and (with the stages) stage/hints/debug-info tests.
 - Headers and libraries are also looked for in `include/v32cc` and `library/v32cc` beside the program (the Windows
   install layout, moved).
+- **`type=char`** for `char`, `signed char`, `unsigned char` and the 8-bit `__int8` types in `-g` (V32DBG-SPEC lists `char`; v32sim 20261108
+  shows the code and the character). `short`, `__int16` and enums stay `int` / `uint`. `tests/debuginfo.py`: 198 checks. Only the `type=` text
+  changes, never an instruction.
+- `tests/coverage.py`: the `#embed` case names `tests/c/embed_data.bin` relative to the script, not as `/home/claude/v32cc/...` (it failed in any other directory).
 - Version `20261108-dev`.
 
 ## 2026-11-05 (SC-2, SC-3; version `20261105-dev`)

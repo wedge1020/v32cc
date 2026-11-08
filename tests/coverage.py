@@ -112,7 +112,7 @@ p("C23","[[deprecated]] / [[fallthrough]] / [[noreturn]]","[[noreturn]] void f(v
 p("C23","[[gnu::...]] / __has_c_attribute","#ifdef __has_c_attribute\nint x;\n#endif\nint main(void){return 0;}")
 p("C23","binary literals 0b","int main(void){return 0b101;}")
 p("C23","digit separators '","int main(void){return 1'000;}")
-p("C23","#embed","char d[]={\n#embed \"/home/claude/v32cc/tests/c/embed_data.bin\"\n};int main(void){return sizeof d;}")
+p("C23","#embed","char d[]={\n#embed \"" + os.path.join(os.path.dirname(os.path.abspath(__file__)), "c", "embed_data.bin") + "\"\n};int main(void){return sizeof d;}")  # the path of this checkout, not of one machine
 p("C23","#elifdef/#elifndef","#define A\n#ifdef B\n#elifdef A\nint x;\n#endif\nint main(void){return 0;}")
 p("C23","#warning","#warning hi\nint main(void){return 0;}")
 p("C23","__has_include","#if __has_include(<stdio.h>)\nint x;\n#endif\nint main(void){return 0;}")
