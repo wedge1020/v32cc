@@ -2,7 +2,18 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261105-dev`; no numbered release is recorded in this file.
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261108-dev`; no numbered release is recorded in this file.
+
+## 2026-11-08 (version `20261108-dev`)
+
+- **A CMake build** (`CMakeLists.txt`, `cmake/cmake_uninstall.cmake.in`), laid out after v32lua's, alongside the
+  Makefile (the two never share products; build in `build-cmake`, not `build`). It builds the compiler, then the four
+  `libc*.v32a` archives with it; `-DV32CC_BUILD_STAGES=ON` adds `v32cpp`, `v32cc1`, `v32ld` and `v32cc-driver`.
+  Installs as `make sysinstall` does; on Windows (MSYS2/MinGW) under `<Program Files>/Vircon32/v32tools`. `ctest`
+  runs the version, coverage, link-error, symlink, man-page and (with the stages) stage/hints/debug-info tests.
+- Headers and libraries are also looked for in `include/v32cc` and `library/v32cc` beside the program (the Windows
+  install layout, moved).
+- Version `20261108-dev`.
 
 ## 2026-11-05 (SC-2, SC-3; version `20261105-dev`)
 

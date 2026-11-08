@@ -1,7 +1,7 @@
 # v32cc: status and to-do
 
 The current state of the project. The dated history is in [CHANGES.md](CHANGES.md); how the compiler works is in
-[docs/DESIGN.md](docs/DESIGN.md). The version string is `20261105-dev` (`inc/v32cc.h`).
+[docs/DESIGN.md](docs/DESIGN.md). The version string is `20261108-dev` (`inc/v32cc.h`).
 
 ## Status
 

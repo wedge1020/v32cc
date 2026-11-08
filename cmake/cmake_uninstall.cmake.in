@@ -1,0 +1,49 @@
+# ----------------------------------------------------------------------------
+#   `cmake --build <dir> --target uninstall`: removes every file the last
+#   `cmake --install` of this build tree wrote (its install_manifest.txt),
+#   then the v32cc directories that leaves empty -- and v32tools/ (and, on
+#   Linux / macOS, Vircon32/) only if nothing else is left in them, since
+#   v32opt, v32lua, v32c++ and the DevTools share them.
+# ----------------------------------------------------------------------------
+
+set(MANIFEST "@CMAKE_CURRENT_BINARY_DIR@/install_manifest.txt")
+if(NOT EXISTS "${MANIFEST}")
+    message(FATAL_ERROR "Nothing to uninstall: ${MANIFEST} not found (run cmake --install first)")
+endif()
+
+file(STRINGS "${MANIFEST}" FILES)
+foreach(FILE IN LISTS FILES)
+    if(EXISTS "${FILE}" OR IS_SYMLINK "${FILE}")
+        message(STATUS "Removing ${FILE}")
+        file(REMOVE "${FILE}")
+    endif()
+endforeach()
+
+# Deepest first; each only if empty. The header tree has subdirectories.
+set(PREFIX "@CMAKE_INSTALL_PREFIX@")
+set(DIRS "")
+foreach(ROOT "@V32CC_INCLUDE_PATH@")
+    file(GLOB_RECURSE SUB LIST_DIRECTORIES true "${ROOT}/*")
+    list(SORT SUB)
+    list(REVERSE SUB)          # deepest paths sort last
+    list(APPEND DIRS ${SUB} "${ROOT}")
+endforeach()
+list(APPEND DIRS
+        "@V32CC_LIBRARY_PATH@"
+        "${PREFIX}/@V32CC_INSTALL_DOCDIR@"
+        "${PREFIX}/@V32CC_INSTALL_MANROOT@/man1"
+        "${PREFIX}/@V32CC_INSTALL_MANROOT@/man3"
+        "${PREFIX}/@V32CC_TOOLS_ROOT@/include"
+        "${PREFIX}/@V32CC_TOOLS_ROOT@/library"
+        "${PREFIX}/@V32CC_TOOLS_ROOT@/docs"
+        "${PREFIX}/@V32CC_TOOLS_ROOT@"
+        "@V32CC_UNIX_VIRCON32_DIR@")
+foreach(DIR IN LISTS DIRS)
+    if(DIR AND IS_DIRECTORY "${DIR}")
+        file(GLOB LEFT "${DIR}/*")
+        if(NOT LEFT)
+            message(STATUS "Removing empty directory ${DIR}")
+            file(REMOVE_RECURSE "${DIR}")
+        endif()
+    endif()
+endforeach()

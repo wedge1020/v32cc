@@ -63,3 +63,4 @@ dkms.conf
 # make (top-level Makefile)
 /build/
 /bin/
+/build-cmake/

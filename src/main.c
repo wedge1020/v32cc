@@ -928,7 +928,7 @@ int main(int argc, char **argv)
         const char *name = opt_asm_standard ? "libc-std.v32a" : "libc.v32a";
         if (hosted_libc)
             name = xformat(opt_asm_standard ? "libc-%s-std.v32a" : "libc-%s.v32a", hosted_libc);
-        char *cand[4];
+        char *cand[5];
         int c;
         if (!null_given)
             opt_null_value = 0;
@@ -939,7 +939,8 @@ int main(int argc, char **argv)
         cand[2] = xformat("%s/%s", V32CC_LIBDIR, name);   /* installed apart from the binary */
 #endif
         cand[3] = xformat("%s/../Vircon32/v32tools/library/v32cc/%s", dir, name);
-        for (c = 0; c < 4 && !lib; c++) {
+        cand[4] = xformat("%s/library/v32cc/%s", dir, name);   /* the Windows install layout, moved */
+        for (c = 0; c < 5 && !lib; c++) {
             if (!cand[c])
                 continue;
             FILE *t = fopen(cand[c], "r");
@@ -964,6 +965,7 @@ int main(int argc, char **argv)
         cpp_add_include_path(V32CC_INCDIR, 1);
 #endif
         cpp_add_include_path(xformat("%s/../Vircon32/v32tools/include/v32cc", dir), 1);   /* the install layout, moved */
+        cpp_add_include_path(xformat("%s/include/v32cc", dir), 1);   /* the Windows install layout, moved */
         if (opt_hosted) {
             cpp_add_include_path(xformat("%s/inc/hosted", dir), 1);
             cpp_add_include_path(xformat("%s/../inc/hosted", dir), 1);
@@ -971,6 +973,7 @@ int main(int argc, char **argv)
             cpp_add_include_path(V32CC_INCDIR "/hosted", 1);
 #endif
             cpp_add_include_path(xformat("%s/../Vircon32/v32tools/include/v32cc/hosted", dir), 1);
+            cpp_add_include_path(xformat("%s/include/v32cc/hosted", dir), 1);
         }
         if (!opt_freestanding) {
             /* the headers of the stock Vircon32 tools, as `compile` has them */
@@ -980,6 +983,7 @@ int main(int argc, char **argv)
             cpp_add_include_path(V32CC_INCDIR "/vircon32", 1);
 #endif
             cpp_add_include_path(xformat("%s/../Vircon32/v32tools/include/v32cc/vircon32", dir), 1);
+            cpp_add_include_path(xformat("%s/include/v32cc/vircon32", dir), 1);
         }
     }
 
