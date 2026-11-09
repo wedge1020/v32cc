@@ -48,31 +48,39 @@
 #          tests/ regression tests   tools/ helper scripts   docs/ design notes
 #          build/ objects and dependency files (made on demand)   bin/ the finished compiler
 #
-# The compiler finds its headers and C library relative to its own location
-# (<dir>/inc or <dir>/../inc; <dir>/lib or <dir>/../lib), so the layout is:
+# The  compiler finds  its  headers and  C library  relative  to its  own
+# location (<dir>/inc or <dir>/../inc; <dir>/lib or <dir>/../lib), so the
+# layout is:
 #
 #       in the tree             installed (make install: under $(USRLIB))
 #       bin/v32cc               bin/v32cc
 #       bin/lib/libc*.v32a      bin/lib/libc*.v32a
 #       inc/                    inc/
 #
-# bin/lib sits next to the binary, so the in-tree compiler needs no installation to
-# find the library. The install targets keep that tree intact and put a symlink to the
-# binary into a bin directory (the compiler resolves it through /proc/self/exe on
-# Linux). The headers are NOT copied into /usr/local/include, where names such as
-# stdint.h and string.h would shadow the host's.
+# bin/lib  sits next  to the  binary, so  the in-tree  compiler needs  no
+# installation to  find the library.  The install targets keep  that tree
+# intact  and put  a symlink  to  the binary  into a  bin directory  (the
+# compiler resolves it through /proc/self/exe  on Linux). The headers are
+# NOT copied  into /usr/local/include, where  names such as  stdint.h and
+# string.h would shadow the host's.
 #
-# Requires: a C99 compiler and make. Python 3 for the tests, plus the stock
-# `assemble` and the `vrun` tool (make vrun: v32sim's oracle tools).
-
+# Requires: a  C99 compiler and  make. Python 3  for the tests,  plus the
+# stock  `assemble`  and the  `vrun`  tool  (make vrun:  v32sim's  oracle
+# tools).
+#
 PROJ     = v32cc
 ARCH    := $(shell uname -m)
 
-# The one place the version is written is inc/v32cc.h (V32CC_VERSION, printed by `--version`); the man pages carry it in
-# their .TH line and `make mancheck` reports a page that disagrees.  This is a development string, not a release number.
+# The one  place the  version is  written is  inc/v32cc.h (V32CC_VERSION,
+# printed by `--version`);  the man pages carry it in  their .TH line and
+# `make mancheck`  reports a page  that disagrees. This is  a development
+# string, not a release number.
+#
 VERSION := $(shell sed -n 's/^\#define V32CC_VERSION "\(.*\)".*/\1/p' inc/v32cc.h)
 
-# running the tests must not leave __pycache__ directories in the tree (the tests do not need them)
+# running the  tests must not  leave __pycache__ directories in  the tree
+# (the tests do not need them)
+#
 export PYTHONDONTWRITEBYTECODE = 1
 
 CC      ?= gcc
@@ -88,22 +96,29 @@ BUILD    = build
 BIN      = bin
 LIBOUT   = $(BIN)/lib
 
-# Install locations (override on the command line, e.g. `make sysinstall PREFIX=/opt`).
-# DESTDIR is honoured for packaging.
-#   $(SYSBIN)/v32cc                the compiler
-#   $(SYSINC)/                     its headers (stock Vircon32, freestanding, hosted/)
-#   $(SYSLIBD)/                    the C library archives
-# They live under the Vircon32 tools tree, apart from the host's own headers and
-# libraries. The path is compiled into the binary as a fallback after the
-# locations next to the binary, so changing VROOT needs a rebuild (done
-# automatically: the paths are tracked in build/paths.stamp).
+# Install locations (override on the  command line, e.g. `make sysinstall
+# PREFIX=/opt`) DESTDIR is honoured for packaging
+#
+#   $(SYSBIN)/v32cc  the compiler
+#   $(SYSINC)/       its headers (stock Vircon32, freestanding, hosted/)
+#   $(SYSLIBD)/      the C library archives
+#
+# They live  under the  Vircon32 tools  tree, apart  from the  host's own
+# headers  and  libraries.  The  path  is compiled  into  the  binary  as
+# a  fallback  after  the  locations  next to  the  binary,  so  changing
+# VROOT needs  a rebuild  (done automatically: the  paths are  tracked in
+# build/paths.stamp).
+#
 PREFIX  ?= /usr/local
 VROOT   ?= $(PREFIX)/Vircon32/v32tools
 SYSBIN   = $(PREFIX)/bin
 SYSINC   = $(VROOT)/include/$(PROJ)
 SYSLIBD  = $(VROOT)/library/$(PROJ)
 USRLIB  ?= $(HOME)/.local/lib/$(PROJ)
-# Man pages: man/man1/*.1 and man/man3/*.3.  `make install` puts them under USRMAN, `make sysinstall` under MANDIR.
+
+# Man  pages: man/man1/*.1  and  man/man3/*.3. `make  install` puts  them
+# under USRMAN, `make sysinstall` under MANDIR.
+#
 MANDIR  ?= $(PREFIX)/share/man
 USRMAN  ?= $(HOME)/.local/share/man
 MAN1     = $(sort $(wildcard man/man1/*.1))
@@ -113,12 +128,15 @@ MANPAGES = $(MAN1) $(MAN3)
 # Python for the tests
 PYTHON  ?= python3
 
-# Tools the tests drive. Set these on the command line or in the environment:
+# Tools  the  tests drive.  Set  these  on the  command  line  or in  the
+# environment:
+#
 #   ASSEMBLE  the stock Vircon32 assembler (`assemble`)
 #   VRUN      v32sim's vrun (a thin wrapper over its v32orun): `make vrun CS=/path/to/ComputerSoftware` builds v32sim's
 #             oracle tools; V32SIM_HOME names the v32sim tree (default: ../v32sim, ../v32sim-project, ~/share/v32sim)
 #   V32AS     a v32as binary: with it the tests also build in the enhanced syntax
 #   WORK      scratch directory for test output
+#
 ASSEMBLE ?= assemble
 V32SIM_HOME ?= $(firstword $(wildcard ../v32sim ../v32sim-project $(HOME)/share/v32sim))
 VRUN     ?= $(firstword $(wildcard $(V32SIM_HOME)/tools/oracle/bin/vrun) vrun)
@@ -126,7 +144,7 @@ V32AS    ?= $(firstword $(wildcard ../v32as/bin/v32as))
 WORK     ?= $(BUILD)/work
 CS       ?=
 
-# ---- sources -------------------------------------------------------------------------
+# ---- sources ---------------------------------------------------------------
 
 SRCS     = util stages tokenize preprocess type parse_expr parse_grammar parse_decl parse_init \
            parse_stmt parse_atomic lint buildscript link gen objfile main
@@ -134,11 +152,17 @@ OBJS     = $(addprefix $(BUILD)/obj/,$(addsuffix .o,$(SRCS)))
 HDRS     = $(INC)/v32cc.h $(SRC)/parse.h
 DEPS     = $(OBJS:.o=.d)
 
-# the C library for --hosted: libc/*.c compiled by v32cc itself, once per assembly syntax
+# the C library for --hosted: libc/*.c compiled by v32cc itself, once per
+# assembly syntax
+
 LIBC_SRCS    = $(sort $(wildcard libc/*.c))
 LIBC_ALL     = $(basename $(notdir $(LIBC_SRCS)))
-# a bare cartridge draws curses and the terminal itself (curses_term.c, term.c); under v32nix the kernel owns the console and
-# curses writes to the tty (curses_tty.c): the two libraries differ in those three files, no runtime switch
+
+# a bare cartridge  draws curses and the  terminal itself (curses_term.c,
+# term.c); under v32nix the kernel owns  the console and curses writes to
+# the tty (curses_tty.c): the two  libraries differ in those three files,
+# no runtime switch
+#
 LIBC_NAMES   = $(filter-out curses_tty,$(LIBC_ALL))
 LIBC_NIX_NAMES = $(filter-out term curses_term,$(LIBC_ALL))
 LIBC_OBJS    = $(addprefix $(BUILD)/libc/enhanced/,$(addsuffix .v32o,$(LIBC_NAMES)))
@@ -151,7 +175,7 @@ LIBC_A       = $(LIBOUT)/libc.v32a $(LIBOUT)/libc-std.v32a $(LIBOUT)/libc-v32nix
 
 V32CC        = $(BIN)/$(PROJ)
 
-# ---- build ---------------------------------------------------------------------------
+# ---- build -----------------------------------------------------------------
 
 all: compiler libc
 
@@ -166,21 +190,28 @@ $(V32CC): $(OBJS)
 	@mkdir -p $(BIN)
 	$(CC) $(CFLAGS) -o $@ $(OBJS) $(LIBS)
 
-# -MMD -MP: header dependencies are tracked per object (build/obj/*.d), so no header list is kept by hand
+# -MMD -MP:  header dependencies are tracked  per object (build/obj/*.d),
+# so no header list is kept by hand
+#
 $(BUILD)/obj/%.o: $(SRC)/%.c $(HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -iquote $(INC) -MMD -MP -c -o $@ $<
 
 -include $(DEPS)
 
-# ---- the stages as separate programs (docs/STAGES.md) ------------------------------------
-# Every stage is the whole object set with a main.o built for it; the linker drops what its main() cannot reach.
+# ---- the stages as separate programs (docs/STAGES.md) ----------------------
+#
+# Every stage  is the whole  object set with a  main.o built for  it; the
+# linker drops what its main() cannot reach.
+#
 STAGE_BINS   = $(BIN)/v32cpp $(BIN)/v32cc1 $(BIN)/v32ld
 STAGE_OBJS   = $(filter-out $(BUILD)/obj/main.o,$(OBJS))
 
 stages: $(V32CC) $(STAGE_BINS)
 
-# the driver build: v32cc that runs the three stages as processes (for an OS on the console it is compiled by v32cc --hosted)
+# the driver build: v32cc that runs the three stages as processes (for an
+# OS on the console it is compiled by v32cc --hosted)
+#
 driver: $(BIN)/v32cc-driver
 $(BIN)/v32cc-driver: $(BUILD)/stage/main_drv.o $(STAGE_OBJS)
 	@mkdir -p $(BIN)
@@ -240,46 +271,65 @@ $(BUILD)/libc/standard/%.v32o: libc/%.c $(V32CC) $(LIBC_HDRS) $(wildcard libc/*.
 	@mkdir -p $(dir $@)
 	$(V32CC) -c --hosted --null 0 --standard -w $< -o $@
 
-# ---- tests ---------------------------------------------------------------------------
+# ---- tests -----------------------------------------------------------------
 #
 # `make test` needs the stock assembler and vrun:
 #     make test ASSEMBLE=/path/to/assemble VRUN=/path/to/vrun [V32AS=bin/v32as]
-# (`make vrun CS=/path/to/ComputerSoftware` builds v32sim's oracle tools, vrun among them.)
-# The remaining targets name the scripts they run; see README.md and tests/*.py.
-
-# the vrun console runner: v32cc has none of its own; it is v32sim's v32orun under vrun's command line
+#
+# (`make vrun CS=/path/to/ComputerSoftware` builds v32sim's oracle tools,
+# vrun among them.)
+#
+# The  remaining targets  name the  scripts they  run; see  README.md and
+# tests/*.py.
+#
+# the vrun  console runner:  v32cc has  none of its  own; it  is v32sim's
+# v32orun under vrun's command line
+#
 vrun:
 	@test -n "$(CS)" || { echo "make vrun: set CS=/path/to/ComputerSoftware"; exit 2; }
 	@test -d "$(V32SIM_HOME)" || { echo "make vrun: v32sim not found; set V32SIM_HOME=/path/to/v32sim"; exit 2; }
 	$(MAKE) -C "$(V32SIM_HOME)" oracle COMPUTERSOFTWARE="$(abspath $(CS))"
 	@echo "vrun: $(V32SIM_HOME)/tools/oracle/bin/vrun"
 
-# the cheap check: the compiler builds, links diagnostics come out right, the stages give the all-in-one's results,
-# the man pages are well formed
+# the cheap check: the compiler builds, links diagnostics come out right,
+# the the stages give the all-in-one's results, man pages are well formed
+#
 check: all stagetest hintstest debugtest mancheck covtest
 	@mkdir -p $(WORK)/linkerr
 	$(PYTHON) tests/linkerr.py $(V32CC) $(WORK)/linkerr
 	$(PYTHON) tests/symlinks.py $(V32CC) $(WORK)/symlinks
 
-# the stages as a pipeline: byte-identical objects and assembly, same diagnostics (needs no assembler or console)
+# the stages  as a  pipeline: byte-identical  objects and  assembly, same
+# diagnostics (needs no assembler or console)
+#
 stagetest: stages driver
 	@mkdir -p $(WORK)/stages
 	$(PYTHON) tests/stages.py $(BIN) $(WORK)/stages
 
-# the ;@ hints for v32opt (docs/HINTS.md); V32OPT=/path/to/v32opt also runs the optimizer over the result
+# the ;@  hints for  v32opt (docs/HINTS.md);  V32OPT=/path/to/v32opt also
+# runs the optimizer over the result
+#
 V32OPT ?=
 hintstest: stages driver
 	@mkdir -p $(WORK)/hints
 	$(PYTHON) tests/hints.py $(BIN) $(WORK)/hints $(V32OPT)
 
-# the ;@src / ;@var / ;@scope markers of -g (docs/DEBUG.md); V32AS=/path/to/v32as and V32OPT=/path/to/v32opt also run those tools over them
+# the  ;@src   /  ;@var   /  ;@scope   markers  of   -g  (docs/DEBUG.md);
+# V32AS=/path/to/v32as  and V32OPT=/path/to/v32opt  also run  those tools
+# over them
+#
 debugtest: stages driver
 	@mkdir -p $(WORK)/debuginfo
 	$(PYTHON) tests/debuginfo.py $(BIN) $(WORK)/debuginfo "$(V32AS)" "$(V32OPT)"
 
-# the self-checking programs again, each run unoptimized and through v32opt at several levels (compiled with hints, as
-# `-O1` does): the optimizer must not change what they compute, whatever the hints ask of it (docs/HINTS.md).
-# Needs v32opt as well as the tools `make test` needs:  make optexec V32OPT=/path/to/v32opt
+# the  self-checking programs  again,  each run  unoptimized and  through
+# v32opt  at several  levels (compiled  with hints,  as `-O1`  does): the
+# optimizer must not change what they  compute, whatever the hints ask of
+# it (docs/HINTS.md).
+#
+# Needs  v32opt as  well as  the tools  `make test`  needs: make  optexec
+# V32OPT=/path/to/v32opt
+#
 OPTLEVELS ?= -O1,-O2,-O3,-Os,-O3 -floop-unroll-partial
 optexec: all
 	@test -x "$(V32OPT)" || { echo "make optexec: set V32OPT=/path/to/v32opt"; exit 2; }
@@ -289,7 +339,9 @@ optexec: all
 	@mkdir -p $(WORK)/optexec
 	$(PYTHON) tests/optexec.py $(V32CC) $(V32OPT) $(ASSEMBLE) $(VRUN) $(WORK)/optexec "$(OPTLEVELS)" tests/c/t_*.c
 
-# self-checking programs: whole-program and separate builds (and enhanced syntax with V32AS)
+# self-checking programs: whole-program and separate builds (and enhanced
+# syntax with V32AS)
+#
 test: all
 	@command -v $(ASSEMBLE) >/dev/null 2>&1 || test -x "$(ASSEMBLE)" || \
 	    { echo "make test: stock 'assemble' not found; set ASSEMBLE=/path/to/assemble"; exit 2; }
@@ -298,8 +350,11 @@ test: all
 	V32_AS="$(V32AS)" $(PYTHON) tests/run.py $(ASSEMBLE) $(VRUN) $(V32CC) $(WORK)/run
 	$(PYTHON) tests/linkerr.py $(V32CC) $(WORK)/linkerr
 
-# the stages inside the memory of a v32nix process slot (docs/MEMORY.md): v32cpp and v32cc1 run on the console with the
-# heap cut to a budget.  NIX=/path/to/v32nix adds the cases that need its sources (sh.c, the kernel's fs.c).
+# the stages inside the memory of a v32nix process slot (docs/MEMORY.md):
+# v32cpp and  v32cc1 run on  the console with the  heap cut to  a budget.
+# NIX=/path/to/v32nix adds  the cases  that need  its sources  (sh.c, the
+# kernel's fs.c).
+#
 NIX ?= -
 memtest: stages
 	@test -n "$(V32AS)" || { echo "make memtest: set V32AS=/path/to/v32as"; exit 2; }
@@ -307,30 +362,40 @@ memtest: stages
 	@mkdir -p $(WORK)/memtest
 	$(PYTHON) tools/stagemeasure/memtest.py . $(NIX) $(V32AS) $(VRUN) $(WORK)/memtest
 
-# the compiler, built by itself, compiles its own sources on the console (needs v32as, vrun)
+# the compiler, built by itself, compiles  its own sources on the console
+# (needs v32as, vrun)
+#
 selfhost: all
 	@test -n "$(V32AS)" || { echo "make selfhost: set V32AS=/path/to/v32as"; exit 2; }
 	@mkdir -p $(WORK)/selfhost
 	$(PYTHON) tests/selfhost.py $(V32CC) $(V32AS) $(VRUN) $(WORK)/selfhost
 
-# Molay's POSIX example programs (examples/molay) build with the POSIX layer
+# Molay's POSIX  example programs  (examples/molay) build with  the POSIX
+# layer
+#
 molay: all
 	@test -n "$(V32AS)" || { echo "make molay: set V32AS=/path/to/v32as"; exit 2; }
 	@mkdir -p $(WORK)/molay
 	$(PYTHON) tests/molay.py $(V32CC) $(V32AS) $(WORK)/molay
 
-# memory-card file tests (needs V32_PACKROM and V32_BIOS in the environment)
+# memory-card  file   tests  (needs  V32_PACKROM  and   V32_BIOS  in  the
+# environment)
+#
 card: all
 	@mkdir -p $(WORK)/card
 	$(PYTHON) tests/card.py $(V32CC) $(V32AS) $(VRUN) $(WORK)/card
 
-# differential tests against the stock compiler: make difftest STOCKBIN=/dir/with/compile
+# differential   tests  against   the  stock   compiler:  make   difftest
+# STOCKBIN=/dir/with/compile
+#
 difftest: all
 	@test -n "$(STOCKBIN)" || { echo "make difftest: set STOCKBIN= to the stock tools' directory"; exit 2; }
 	@mkdir -p $(WORK)/difftest
 	$(PYTHON) tests/difftest.py $(STOCKBIN) $(VRUN) $(V32CC) $(WORK)/difftest tests/stock/*.c
 
-# smoke test: compile and run nothing, just prove the compiler and library work end to end
+# smoke  test: compile  and  run  nothing, just  prove  the compiler  and
+# library work end to end
+#
 smoke: all
 	@mkdir -p $(WORK)/smoke
 	@printf '#include <stdio.h>\nint main(void) { printf("hello\\n"); return 0; }\n' > $(WORK)/smoke/hello.c
@@ -338,10 +403,11 @@ smoke: all
 	$(V32CC) --hosted --standard $(WORK)/smoke/hello.c -o $(WORK)/smoke/hello-std.asm
 	@echo "smoke: ok ($(WORK)/smoke/hello.asm, hello-std.asm)"
 
-# ---- man pages -----------------------------------------------------------------------
+# ---- man pages -------------------------------------------------------------
 #
-# man/man1/*.1 and man/man3/*.3 are found by wildcard; with none there, man-install does nothing.
-
+# man/man1/*.1 and man/man3/*.3  are found by wildcard;  with none there,
+# man-install does nothing.
+#
 man-install:
 	@if [ -n "$(strip $(MANPAGES))" ]; then \
 	   install -d "$(DESTDIR)$(MANDIR)/man1" "$(DESTDIR)$(MANDIR)/man3"; \
@@ -354,10 +420,15 @@ man-uninstall:
 	@for f in $(MAN1); do rm -f "$(DESTDIR)$(MANDIR)/man1/$$(basename "$$f")"; done
 	@for f in $(MAN3); do rm -f "$(DESTDIR)$(MANDIR)/man3/$$(basename "$$f")"; done
 
-# The lint needs only sh and awk.  Each page must have a .TH line whose section is the one of its directory, the sections NAME,
-# SYNOPSIS and DESCRIPTION, balanced .RS/.RE, .nf/.fi and .EX/.EE, no line starting with an apostrophe (roff takes it for a
-# control line) and nothing but ASCII.  A version in the .TH line of a v32cc page that differs from V32CC_VERSION is
-# reported as a note.  mandoc -Tlint and `man -l` (when groff is there to run it) are run in addition.  It fails when there are no pages.
+# The lint needs  only sh and awk.  Each page must have a  .TH line whose
+# section is  the one of its  directory, the sections NAME,  SYNOPSIS and
+# DESCRIPTION, balanced  .RS/.RE, .nf/.fi  and .EX/.EE, no  line starting
+# with an apostrophe  (roff takes it for a control  line) and nothing but
+# ASCII. A  version in  the .TH line  of a v32cc  page that  differs from
+# V32CC_VERSION is reported  as a note. mandoc -Tlint and  `man -l` (when
+# groff is there to run it) are  run in addition. It fails when there are
+# no pages.
+#
 define MANCHECK_AWK
 function bad(msg) { printf "%s:%d: %s\n", FILENAME, FNR, msg; errors++ }
 FNR == 1 { sect = FILENAME; sub(/^.*\./, "", sect) }
@@ -385,7 +456,9 @@ END {
 endef
 export MANCHECK_AWK
 
-# the language-coverage map (docs/CONFORMANCE.md): fails when a construct starts or stops compiling, so the document gets updated
+# the language-coverage map (docs/CONFORMANCE.md): fails when a construct
+# starts or stops compiling, so the document gets updated
+#
 covtest: compiler
 	$(PYTHON) tests/coverage.py $(BIN)/v32cc --check tests/coverage_expect.json | tail -3
 
@@ -401,11 +474,12 @@ mancheck:
 	 if [ $$status = 0 ]; then echo "mancheck: $(words $(MANPAGES)) pages ok"; else echo "mancheck: FAILED"; fi; \
 	 exit $$status
 
-# ---- install -------------------------------------------------------------------------
+# ---- install ---------------------------------------------------------------
 
-# `make install`: the tree (bin/, bin/lib, inc/) goes to $(USRLIB), a link to the
-# binary into ~/bin (or ~/bin/bin.<arch> when that directory exists, as for v32opt),
-# the man pages into $(USRMAN)
+# `make install`:  the tree  (bin/, bin/lib, inc/)  goes to  $(USRLIB), a
+# link to the binary into  ~/bin (or ~/bin/bin.<arch> when that directory
+# exists, as for v32opt), the man pages into $(USRMAN)
+#
 install: all
 	@install -d "$(USRLIB)/bin" "$(USRLIB)/bin/lib" "$(USRLIB)/inc"
 	install -m 755 $(V32CC) "$(USRLIB)/bin/$(PROJ)"
@@ -423,8 +497,10 @@ uninstall:
 	rm -rf "$(USRLIB)"
 	@$(MAKE) --no-print-directory man-uninstall DESTDIR= MANDIR="$(USRMAN)"
 
-# `make sysinstall`: the compiler to $(SYSBIN), headers to $(SYSINC), library archives to
-# $(SYSLIBD), documentation to $(PREFIX)/share/doc/v32cc, man pages to $(MANDIR). May need sudo.
+# `make   sysinstall`:   the   compiler    to   $(SYSBIN),   headers   to
+# $(SYSINC),   library   archives   to   $(SYSLIBD),   documentation   to
+# $(PREFIX)/share/doc/v32cc, man pages to $(MANDIR). May need sudo.
+#
 sysinstall: all
 	install -d "$(DESTDIR)$(SYSBIN)" "$(DESTDIR)$(SYSINC)" "$(DESTDIR)$(SYSLIBD)" \
 	           "$(DESTDIR)$(PREFIX)/share/doc/$(PROJ)"
@@ -440,16 +516,19 @@ sysuninstall: man-uninstall
 	rm -f "$(DESTDIR)$(SYSBIN)/$(PROJ)"
 	rm -rf "$(DESTDIR)$(SYSINC)" "$(DESTDIR)$(SYSLIBD)" "$(DESTDIR)$(PREFIX)/share/doc/$(PROJ)"
 
-# ---- housekeeping --------------------------------------------------------------------
+# ---- housekeeping ----------------------------------------------------------
 
 V     ?= $(shell date +%Y%m%d)-dev
 VDATE ?= $(shell date +%Y-%m-%d)
+
+# portable in-place edit: 'sed -i.bak' works on both GNU and BSD (macOS) sed
 version:
-	@sed -i 's/^\(#define V32CC_VERSION \)"[^"]*"/\1"$(V)"/' inc/v32cc.h
-	@sed -i '1s/^\(\.TH [^"]*\)"[^"]*" "v32cc [^"]*"/\1"$(VDATE)" "v32cc $(V)"/' $(MANPAGES)
-	@sed -i '/`v32cc --version` prints/s/[0-9]\{8\}-dev/$(V)/' README.md
-	@sed -i '/The version string is/s/[0-9]\{8\}-dev/$(V)/' NOTES.md
-	@sed -i '/V32CC_VERSION. in .inc\/v32cc.h.) is/s/[0-9]\{8\}-dev/$(V)/' CHANGES.md
+	@sed -i.bak 's/^\(#define V32CC_VERSION \)"[^"]*"/\1"$(V)"/' inc/v32cc.h
+	@sed -i.bak '1s/^\(\.TH [^"]*\)"[^"]*" "v32cc [^"]*"/\1"$(VDATE)" "v32cc $(V)"/' $(MANPAGES)
+	@sed -i.bak '/`v32cc --version` prints/s/[0-9]\{8\}-dev/$(V)/' README.md
+	@sed -i.bak '/The version string is/s/[0-9]\{8\}-dev/$(V)/' NOTES.md
+	@sed -i.bak '/V32CC_VERSION. in .inc\/v32cc.h.) is/s/[0-9]\{8\}-dev/$(V)/' CHANGES.md
+	@rm -f inc/v32cc.h.bak $(addsuffix .bak,$(MANPAGES)) README.md.bak NOTES.md.bak CHANGES.md.bak
 	@echo $(V)
 
 showversion:
@@ -459,8 +538,10 @@ clean:
 	@rm -rvf $(BUILD) $(BIN) .*.sw[op] *~ core
 	@find . -name __pycache__ -type d -prune -exec rm -rf {} +
 
-# The sources only: no build products (build/, bin/), no bytecode caches, no editor leftovers, no earlier archive.
-# man/ is included with everything else that is in the tree.
+# The  sources only:  no  build products  (build/,  bin/), no  bytecodee.
+# caches, no editor leftovers, no  earlier archiv man/ is included withe.
+# everything else that is in the tre                                   e.
+#
 archive:
 	@rm -f ../$(PROJ)-project.zip
 	zip -r ../$(PROJ)-project.zip . -x '.git/*' 'build/*' 'bin/*' '__pycache__/*' '*/__pycache__/*' '*.pyc' '*.zip' \
