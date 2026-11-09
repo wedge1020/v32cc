@@ -536,9 +536,13 @@ static void printer_emit(Token *tok, void *ctx)
     Printer *p = ctx;
     FILE *fp = p->fp;
     for (; tok && tok->kind != TK_EOF; tok = tok->next) {
-        File *tf = tok->file ? tok->file : p->cur;
-        int tl = tok->file ? tok->line : p->line;
-        int n;
+        Token *ot = tok;
+        File *tf;
+        int tl, n;
+        while (ot->origin)                      /* a macro expansion sits where the program wrote the macro */
+            ot = ot->origin;
+        tf = ot->file ? ot->file : p->cur;
+        tl = ot->file ? ot->line : p->line;
         if (p->cur && tf && tf->name[0] == '<') {  /* made by the compiler (<built-in>, <command-line>): where we are */
             tf = p->cur;
             tl = p->line;

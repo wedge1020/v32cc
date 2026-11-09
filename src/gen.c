@@ -1520,15 +1520,27 @@ static const char *dbg_file;            /* the last ;@src written in this functi
 static int dbg_line;
 static Node *dbg_body;                  /* the function's own block: its variables need no scope of their own */
 
+/* SC-5: a statement written by a macro belongs to the line that uses the macro, not to the line of the macro's body (which may be
+ * in a header): the outermost invocation is the token the expansion came from (Token.origin), and its line is where the program
+ * says what it means.  A statement with no macro in it has no origin and keeps its own token's line. */
+static Token *dbg_origin(Token *t)
+{
+    while (t && t->origin)
+        t = t->origin;
+    return t;
+}
+
 static void dbg_src(Node *n)
 {
-    const char *f = n->tok && n->tok->file && n->tok->file->name ? n->tok->file->name
+    Token *t = dbg_origin(n->tok);
+    int line = t && t != n->tok ? t->line : n->line;
+    const char *f = t && t->file && t->file->name ? t->file->name
                   : cur_fn && cur_fn->src_file ? cur_fn->src_file : "?";
-    if (dbg_file && dbg_line == n->line && !strcmp(dbg_file, f))
+    if (dbg_file && dbg_line == line && !strcmp(dbg_file, f))
         return;
     dbg_file = f;
-    dbg_line = n->line;
-    buf_printf(out, ";@src %s:%d\n", f, n->line);
+    dbg_line = line;
+    buf_printf(out, ";@src %s:%d\n", f, line);
 }
 
 /* The type of a variable as the debugger is told: int uint float bool ptr, T[N], and for a struct or union

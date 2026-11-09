@@ -75,8 +75,9 @@ archives alike (`docs/OBJECT-FORMAT.md` is unchanged). The stages (`v32cpp | v32
 
 ## Known limits
 
-* A statement that comes from a macro body keeps the body's file and line (the tokens do; the pipeline has no macro origins), so
-  stepping through `TWICE(z);` stops at the macro's line in its header, not at the use. Nothing is lost: the use is the line before.
+* A statement that comes from a macro body takes the file and line of the macro *use* (`gen.c` follows each token's `origin` chain
+  to the outermost token), so stepping through `TWICE(z);` stops at the use, not in the header. A macro that spans several lines
+  maps to the line where its name appears.
 * No register homes (v32cc keeps every variable in the frame; `v32opt` rewrites `loc=` when it promotes).
 * `v32as` before the accompanying fix mistook the `.local` labels of v32cc's default syntax (`__function_main__for_1_start`)
   for new functions in the 4th column of its debug file (the standard syntax was fine). See the v32as note in the delivery.

@@ -269,6 +269,19 @@ r = run([CC, "-g", ln, "-o", os.path.join(WORK, "hashline.asm")], cwd=WORK)
 hl = open(os.path.join(WORK, "hashline.asm")).read()
 check("#line: the file and line go into ;@src", r.returncode == 0 and "\n;@src orig.cpp:100\n" in hl and "\n;@src orig.cpp:102\n" in hl and "hashline.c" not in hl, hl[:300])
 
+# SC-5: a statement that a macro writes belongs to the line that uses the macro, not to the macro's body (here in a header)
+mh = os.path.join(WORK, "macro_hdr.h")
+open(mh, "w").write("#define TWICE(v) \\\n    do { v = v + 1; \\\n         v = v * 2; } while (0)\n#define BUMP total = total + 1\n")
+mc = os.path.join(WORK, "macro_use.c")
+open(mc, "w").write('#include "macro_hdr.h"\nint total;\nint main(void)\n{\n    int z = 3;\n    TWICE(z);\n    BUMP;\n    z = z + 1;\n    return z;\n}\n')
+r = run([CC, "-g", "-S", mc, "-o", os.path.join(WORK, "macro_use.asm")], cwd=WORK)
+ma = open(os.path.join(WORK, "macro_use.asm")).read()
+mlines = [l for l in ma.split("\n") if l.startswith(";@src ") and l != ";@src -"]
+mnums = [l.rsplit(":", 1)[1] for l in mlines if l.rsplit(":", 1)[0].endswith("macro_use.c")]
+check("macros: ;@src names the use, never the header",
+      r.returncode == 0 and "macro_hdr.h" not in ma and len(mnums) == len(mlines) and all(x in mnums for x in ("6", "7", "8")),
+      "\n".join(mlines))
+
 # no ;@ lines at all without -g (and without hints)
 r = run([CC, "--hosted", src, "-o", os.path.join(WORK, "dbgcase0.asm")], cwd=WORK)
 t0 = open(os.path.join(WORK, "dbgcase0.asm")).read()
