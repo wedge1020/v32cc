@@ -23,7 +23,26 @@
 #define F_GETLK   5
 #define F_SETLK   6
 #define F_SETLKW  7
+#define F_RDLCK   0
+#define F_WRLCK   1
+#define F_UNLCK   2
 #define FD_CLOEXEC 1
+
+#ifndef SEEK_SET
+#define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
+#endif
+
+/* five words, in this order: the kernel reads and writes them at the address F_GETLK/F_SETLK/F_SETLKW are given.
+ * Ranges are in words.  l_len 0 = to the end of the file; negative = the range before l_start. */
+struct flock {
+    int   l_type;       /* F_RDLCK, F_WRLCK, F_UNLCK */
+    int   l_whence;     /* SEEK_SET, SEEK_CUR, SEEK_END */
+    off_t l_start;
+    off_t l_len;
+    pid_t l_pid;        /* F_GETLK: the holder of the conflicting lock */
+};
 
 int open(const char *path, int flags, ...);
 int creat(const char *path, mode_t mode);

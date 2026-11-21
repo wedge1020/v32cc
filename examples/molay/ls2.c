@@ -14,6 +14,7 @@ void mode_to_letters(int mode, char str[])
     strcpy(str, "----------");
     if (S_ISDIR(mode)) str[0] = 'd';
     if (S_ISCHR(mode)) str[0] = 'c';
+    if (S_ISFIFO(mode)) str[0] = 'p';
     if (S_ISBLK(mode)) str[0] = 'b';
     if (mode & S_IRUSR) str[1] = 'r';
     if (mode & S_IWUSR) str[2] = 'w';

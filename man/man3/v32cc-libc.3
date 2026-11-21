@@ -431,7 +431,25 @@ must hold an address in the kernel's part of RAM, below 0x100000, and the
 stack pointer must lie in the user window, 0x100000 to 0x180000.
 The numbers are in
 .BR <sys/syscall.h> :
-1 to 23 are v32nix's, 24 to 69 are what the library would like to find.
+1 to 23 are v32nix's, 24 to 69 are what the library would like to find, 70 to 78 are v32nix's again (77 is
+.BR mkfifo ,
+78 is
+.BR flock ).
+.B <sys/file.h>
+gives
+.B flock
+and the
+.B LOCK_*
+values;
+.B <fcntl.h>
+has
+.B struct flock
+(five one-word fields: l_type, l_whence, l_start, l_len, l_pid, ranges in words) for the
+.B F_GETLK / F_SETLK / F_SETLKW
+commands of
+.BR fcntl ;
+.B lockf
+is built on those.
 A kernel that numbers them differently edits only that header.
 A different kernel, or a test, can install its own handler:
 .B void v32_set_syscall(int (*fn)(int n, int a, int b, int c))

@@ -50,7 +50,9 @@ unlink link mkdir close`) works as it is; these are the changes and additions (C
 | `dup2`, `getppid`, `rename`, `rmdir`, `getcwd(buf, size)`, `access(path, mode)`, `umask`, `chmod`, `chown`, `utime`, `symlink`, `readlink`, `truncate`, `ftruncate`, `fsync` | as POSIX |
 | `stat`, `lstat`, `fstat` | fill `struct stat` of `<sys/stat.h>`: `st_dev st_ino st_mode st_nlink st_uid st_gid st_rdev st_size st_atime st_mtime st_ctime st_blksize st_blocks`, one word each; `st_mode` has the `S_IF*` bits and the permission bits |
 | `waitpid(pid, &status, options)` | `pid` -1 = any child, `WNOHANG` = 1 |
-| `fcntl(fd, cmd, arg)` | `F_DUPFD F_GETFD F_SETFD F_GETFL F_SETFL`; `O_NONBLOCK` makes `read` on a terminal return -`EAGAIN` instead of waiting (play_again needs it) |
+| `fcntl(fd, cmd, arg)` | `F_DUPFD F_GETFD F_SETFD F_GETFL F_SETFL`; `O_NONBLOCK` makes `read` on a terminal return -`EAGAIN` instead of waiting (play_again needs it); `F_GETLK` 5, `F_SETLK` 6, `F_SETLKW` 7: `arg` is the address of a `struct flock` of `<fcntl.h>` (five words: `l_type l_whence l_start l_len l_pid`, all in words), results 0 or `-EAGAIN -EINTR -EDEADLK -ENOLCK -EBADF -EINVAL -EFAULT` |
+| `mkfifo(path, mode)` (77), `flock(fd, op)` (78) | v32nix D79: `-EEXIST -EACCES -ENOENT -ENOTDIR -EROFS -ENOSPC` / `-EAGAIN -EINTR -EBADF -EINVAL -ENOLCK`; `LOCK_SH 1 LOCK_EX 2 LOCK_NB 4 LOCK_UN 8` in `<sys/file.h>`. Without a kernel both fail with `ENOSYS` |
+| `lockf(fd, cmd, len)` | no call of its own: the library builds it on `fcntl` record locks (`F_LOCK` = `F_SETLKW`, `F_TLOCK` = `F_SETLK`, `F_ULOCK` = `F_SETLK` with `F_UNLCK`, `F_TEST` = `F_GETLK`; `l_whence` `SEEK_CUR`, `l_start` 0, `l_len` `len`) |
 | `ioctl(fd, req, arg)` | `TCGETS`, `TCSETS(W/F)` with `struct termios` of `<termios.h>`, `TCFLSH`, `TIOCGWINSZ`; `ENOTTY` for anything that is not a terminal (this is how `isatty` knows) |
 | `time`, `gettimeofday(struct timeval *)`, `times` | seconds since 1970 (the RTC, P-E5 there) |
 | `alarm(seconds)`, `setitimer`, `getitimer`, `pause`, `sigaction`, `sigprocmask`, `sigpending`, `sigsuspend`, `sigreturn` | signals 1..31, a set is one word; `struct sigaction` is `{handler, mask, flags, restorer}`; the kernel pushes a frame, calls `handler(sig)` and arranges for it to return to `sa_restorer`, which calls `sigreturn`.  The library sets `sa_restorer` itself.  `SIGALRM` granularity is a frame (1/60 s).  `^C` on the console should deliver `SIGINT` to the foreground process |
@@ -129,7 +131,7 @@ Headers of the C standard library: `assert ctype errno float limits math setjmp 
 gmtime localtime mktime`; no time zones (UTC); `long long` and `double` are 32 bits.
 
 POSIX: `unistd fcntl dirent pwd grp utmp termios signal sys/types sys/stat sys/wait sys/time sys/times sys/select
-sys/ioctl sys/utsname sys/param sys/socket sys/un netinet/in arpa/inet netdb poll pthread strings libgen utime`.
+sys/file sys/ioctl sys/utsname sys/param sys/socket sys/un netinet/in arpa/inet netdb poll pthread strings libgen utime`.
 
 Console extras: `v32term curses v32card`.
 

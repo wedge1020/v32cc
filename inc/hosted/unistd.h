@@ -13,9 +13,15 @@
 #define R_OK 4
 #define W_OK 2
 #define X_OK 1
+#ifndef SEEK_SET
 #define SEEK_SET 0
 #define SEEK_CUR 1
 #define SEEK_END 2
+#endif
+#define F_ULOCK 0
+#define F_LOCK  1
+#define F_TLOCK 2
+#define F_TEST  3
 
 /* descriptors */
 ssize_t read(int fd, void *buf, size_t n);
@@ -30,6 +36,7 @@ char *ttyname(int fd);
 int fsync(int fd);
 int ftruncate(int fd, off_t length);
 int truncate(const char *path, off_t length);
+int lockf(int fd, int cmd, off_t len);
 
 /* files and directories */
 int unlink(const char *path);

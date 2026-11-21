@@ -4,6 +4,10 @@ The dated history of v32cc, newest first. It was kept as "status snapshot" parag
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
 (`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261109-dev` (the 2026-11-09 entry is `-dev` work on top of it); no numbered release is recorded in this file.
 
+## 2026-11-21 (VI-1 .. VI-3 from v32nix, D79)
+
+- **FIFOs, `flock` and record locks in the C library.** `<sys/syscall.h>`: `SYS_mkfifo` 77, `SYS_flock` 78. `mkfifo` calls the kernel (it was an `ENOSYS` stub); new `<sys/file.h>` (`LOCK_SH 1`, `LOCK_EX 2`, `LOCK_NB 4`, `LOCK_UN 8`, `flock`); `<fcntl.h>` has `F_RDLCK 0`, `F_WRLCK 1`, `F_UNLCK 2`, `struct flock` (five one-word fields in the order `l_type l_whence l_start l_len l_pid`, all `int`-sized: the kernel reads five words) and `SEEK_SET/SEEK_CUR/SEEK_END` (guarded, so `<unistd.h>` and `<stdio.h>` agree). `fcntl` takes its third argument as `va_arg(ap, void *)` converted to `int`, so `fcntl(fd, F_SETLK, &lk)` and integer arguments both work. `<unistd.h>`: `F_ULOCK 0`, `F_LOCK 1`, `F_TLOCK 2`, `F_TEST 3`, `lockf`, built on `fcntl` (`l_whence` `SEEK_CUR`, `l_start` 0, `l_len` `len`; `F_TEST` is `F_GETLK` and gives -1/`EACCES` if the answer is not `F_UNLCK`; an unknown command is `EINVAL`). Without a kernel `mkfifo`, `flock` and `lockf` fail with `ENOSYS`. `examples/molay/ls2.c` shows `p` for a FIFO. Test: `tests/c/t_libc_ipc.c` (constants, layout, bare failure, fake kernel). `docs/POSIX.md` and `v32cc-libc(3)` updated. No separate man pages: the tree has none for individual libc calls.
+
 ## 2026-11-09 (version `20261109-dev`)
 
 - **Macro origins in `-g`**: `;@src` for code that comes from a macro body names the file and line of the use (outermost

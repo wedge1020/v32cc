@@ -116,10 +116,43 @@ int fcntl(int fd, int cmd, ...)
     va_list ap;
     int arg;
     va_start(ap, cmd);
-    arg = va_arg(ap, int);
+    arg = (int)va_arg(ap, void *);      /* an integer or the address of a struct flock: one word either way */
     va_end(ap);
     NOKERNEL(-1);
     return CALL(EBADF, SYS_fcntl, fd, cmd, arg);
+}
+
+int flock(int fd, int op)
+{
+    NOKERNEL(-1);
+    return CALL(EBADF, SYS_flock, fd, op, 0);
+}
+
+/* lockf: record locks on the file's current offset, on top of fcntl (the kernel needs nothing more) */
+int lockf(int fd, int cmd, off_t len)
+{
+    struct flock lk;
+    int req;
+    lk.l_whence = SEEK_CUR;
+    lk.l_start = 0;
+    lk.l_len = len;
+    lk.l_pid = 0;
+    switch (cmd) {
+    case F_LOCK:  req = F_SETLKW; lk.l_type = F_WRLCK; break;
+    case F_TLOCK: req = F_SETLK;  lk.l_type = F_WRLCK; break;
+    case F_ULOCK: req = F_SETLK;  lk.l_type = F_UNLCK; break;
+    case F_TEST:  req = F_GETLK;  lk.l_type = F_WRLCK; break;
+    default:
+        errno = EINVAL;
+        return -1;
+    }
+    if (fcntl(fd, req, &lk) < 0)
+        return -1;
+    if (cmd == F_TEST && lk.l_type != F_UNLCK) {
+        errno = EACCES;
+        return -1;
+    }
+    return 0;
 }
 
 int ioctl(int fd, int request, ...)
@@ -151,7 +184,7 @@ int chown(const char *path, uid_t uid, gid_t gid)   { NOKERNEL(-1); return CALL(
 int chmod(const char *path, mode_t mode)            { NOKERNEL(-1); return CALL(ENOENT, SYS_chmod, path, mode, 0); }
 int fchmod(int fd, mode_t mode)                     { (void)fd; (void)mode; errno = ENOSYS; return -1; }
 int mkdir(const char *path, mode_t mode)            { NOKERNEL(-1); return CALL(EEXIST, SYS_mkdir, path, mode, 0); }
-int mkfifo(const char *path, mode_t mode)           { (void)path; (void)mode; errno = ENOSYS; return -1; }
+int mkfifo(const char *path, mode_t mode)           { NOKERNEL(-1); return CALL(ENOENT, SYS_mkfifo, path, mode, 0); }
 mode_t umask(mode_t mask)                           { if (!__v32_have_kernel()) return 022; return (mode_t)SYS(SYS_umask, mask, 0, 0); }
 int rename(const char *from, const char *to);       /* stdio.c: also the kernel's when there is one: see below */
 int utime(const char *path, const struct utimbuf *t) { NOKERNEL(-1); return CALL(ENOENT, SYS_utime, path, t, 0); }
