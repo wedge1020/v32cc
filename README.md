@@ -12,7 +12,7 @@ v32cc a.v32o b.v32o libx.v32a -o game.asm
 v32as game.asm                           # -> game.vbin
 ```
 
-`v32cc --version` prints `20261109-dev`, a development string: it is defined once, as `V32CC_VERSION` in `inc/v32cc.h`
+`v32cc --version` prints `20261121-dev`, a development string: it is defined once, as `V32CC_VERSION` in `inc/v32cc.h`
 (`make version` prints it, and `make mancheck` compares it with the man pages). `make` with no target builds; the Makefile's
 header comment lists every target (`make check`, `make test`, `make install`, `make sysinstall`, `make archive`, ...).
 

@@ -2,7 +2,7 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261109-dev` (the 2026-11-09 entry is `-dev` work on top of it); no numbered release is recorded in this file.
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261121-dev` (the 2026-11-09 entry is `-dev` work on top of it); no numbered release is recorded in this file.
 
 ## 2026-11-21 (VI-1 .. VI-3 from v32nix, D79)
 
