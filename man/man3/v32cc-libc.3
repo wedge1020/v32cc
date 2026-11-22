@@ -1,4 +1,4 @@
-.TH V32CC-LIBC 3 "2026-11-21" "v32cc 20261121-dev" "v32cc hosted C library"
+.TH V32CC-LIBC 3 "2026-11-22" "v32cc 20261122-dev" "v32cc hosted C library"
 .SH NAME
 v32cc\-libc \- the C library that v32cc links with \-\-hosted
 .SH SYNOPSIS
@@ -297,9 +297,8 @@ POSIX:   <regex.h>  <glob.h>  <fnmatch.h>  <dlfcn.h>  <langinfo.h>  <iconv.h>
 Consequently there are no wide characters or multibyte conversion
 functions
 .RB ( MB_CUR_MAX
-is 1), no floating-point environment, no complex numbers and no real
-threads, sockets, memory mapping or System V IPC (the socket and thread
-functions exist as stubs, see below).
+is 1), no floating-point environment, no complex numbers, no memory mapping and no System V IPC.
+Threads and sockets need the v32nix kernel (see below).
 .PP
 Also absent from the headers that do exist:
 .IP \(bu 3
@@ -395,13 +394,41 @@ is used, and
 must be used in the form
 .BR "if (setjmp(env) == 0)" .
 .IP \(bu 3
+.B <pthread.h>
+is built on v32nix's thread calls: threads, joins, mutexes, condition
+variables (with
+.BR pthread_cond_timedwait ),
+.BR pthread_once ;
+.B errno
+is per thread, and once a second thread exists the library locks
+.B malloc
+and its relatives, each
+.BR FILE ,
+and curses.
+On a bare console
 .B pthread_create
 fails with
-.BR EAGAIN ;
-mutexes are plain flags that never block; condition variables return at
-once.
-Every socket function fails with
-.BR ENOSYS .
+.BR EAGAIN .
+Not provided: cancellation, thread-specific keys,
+.BR pthread_kill ,
+.BR sigwait ,
+mutex attributes, read-write locks, barriers and spin locks.
+.B strtok ,
+.B localtime ,
+.B rand
+and
+.B getenv
+are not made safe for threads.
+The socket functions reach the v32nix kernel
+.RB ( AF_UNIX
+and loopback
+.BR AF_INET ,
+streams and datagrams; every length is in words) and fail with
+.B ENOSYS
+on a bare console;
+.B gethostbyname
+reads
+.BR /etc/hosts .
 .SS The POSIX layer
 The POSIX headers give the calls of a systems-programming course (the
 programs of Bruce Molay's

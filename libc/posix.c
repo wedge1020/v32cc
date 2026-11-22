@@ -323,7 +323,17 @@ char *realpath(const char *path, char *resolved)
 
 /* ------------------------------------------------------------ processes */
 
-pid_t fork(void)   { NOKERNEL(-1); return CALL(EAGAIN, SYS_fork, 0, 0, 0); }
+extern void (*__v32_fork_child_hook)(void);
+
+pid_t fork(void)
+{
+    int r;
+    NOKERNEL(-1);
+    r = CALL(EAGAIN, SYS_fork, 0, 0, 0);
+    if (r == 0 && __v32_fork_child_hook)
+        __v32_fork_child_hook();        /* a threaded program's child: one thread, the library's locks free (pthread.c) */
+    return r;
+}
 pid_t getpid(void) { if (!__v32_have_kernel()) return 1; return SYS(SYS_getpid, 0, 0, 0); }
 pid_t getppid(void) { if (!__v32_have_kernel()) return 0; return SYS(SYS_getppid, 0, 0, 0); }
 pid_t getpgrp(void) { if (!__v32_have_kernel()) return 1; return SYS(SYS_getpgrp, 0, 0, 0); }
@@ -582,7 +592,11 @@ int gethostname(char *name, size_t n)
 {
     struct utsname u;
     uname(&u);
-    strncpy(name, u.nodename, n);
+    if (strlen(u.nodename) >= n) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    strcpy(name, u.nodename);
     return 0;
 }
 
@@ -826,30 +840,121 @@ void cfmakeraw(struct termios *t)
     t->c_cc[VTIME] = 0;
 }
 
-/* ------------------------------------------------------------ sockets and threads: not in the first kernel */
+/* ------------------------------------------------------------ sockets (the threads are in pthread.c) */
 
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <netdb.h>
-#include <pthread.h>
 
 int h_errno;
-int socket(int d, int t, int p) { (void)d; (void)t; (void)p; errno = ENOSYS; return -1; }
-int bind(int fd, const struct sockaddr *a, socklen_t l) { (void)fd; (void)a; (void)l; errno = ENOSYS; return -1; }
-int listen(int fd, int b) { (void)fd; (void)b; errno = ENOSYS; return -1; }
-int accept(int fd, struct sockaddr *a, socklen_t *l) { (void)fd; (void)a; (void)l; errno = ENOSYS; return -1; }
-int connect(int fd, const struct sockaddr *a, socklen_t l) { (void)fd; (void)a; (void)l; errno = ENOSYS; return -1; }
-ssize_t send(int fd, const void *b, size_t n, int f) { (void)fd; (void)b; (void)n; (void)f; errno = ENOSYS; return -1; }
-ssize_t recv(int fd, void *b, size_t n, int f) { (void)fd; (void)b; (void)n; (void)f; errno = ENOSYS; return -1; }
-ssize_t sendto(int fd, const void *b, size_t n, int f, const struct sockaddr *a, socklen_t l) { (void)fd; (void)b; (void)n; (void)f; (void)a; (void)l; errno = ENOSYS; return -1; }
-ssize_t recvfrom(int fd, void *b, size_t n, int f, struct sockaddr *a, socklen_t *l) { (void)fd; (void)b; (void)n; (void)f; (void)a; (void)l; errno = ENOSYS; return -1; }
-int shutdown(int fd, int how) { (void)fd; (void)how; errno = ENOSYS; return -1; }
-int setsockopt(int fd, int lv, int nm, const void *v, socklen_t l) { (void)fd; (void)lv; (void)nm; (void)v; (void)l; errno = ENOSYS; return -1; }
-int getsockopt(int fd, int lv, int nm, void *v, socklen_t *l) { (void)fd; (void)lv; (void)nm; (void)v; (void)l; errno = ENOSYS; return -1; }
-int getsockname(int fd, struct sockaddr *a, socklen_t *l) { (void)fd; (void)a; (void)l; errno = ENOSYS; return -1; }
-int getpeername(int fd, struct sockaddr *a, socklen_t *l) { (void)fd; (void)a; (void)l; errno = ENOSYS; return -1; }
-struct hostent *gethostbyname(const char *name) { (void)name; h_errno = 1; return NULL; }
+
+int socket(int d, int t, int p) { NOKERNEL(-1); return CALL(EINVAL, SYS_socket, d, t, p); }
+int bind(int fd, const struct sockaddr *a, socklen_t n) { NOKERNEL(-1); return CALL(EBADF, SYS_bind, fd, (int)a, (int)n); }
+int listen(int fd, int backlog) { NOKERNEL(-1); return CALL(EBADF, SYS_listen, fd, backlog, 0); }
+int accept(int fd, struct sockaddr *a, socklen_t *n) { NOKERNEL(-1); return CALL(EBADF, SYS_accept, fd, (int)a, (int)n); }
+int connect(int fd, const struct sockaddr *a, socklen_t n) { NOKERNEL(-1); return CALL(EBADF, SYS_connect, fd, (int)a, (int)n); }
+int shutdown(int fd, int how) { NOKERNEL(-1); return CALL(EBADF, SYS_shutdown, fd, how, 0); }
+int getsockname(int fd, struct sockaddr *a, socklen_t *n) { NOKERNEL(-1); return CALL(EBADF, SYS_getsockname, fd, (int)a, (int)n); }
+int getpeername(int fd, struct sockaddr *a, socklen_t *n) { NOKERNEL(-1); return CALL(EBADF, SYS_getpeername, fd, (int)a, (int)n); }
+
+/* The calls with more than three arguments pass the address of a block of words (every length is a word count). */
+ssize_t sendto(int fd, const void *buf, size_t n, int flags, const struct sockaddr *a, socklen_t len)
+{
+    int b[6] = { fd, (int)buf, (int)n, flags, (int)a, (int)len };
+    NOKERNEL(-1);
+    return CALL(EBADF, SYS_sendto, (int)b, 0, 0);
+}
+
+ssize_t recvfrom(int fd, void *buf, size_t n, int flags, struct sockaddr *a, socklen_t *len)
+{
+    int b[6] = { fd, (int)buf, (int)n, flags, (int)a, (int)len };
+    NOKERNEL(-1);
+    return CALL(EBADF, SYS_recvfrom, (int)b, 0, 0);
+}
+
+int setsockopt(int fd, int level, int name, const void *v, socklen_t len)
+{
+    int b[5] = { fd, level, name, (int)v, (int)len };
+    NOKERNEL(-1);
+    return CALL(EBADF, SYS_setsockopt, (int)b, 0, 0);
+}
+
+int getsockopt(int fd, int level, int name, void *v, socklen_t *len)
+{
+    int b[5] = { fd, level, name, (int)v, (int)len };
+    NOKERNEL(-1);
+    return CALL(EBADF, SYS_getsockopt, (int)b, 0, 0);
+}
+
+ssize_t send(int fd, const void *buf, size_t n, int flags) { return sendto(fd, buf, n, flags, NULL, 0); }
+ssize_t recv(int fd, void *buf, size_t n, int flags) { return recvfrom(fd, buf, n, flags, NULL, NULL); }
+
+int socketpair(int d, int t, int p, int sv[2])
+{
+    NOKERNEL(-1);
+    if (p != 0) {
+        errno = EPROTONOSUPPORT;
+        return -1;
+    }
+    return CALL(EINVAL, SYS_socketpair, d, t, (int)sv);
+}
+
+/* One line of /etc/hosts is "address name [alias ...]"; '#' starts a comment.  The result is static, and a struct in_addr is one
+ * word here, so h_length is 1 and the book's bcopy of h_length words copies exactly the address. */
+static int hosts_lookup(const char *name, struct in_addr *addr, char *first, size_t firstn)
+{
+    char line[256], *tok, *save, *p;
+    FILE *f = fopen("/etc/hosts", "r");
+    int found = 0;
+    if (!f)
+        return 0;
+    while (!found && fgets(line, sizeof line, f)) {
+        p = strchr(line, '#');
+        if (p)
+            *p = 0;
+        tok = strtok_r(line, " \t\r\n", &save);
+        if (!tok || !inet_aton(tok, addr))
+            continue;
+        first[0] = 0;
+        while ((tok = strtok_r(NULL, " \t\r\n", &save)) != NULL) {
+            if (!first[0]) {
+                strncpy(first, tok, firstn - 1);
+                first[firstn - 1] = 0;
+            }
+            if (strcasecmp(tok, name) == 0)
+                found = 1;
+        }
+    }
+    fclose(f);
+    return found;
+}
+
+struct hostent *gethostbyname(const char *name)
+{
+    static struct hostent he;
+    static struct in_addr addr;
+    static char *aliases[1], *addrs[2], hname[64];
+    if (hosts_lookup(name, &addr, hname, sizeof hname))
+        he.h_name = hname;
+    else if (inet_aton(name, &addr)) {
+        strncpy(hname, name, sizeof hname - 1);
+        hname[sizeof hname - 1] = 0;
+        he.h_name = hname;
+    } else {
+        h_errno = HOST_NOT_FOUND;
+        return NULL;
+    }
+    aliases[0] = NULL;
+    addrs[0] = (char *)&addr;
+    addrs[1] = NULL;
+    he.h_aliases = aliases;
+    he.h_addrtype = AF_INET;
+    he.h_length = sizeof(struct in_addr);
+    he.h_addr_list = addrs;
+    return &he;
+}
+
 struct servent *getservbyname(const char *name, const char *proto) { (void)name; (void)proto; return NULL; }
 
 in_addr_t inet_addr(const char *s)
@@ -875,18 +980,3 @@ char *inet_ntoa(struct in_addr a)
     snprintf(buf, sizeof buf, "%u.%u.%u.%u", (a.s_addr >> 24) & 255, (a.s_addr >> 16) & 255, (a.s_addr >> 8) & 255, a.s_addr & 255);
     return buf;
 }
-
-int pthread_create(pthread_t *t, const pthread_attr_t *attr, void *(*fn)(void *), void *arg) { (void)t; (void)attr; (void)fn; (void)arg; return EAGAIN; }
-int pthread_join(pthread_t t, void **result) { (void)t; (void)result; return ESRCH; }
-pthread_t pthread_self(void) { return 1; }
-void pthread_exit(void *value) { (void)value; exit(0); }
-int pthread_mutex_init(pthread_mutex_t *m, const pthread_mutexattr_t *attr) { (void)attr; m->locked = 0; return 0; }
-int pthread_mutex_destroy(pthread_mutex_t *m) { (void)m; return 0; }
-int pthread_mutex_lock(pthread_mutex_t *m) { m->locked = 1; return 0; }
-int pthread_mutex_trylock(pthread_mutex_t *m) { if (m->locked) return EBUSY; m->locked = 1; return 0; }
-int pthread_mutex_unlock(pthread_mutex_t *m) { m->locked = 0; return 0; }
-int pthread_cond_init(pthread_cond_t *c, const pthread_condattr_t *attr) { (void)c; (void)attr; return 0; }
-int pthread_cond_destroy(pthread_cond_t *c) { (void)c; return 0; }
-int pthread_cond_wait(pthread_cond_t *c, pthread_mutex_t *m) { (void)c; (void)m; return 0; }
-int pthread_cond_signal(pthread_cond_t *c) { (void)c; return 0; }
-int pthread_cond_broadcast(pthread_cond_t *c) { (void)c; return 0; }

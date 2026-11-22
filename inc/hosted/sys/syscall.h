@@ -78,12 +78,34 @@
 #define SYS_setsid    68
 #define SYS_nice      69
 /* 70 is v32nix's yield; 71..74 are v32nix's (D61): the effective ids alone, and the supplementary groups; 75 and 76 are
- * v32nix's too; 77 and 78 are its FIFOs and file locks (D79) */
+ * v32nix's too; 77 and 78 are its FIFOs and file locks (D79); 79..91 are its sockets (D80) and 92..98 its threads and
+ * futexes (D81) */
 #define SYS_seteuid   71
 #define SYS_setegid   72
 #define SYS_getgroups 73                /* getgroups(n, list): the count; n = 0 only counts */
 #define SYS_setgroups 74                /* setgroups(n, list): the superuser only */
 #define SYS_mkfifo    77                /* mkfifo(path, mode) */
 #define SYS_flock     78                /* flock(fd, op) */
+#define SYS_yield     70                /* sched_yield() */
+#define SYS_socket      79              /* socket(domain, type, protocol) */
+#define SYS_bind        80              /* bind(fd, addr, len): lengths in words */
+#define SYS_listen      81
+#define SYS_accept      82              /* accept(fd, addr, socklen_t *lenp) */
+#define SYS_connect     83
+#define SYS_sendto      84              /* sendto(int *blk): fd, buf, n, flags, addr, len */
+#define SYS_recvfrom    85              /* recvfrom(int *blk): fd, buf, n, flags, addr, lenp */
+#define SYS_shutdown    86              /* the socket call (v32nix's own header names it SYS_sockshutdown: its 76 is the machine's) */
+#define SYS_getsockname 87
+#define SYS_getpeername 88
+#define SYS_setsockopt  89              /* setsockopt(int *blk): fd, level, name, value, len */
+#define SYS_getsockopt  90              /* getsockopt(int *blk): fd, level, name, value, lenp */
+#define SYS_socketpair  91              /* socketpair(domain, type, int sv[2]) */
+#define SYS_thread_create 92            /* thread_create(int *blk): start, sp, arg, tls; the new tid */
+#define SYS_thread_exit   93            /* thread_exit(value): does not return */
+#define SYS_thread_join   94            /* thread_join(tid, int *value) */
+#define SYS_thread_detach 95
+#define SYS_gettid        96            /* gettid(what): 0 the thread id, 1 the thread word (tls) */
+#define SYS_futex_wait    97            /* futex_wait(int *addr, expected, ticks): ticks 0 = no limit */
+#define SYS_futex_wake    98            /* futex_wake(int *addr, n): how many it woke */
 
 #endif

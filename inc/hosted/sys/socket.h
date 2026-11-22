@@ -1,8 +1,8 @@
 #ifndef _V32CC_HOSTED_SYS_SOCKET_H
 #define _V32CC_HOSTED_SYS_SOCKET_H
 #include <sys/types.h>
-/* Sockets are not in the first kernel: the declarations let the book's network programs compile, and every call fails with
- * ENOSYS ("Function not implemented"). */
+/* The calls reach the v32nix kernel (AF_UNIX and loopback AF_INET, streams and datagrams); on a bare console every call fails
+ * with ENOSYS ("Function not implemented").  Every length is a number of words (what sizeof gives). */
 typedef unsigned int socklen_t;
 typedef unsigned int sa_family_t;
 struct sockaddr {
@@ -18,7 +18,12 @@ struct sockaddr {
 #define SOCK_DGRAM  2
 #define SOL_SOCKET  1
 #define SO_REUSEADDR 2
-#define SOMAXCONN 128
+#define SO_TYPE      3
+#define SO_ERROR     4
+#define SO_KEEPALIVE 9
+#define MSG_PEEK     2
+#define MSG_DONTWAIT 0x40
+#define SOMAXCONN 8
 #define SHUT_RD 0
 #define SHUT_WR 1
 #define SHUT_RDWR 2
@@ -31,6 +36,7 @@ ssize_t send(int fd, const void *buf, size_t n, int flags);
 ssize_t recv(int fd, void *buf, size_t n, int flags);
 ssize_t sendto(int fd, const void *buf, size_t n, int flags, const struct sockaddr *addr, socklen_t len);
 ssize_t recvfrom(int fd, void *buf, size_t n, int flags, struct sockaddr *addr, socklen_t *len);
+int socketpair(int domain, int type, int protocol, int sv[2]);
 int shutdown(int fd, int how);
 int setsockopt(int fd, int level, int name, const void *value, socklen_t len);
 int getsockopt(int fd, int level, int name, void *value, socklen_t *len);

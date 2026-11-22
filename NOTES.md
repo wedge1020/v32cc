@@ -1,7 +1,7 @@
 # v32cc: status and to-do
 
 The current state of the project. The dated history is in [CHANGES.md](CHANGES.md); how the compiler works is in
-[docs/DESIGN.md](docs/DESIGN.md). The version string is `20261121-dev` (`inc/v32cc.h`).
+[docs/DESIGN.md](docs/DESIGN.md). The version string is `20261122-dev` (`inc/v32cc.h`).
 
 ## Status
 
@@ -23,7 +23,7 @@ The current state of the project. The dated history is in [CHANGES.md](CHANGES.m
   string, ctype, stdlib (next-fit `malloc`, `strtod`, `qsort`), stdio (memory files, stdout/stdin hooks, exact float `printf`,
   `scanf`), math, time, setjmp, assert, errno; for programs on the console the `v32term` terminal with gamepad and on-screen
   keyboard (`v32_stdio_terminal()`), curses, and memory-card files behind stdio (`v32_card_use`); and a POSIX layer for Molay's
-  programs (docs/POSIX.md, `examples/molay`, `tests/molay.py`). Two flavours: `libc*.v32a` for the bare console and
+  programs (docs/POSIX.md, `examples/molay`, `tests/molay.py`), with v32nix's FIFOs, locks, sockets and threads (`<pthread.h>`, `errno` per thread). Two flavours: `libc*.v32a` for the bare console and
   `libc-v32nix*.v32a` (`--hosted-libc=v32nix`) for programs run by the v32nix kernel. A statement of what the language and the library
   cover is in docs/CONFORMANCE.md.
 * **Self-hosting:** v32cc built by v32cc runs on the console and compiles its own sources to byte-identical objects, and
@@ -47,14 +47,14 @@ The current state of the project. The dated history is in [CHANGES.md](CHANGES.m
 * RAM is assumed zeroed at start-up. Division by zero traps on the CPU (infinity and NaN are made from bits).
 * Not supported (the compiler says so): `_Alignas` (`src/parse_decl.c`), file-scope `asm` (`src/parse_decl.c`), computed goto
   (`src/parse_stmt.c`). Unknown `#embed` parameters and unknown `__atomic_*` builtins are errors.
-* The staged driver (`bin/v32cc-driver`) rejects `--hosted-libc=NAME` ("unrecognized command line option"), which the all-in-one
-  `v32cc` and the stage programs accept: `option_stages` in `src/stages.c` does not list it. The driver also passes `-O...`
-  options to every stage, so `-Os` is rejected by the first stage rather than ignored.
+* The staged driver (`bin/v32cc-driver`) passes `-O...` options to every stage, so `-Os` is rejected by the first stage rather
+  than ignored.
+* Threads: the library is not checked against a real v32nix kernel here (only on a fake kernel, `tests/c/t_libc_thread.c`);
+  `strtok`, `localtime`/`gmtime`, `rand`, `getenv`/`setenv` keep unprotected static state.
 * `--build-scripts` is refused by the staged driver (the scripts would name `v32ld`, not `v32cc`).
 
 ## To do (in rough order of value)
 
-* Teach `option_stages` (`src/stages.c`) `--hosted-libc=` (see Known limits).
 * A v32cc1 that does less per declaration (docs/MEMORY.md, "What is left": no `Obj` for an unused prototype, smaller `Type`,
   `Token` and `Node`, a binary `.v32o`).
 * Real 64-bit `long long`; truncating plain `char` (it is a whole word on purpose).
@@ -66,6 +66,10 @@ The current state of the project. The dated history is in [CHANGES.md](CHANGES.m
 * No `--origin` option: the load address is the assembler's business (`v32as -O`); v32cc's output does not depend on it
   (v32nix's proposal P-C5, declined).
 * The linker is v32cc itself and links assembly text, not binaries (docs/DESIGN.md, section 6).
+* Threads (v32nix VI-11): one recursive lock per `FILE` plus one for the table of files, not the single stdio lock the proposal
+  asked for, so a thread waiting in `fgets(stdin)` does not stop another thread's `printf`; curses holds its lock only while it
+  writes to the terminal (not while `getch` waits). The C library itself is compiled without `--yield-points`: inside it a thread
+  loses the CPU only in a system call that waits.
 
 ## Tools the tests use
 

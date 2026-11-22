@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <curses.h>
 #include "curses_be.h"
+#include "v32lock.h"
 
 WINDOW *stdscr = NULL;
 WINDOW *curscr = NULL;
@@ -130,7 +131,7 @@ int mvwin(WINDOW *win, int y, int x)
     return OK;
 }
 
-WINDOW *initscr(void)
+static WINDOW *initscr_u(void)
 {
     if (curses_be_init() < 0)
         return NULL;
@@ -160,7 +161,7 @@ WINDOW *initscr(void)
     return stdscr;
 }
 
-int endwin(void)
+static int endwin_u(void)
 {
     curses_ended = 1;
     curses_be_end();
@@ -437,7 +438,7 @@ static int curses_in_refresh;
 static WINDOW *curses_pending[CURSES_PENDING];
 static int curses_pending_head, curses_pending_tail;
 
-int wrefresh(WINDOW *win)
+static int wrefresh_u(WINDOW *win)
 {
     int k;
 
@@ -588,7 +589,7 @@ char *unctrl(chtype ch)
     return curses_unctrl_buf;
 }
 
-int mvcur(int old_y, int old_x, int new_y, int new_x)
+static int mvcur_u(int old_y, int old_x, int new_y, int new_x)
 {
     old_y = old_y;
     old_x = old_x;
@@ -755,7 +756,7 @@ int keypad(WINDOW *win, int flag)
     return OK;
 }
 
-int curs_set(int visibility)
+static int curs_set_u(int visibility)
 {
     int was = curses_cursor;
 
@@ -765,3 +766,13 @@ int curs_set(int visibility)
     curses_be_cursor(visibility);
     return was;
 }
+
+/* Once there are threads, what writes to the terminal holds __v32_curses_lock (lock.c), so two threads' refreshes do not mix their
+ * output.  Drawing into the windows needs no lock: it makes no system call, and the library has no safe points.  wgetch does not hold
+ * the lock while it waits for a key (one thread reads the keyboard while another animates the screen). */
+#define CLOCKED(type, call) { type r_; int t_ = V32_RLOCK(__v32_curses_lock); r_ = call; V32_RUNLOCK(__v32_curses_lock, t_); return r_; }
+WINDOW *initscr(void) CLOCKED(WINDOW *, initscr_u())
+int endwin(void) CLOCKED(int, endwin_u())
+int wrefresh(WINDOW *win) CLOCKED(int, wrefresh_u(win))
+int mvcur(int old_y, int old_x, int new_y, int new_x) CLOCKED(int, mvcur_u(old_y, old_x, new_y, new_x))
+int curs_set(int visibility) CLOCKED(int, curs_set_u(visibility))

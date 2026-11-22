@@ -5,6 +5,10 @@
 #include <string.h>
 #include <ctype.h>
 #include <stdarg.h>
+#include "v32lock.h"
+
+int __v32_fgetc_u(FILE *f);         /* stdio.c: the stream's lock is held (vfscanf) */
+int __v32_ungetc_u(int c, FILE *f);
 
 struct src {
     const char *s;              /* a string, or ... */
@@ -16,7 +20,7 @@ static int next(struct src *in)
 {
     int c;
     if (in->f)
-        c = fgetc(in->f);
+        c = __v32_fgetc_u(in->f);
     else
         c = *in->s ? *in->s++ : EOF;
     if (c != EOF)
@@ -30,7 +34,7 @@ static void back(struct src *in, int c)
         return;
     in->count--;
     if (in->f)
-        ungetc(c, in->f);
+        __v32_ungetc_u(c, in->f);
     else
         in->s--;
 }
@@ -366,10 +370,13 @@ int vsscanf(const char *s, const char *fmt, va_list ap)
 int vfscanf(FILE *f, const char *fmt, va_list ap)
 {
     struct src in;
+    int r, took = V32_RLOCK(f->__lock);
     in.s = NULL;
     in.f = f;
     in.count = 0;
-    return scan(&in, fmt, ap);
+    r = scan(&in, fmt, ap);
+    V32_RUNLOCK(f->__lock, took);
+    return r;
 }
 
 int vscanf(const char *fmt, va_list ap) { return vfscanf(stdin, fmt, ap); }

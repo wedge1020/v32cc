@@ -3,6 +3,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <errno.h>
+#include "v32lock.h"
 #include <limits.h>
 #include <stdio.h>
 
@@ -157,8 +158,8 @@ static int heap_grow(int n)
 static void heap_trim(void)
 {
     int give;
-    if (heap_mode != 2 || !last || !last->free || last->size < TRIM_WORDS)
-        return;
+    if (heap_mode != 2 || !last || !last->free || last->size < TRIM_WORDS || __threaded)
+        return;                         /* threaded: the heap only grows, so a thread's stack never moves */
     give = last->size - GROW_WORDS;
     if (sbrk(-give) == (void *)-1)
         return;
@@ -207,7 +208,7 @@ static blk *best_fit(int n)
     return best;
 }
 
-void *malloc(size_t n)
+static void *malloc_u(size_t n)
 {
     blk *b;
     if (!heap_mode)
@@ -227,7 +228,7 @@ void *malloc(size_t n)
     return (int *)b + HDR;
 }
 
-void free(void *p)
+static void free_u(void *p)
 {
     blk *b, *nx, *pv;
     if (!p)
@@ -314,14 +315,14 @@ static void *merge_here(blk *b, int n)
     return (int *)b + HDR;
 }
 
-void *realloc(void *p, size_t n)
+static void *realloc_u(void *p, size_t n)
 {
     blk *b, *nx, *pv;
     void *q;
     if (!p)
-        return malloc(n);
+        return malloc_u(n);
     if (n == 0) {
-        free(p);
+        free_u(p);
         return NULL;
     }
     if (n < MINPAY)
@@ -350,18 +351,18 @@ void *realloc(void *p, size_t n)
                 return q;
         }
     }
-    q = malloc(n);
+    q = malloc_u(n);
     if (!q)
         return NULL;
     memcpy(q, p, b->size);
-    free(p);
+    free_u(p);
     return q;
 }
 
 /* What the allocator holds, for a MEM command or a monitor (VC-9).  Words of payload: the three-word headers are in none of used, free or
  * largest, so used + free + HDR * (blocks) == end - start + 1.  Any pointer may be NULL.  Nothing is allocated yet means one free block
  * (a fixed region) or no block at all (sbrk mode: end == start - 1). */
-void v32_heap_info(int *start, int *end, int *used, int *free_words, int *largest)
+static void v32_heap_info_u(int *start, int *end, int *used, int *free_words, int *largest)
 {
     int u = 0, f = 0, big = 0;
     blk *b;
@@ -387,6 +388,45 @@ void v32_heap_info(int *start, int *end, int *used, int *free_words, int *larges
         *free_words = f;
     if (largest)
         *largest = big;
+}
+
+/* Once there is a second thread these take __v32_heap_lock (v32lock.h); calloc and aligned_alloc go through malloc. */
+int __v32_heap_lock;
+
+void *malloc(size_t n)
+{
+    void *p;
+    int took = __threaded;
+    if (took) __v32_lock(&__v32_heap_lock);
+    p = malloc_u(n);
+    if (took) __v32_unlock(&__v32_heap_lock);
+    return p;
+}
+
+void free(void *p)
+{
+    int took = __threaded;
+    if (took) __v32_lock(&__v32_heap_lock);
+    free_u(p);
+    if (took) __v32_unlock(&__v32_heap_lock);
+}
+
+void *realloc(void *p, size_t n)
+{
+    void *q;
+    int took = __threaded;
+    if (took) __v32_lock(&__v32_heap_lock);
+    q = realloc_u(p, n);
+    if (took) __v32_unlock(&__v32_heap_lock);
+    return q;
+}
+
+void v32_heap_info(int *start, int *end, int *used, int *free_words, int *largest)
+{
+    int took = __threaded;
+    if (took) __v32_lock(&__v32_heap_lock);
+    v32_heap_info_u(start, end, used, free_words, largest);
+    if (took) __v32_unlock(&__v32_heap_lock);
 }
 
 /* ------------------------------------------------------------- arithmetic */

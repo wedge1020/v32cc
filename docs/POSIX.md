@@ -94,8 +94,8 @@ document in the style of the book, not copies.)
 | Timers, curses | `ticker.c bounce.c` | `setitimer curses napms signal` | `setitimer`; **curses**: see below |
 | Processes, shells | `smsh.c env_demo.c` | `fork exec* execvp (PATH) wait waitpid system environ getenv setenv putenv getopt` | `fork exec wait` (exist), env block |
 | Redirection, pipes | `pipedemo.c` | `pipe dup dup2 popen pclose` | `dup2` |
-| Sockets | `timeclnt.c` | headers and stubs: every call fails with `ENOSYS` | out of scope for the first kernel |
-| Threads | `threads.c` | `pthread.h`: mutexes work, `pthread_create` fails with `EAGAIN` | out of scope |
+| Sockets | `timeclnt.c` | `socket bind listen accept connect send* recv* shutdown get/setsockopt getsockname getpeername socketpair gethostbyname` | v32nix: `AF_UNIX` and loopback `AF_INET` (calls 79-91); bare console: `ENOSYS` |
+| Threads | `threads.c` | `pthread.h` (`create join detach exit self equal`, attributes, mutexes, condition variables with `timedwait`, `once`, `sigmask`), `sched_yield` | v32nix: calls 92-98 (`libc/pthread.c`; `errno` per thread, a lock around `malloc`, one per `FILE`, one around curses); bare console: `pthread_create` fails with `EAGAIN` |
 | `select`, `poll`, ioctl | `select_demo.c` | `select poll FD_*` | `select`, `poll` |
 
 **Curses on v32nix** (v32nix's VC-1; docs/V32CC-PROPOSAL-CURSES.md there).  `libc/curses.c` is the windows and the
@@ -141,7 +141,8 @@ normalized), `truncf`/`roundf` and the `int_least*_t`/`int_fast*_t` types were a
 
 **Not provided** (so far): `regex.h`, `glob.h`/`fnmatch.h`, wide characters (`wchar.h`, `wctype.h`), `dlfcn`,
 System V IPC (`shmget msgget semget`), `mmap`, `syslog`, `ftw/nftw`, `hsearch`, `langinfo`, `iconv`, `fenv`, `complex`,
-real sockets and threads.
+sockets beyond one machine (no `sendmsg`/`recvmsg`, `getservbyname` fails), and in `<pthread.h>`: cancellation, thread-specific keys,
+`pthread_kill`, `sigwait`, mutex attributes, read-write locks, barriers and spin locks.
 
 ## 5. Tests
 

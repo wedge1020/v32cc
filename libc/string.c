@@ -292,6 +292,13 @@ char *strerror(int e)
     case ENOTCONN: return "transport endpoint is not connected";
     case ETIMEDOUT: return "connection timed out";
     case ECONNREFUSED: return "connection refused";
+    case EDESTADDRREQ: return "destination address required";
+    case EMSGSIZE: return "message too long";
+    case ENOPROTOOPT: return "protocol not available";
+    case EPROTONOSUPPORT: return "protocol not supported";
+    case EOPNOTSUPP: return "operation not supported";
+    case EADDRNOTAVAIL: return "cannot assign requested address";
+    case EISCONN: return "transport endpoint is already connected";
     }
     snprintf(other, sizeof other, "unknown error %d", e);
     return other;

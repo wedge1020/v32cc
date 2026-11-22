@@ -21,6 +21,7 @@ typedef struct {
     int bmode;                  /*   _IOFBF, _IOLBF or _IONBF */
     int pid;                    /*   popen: the child */
     int tty;                    /*   0 not asked yet, 1 the descriptor is a terminal, 2 it is not */
+    int __lock[3];              /* once there are threads: the stream's recursive lock (libc/v32lock.h) */
 } FILE;
 typedef int fpos_t;
 

@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include "v32lock.h"
 #include <stdarg.h>
 
 /* ------------------------------------------------------------------- files */
@@ -212,15 +213,23 @@ static int fd_flush(FILE *f)
     return r;
 }
 
+static void fd_flush_locked(FILE *f)
+{
+    int took;
+    if (f->kind != 5 || f->wlen <= 0)
+        return;                                 /* nothing to write: a stream that another thread is reading is left alone */
+    took = V32_RLOCK(f->__lock);
+    fd_flush(f);
+    V32_RUNLOCK(f->__lock, took);
+}
+
 static void fd_flush_all(void)
 {
     int i;
     for (i = 0; i < 3; i++)
-        if (__v32_stdio[i].kind == 5)
-            fd_flush(&__v32_stdio[i]);
+        fd_flush_locked(&__v32_stdio[i]);
     for (i = 0; i < NFILES; i++)
-        if (files[i].kind == 5)
-            fd_flush(&files[i]);
+        fd_flush_locked(&files[i]);
 }
 
 static int fd_buffer(FILE *f)
@@ -355,7 +364,7 @@ int fileno(FILE *f)
     return -1;
 }
 
-FILE *fdopen(int fd, const char *mode)
+static FILE *fdopen_u(int fd, const char *mode)
 {
     int i, plus = 0;
     for (i = 1; mode[i]; i++)
@@ -368,7 +377,7 @@ FILE *fdopen(int fd, const char *mode)
     return fd_stream(fd, mode[0] == 'r' || plus, mode[0] != 'r' || plus, mode[0] == 'a');
 }
 
-FILE *fopen(const char *path, const char *mode)
+static FILE *fopen_u(const char *path, const char *mode)
 {
     int i, rd = 0, wr = 0, app = 0, plus = 0;
     struct __v32_vfile *vf;
@@ -441,7 +450,7 @@ FILE *fopen(const char *path, const char *mode)
     return f;
 }
 
-int fclose(FILE *f)
+static int fclose_u(FILE *f)
 {
     int r = 0, i, others = 0;
     if (f->kind == 5) {
@@ -475,7 +484,7 @@ int fclose(FILE *f)
     return r ? EOF : 0;
 }
 
-int fflush(FILE *f)
+static int fflush_u(FILE *f)
 {
     int i, r = 0;
     if ((!f || f->kind == 2 || f->kind == 3) && flush_hook)
@@ -493,7 +502,7 @@ int fflush(FILE *f)
     return r ? EOF : 0;
 }
 
-int fputc(int c, FILE *f)
+static int fputc_u(int c, FILE *f)
 {
     if (!fd_checked)
         fd_init();
@@ -532,22 +541,22 @@ int fputc(int c, FILE *f)
 int putc(int c, FILE *f) { return fputc(c, f); }
 int putchar(int c) { return fputc(c, stdout); }
 
-int fputs(const char *s, FILE *f)
+static int fputs_u(const char *s, FILE *f)
 {
     for (; *s; s++)
-        if (fputc(*s, f) == EOF)
+        if (fputc_u(*s, f) == EOF)
             return EOF;
     return 0;
 }
 
-int puts(const char *s)
+static int puts_u(const char *s)
 {
     if (fputs(s, stdout) == EOF)
         return EOF;
     return fputc('\n', stdout) == EOF ? EOF : 0;
 }
 
-int fgetc(FILE *f)
+static int fgetc_u(FILE *f)
 {
     int c;
     if (f->ungot) {
@@ -579,7 +588,7 @@ int fgetc(FILE *f)
 int getc(FILE *f) { return fgetc(f); }
 int getchar(void) { return fgetc(stdin); }
 
-int ungetc(int c, FILE *f)
+static int ungetc_u(int c, FILE *f)
 {
     if (c == EOF || f->ungot)
         return EOF;
@@ -588,13 +597,13 @@ int ungetc(int c, FILE *f)
     return c;
 }
 
-char *fgets(char *buf, int n, FILE *f)
+static char *fgets_u(char *buf, int n, FILE *f)
 {
     int i = 0, c;
     if (n <= 0)
         return NULL;
     while (i < n - 1) {
-        c = fgetc(f);
+        c = fgetc_u(f);
         if (c == EOF)
             break;
         buf[i++] = (char)c;
@@ -607,31 +616,31 @@ char *fgets(char *buf, int n, FILE *f)
     return buf;
 }
 
-size_t fread(void *buf, size_t size, size_t count, FILE *f)
+static size_t fread_u(void *buf, size_t size, size_t count, FILE *f)
 {
     int *out = (int *)buf;
     size_t total = size * count, got = 0;
     int c;
     if (size == 0 || count == 0)
         return 0;
-    while (got < total && (c = fgetc(f)) != EOF)
+    while (got < total && (c = fgetc_u(f)) != EOF)
         out[got++] = c;
     return got / size;
 }
 
-size_t fwrite(const void *buf, size_t size, size_t count, FILE *f)
+static size_t fwrite_u(const void *buf, size_t size, size_t count, FILE *f)
 {
     const int *in = (const int *)buf;
     size_t total = size * count, i;
     if (size == 0 || count == 0)
         return 0;
     for (i = 0; i < total; i++)
-        if (fputc(in[i], f) == EOF)
+        if (fputc_u(in[i], f) == EOF)
             break;
     return i / size;
 }
 
-int fseek(FILE *f, long off, int whence)
+static int fseek_u(FILE *f, long off, int whence)
 {
     long base;
     if (f->kind == 5) {
@@ -655,7 +664,7 @@ int fseek(FILE *f, long off, int whence)
     return 0;
 }
 
-long ftell(FILE *f)
+static long ftell_u(FILE *f)
 {
     if (f->kind == 5) {
         int at = __v32_result(__v32_syscall(SYS_lseek, f->fd, 0, SEEK_CUR), ESPIPE);
@@ -663,7 +672,7 @@ long ftell(FILE *f)
     }
     return f->kind == 1 ? f->pos - (f->ungot != 0) : -1;
 }
-void rewind(FILE *f)
+static void rewind_u(FILE *f)
 {
     if (f->kind == 1)
         vf_sync(f->vf);                 /* a file kept open for good (a score file) is written back here */
@@ -675,7 +684,7 @@ int fsetpos(FILE *f, const fpos_t *pos) { return fseek(f, *pos, SEEK_SET); }
 int feof(FILE *f) { return f->eof; }
 int ferror(FILE *f) { return f->err; }
 void clearerr(FILE *f) { f->eof = f->err = 0; }
-int setvbuf(FILE *f, char *buf, int mode, size_t size)
+static int setvbuf_u(FILE *f, char *buf, int mode, size_t size)
 {
     (void)buf;
     (void)size;
@@ -688,7 +697,7 @@ int setvbuf(FILE *f, char *buf, int mode, size_t size)
     return 0;
 }
 
-int remove(const char *path)
+static int remove_u(const char *path)
 {
     struct __v32_vfile *vf = vf_find(path);
     int r = -1;
@@ -706,7 +715,7 @@ int remove(const char *path)
     return r;
 }
 
-int rename(const char *from, const char *to)
+static int rename_u(const char *from, const char *to)
 {
     struct __v32_vfile *vf = vf_find(from), *old;
     char *name;
@@ -751,7 +760,7 @@ int __v32_file_size(const char *path)
     return store ? store->size(path) : -1;
 }
 
-void perror(const char *s)
+static void perror_u(const char *s)
 {
     if (s && *s)
         fprintf(stderr, "%s: ", s);
@@ -1237,7 +1246,7 @@ static void vformat(out_t *o, const char *fmt, va_list ap)
 
 static int file_put(void *ctx, int c)
 {
-    return fputc(c, (FILE *)ctx);
+    return fputc_u(c, (FILE *)ctx);       /* vfprintf holds the stream's lock */
 }
 
 typedef struct {
@@ -1255,7 +1264,7 @@ static int str_put(void *ctx, int c)
     return c;
 }
 
-int vfprintf(FILE *f, const char *fmt, va_list ap)
+static int vfprintf_u(FILE *f, const char *fmt, va_list ap)
 {
     out_t o;
     o.put = file_put;
@@ -1335,7 +1344,7 @@ void setbuf(FILE *f, char *buf) { (void)f; (void)buf; }
 
 /* ------------------------------------------------------------- extras */
 
-ssize_t getdelim(char **line, size_t *n, int delim, FILE *f)
+static ssize_t getdelim_u(char **line, size_t *n, int delim, FILE *f)
 {
     size_t len = 0;
     int c;
@@ -1349,7 +1358,7 @@ ssize_t getdelim(char **line, size_t *n, int delim, FILE *f)
         if (!*line)
             return -1;
     }
-    while ((c = fgetc(f)) != EOF) {
+    while ((c = fgetc_u(f)) != EOF) {
         if (len + 2 > *n) {
             char *p = (char *)realloc(*line, *n * 2);
             if (!p)
@@ -1398,10 +1407,10 @@ int dprintf(int fd, const char *fmt, ...)
 
 int fseeko(FILE *f, off_t off, int whence) { return fseek(f, off, whence); }
 off_t ftello(FILE *f) { return (off_t)ftell(f); }
-int getc_unlocked(FILE *f) { return fgetc(f); }
-int putc_unlocked(int c, FILE *f) { return fputc(c, f); }
-int getchar_unlocked(void) { return fgetc(stdin); }
-int putchar_unlocked(int c) { return fputc(c, stdout); }
+int getc_unlocked(FILE *f) { return fgetc_u(f); }
+int putc_unlocked(int c, FILE *f) { return fputc_u(c, f); }
+int getchar_unlocked(void) { return fgetc_u(stdin); }
+int putchar_unlocked(int c) { return fputc_u(c, stdout); }
 
 char *tmpnam(char *s)
 {
@@ -1414,7 +1423,7 @@ char *tmpnam(char *s)
 
 /* freopen: the stream is closed (errors ignored), then path is opened with fopen and the result takes over the same FILE object.
  * A null path (change the mode of the open file) is not supported: NULL with EINVAL. */
-FILE *freopen(const char *path, const char *mode, FILE *f)
+static FILE *freopen_u(const char *path, const char *mode, FILE *f)
 {
     FILE *n;
     if (!path) {
@@ -1426,7 +1435,11 @@ FILE *freopen(const char *path, const char *mode, FILE *f)
     if (!n)
         return NULL;
     if (n != f) {
+        int lk0 = f->__lock[0], lk1 = f->__lock[1], lk2 = f->__lock[2];    /* the caller holds f's lock */
         *f = *n;
+        f->__lock[0] = lk0;
+        f->__lock[1] = lk1;
+        f->__lock[2] = lk2;
         n->kind = 0;                        /* the slot fopen took is free again; f owns what it had */
     }
     return f;
@@ -1441,4 +1454,79 @@ FILE *tmpfile(void)
     if (f)
         remove(name);
     return f;
+}
+
+/* ------------------------------------------------------------- locking
+ * Once there is a second thread (v32lock.h) every stream operation holds the stream's own recursive lock, and whatever opens, closes,
+ * names or removes files holds __v32_files_lock as well.  One lock per stream, not one for all: a thread waiting in fgets(stdin)
+ * must not stop another one's printf.  The *_unlocked functions take no lock. */
+int __v32_files_lock[3];
+
+#define LOCKED(lk, type, call) { type r_; int t_ = V32_RLOCK(lk); r_ = call; V32_RUNLOCK(lk, t_); return r_; }
+#define LOCKED_VOID(lk, call)  { int t_ = V32_RLOCK(lk); call; V32_RUNLOCK(lk, t_); }
+
+int fputc(int c, FILE *f) LOCKED(f->__lock, int, fputc_u(c, f))
+int fputs(const char *s, FILE *f) LOCKED(f->__lock, int, fputs_u(s, f))
+int puts(const char *s) LOCKED(stdout->__lock, int, puts_u(s))
+int fgetc(FILE *f) LOCKED(f->__lock, int, fgetc_u(f))
+int ungetc(int c, FILE *f) LOCKED(f->__lock, int, ungetc_u(c, f))
+char *fgets(char *buf, int n, FILE *f) LOCKED(f->__lock, char *, fgets_u(buf, n, f))
+size_t fread(void *buf, size_t size, size_t count, FILE *f) LOCKED(f->__lock, size_t, fread_u(buf, size, count, f))
+size_t fwrite(const void *buf, size_t size, size_t count, FILE *f) LOCKED(f->__lock, size_t, fwrite_u(buf, size, count, f))
+int fseek(FILE *f, long off, int whence) LOCKED(f->__lock, int, fseek_u(f, off, whence))
+long ftell(FILE *f) LOCKED(f->__lock, long, ftell_u(f))
+void rewind(FILE *f) LOCKED_VOID(f->__lock, rewind_u(f))
+int setvbuf(FILE *f, char *buf, int mode, size_t size) LOCKED(f->__lock, int, setvbuf_u(f, buf, mode, size))
+int vfprintf(FILE *f, const char *fmt, va_list ap) LOCKED(f->__lock, int, vfprintf_u(f, fmt, ap))
+ssize_t getdelim(char **line, size_t *n, int delim, FILE *f) LOCKED(f->__lock, ssize_t, getdelim_u(line, n, delim, f))
+void perror(const char *s) LOCKED_VOID(stderr->__lock, perror_u(s))
+FILE *fopen(const char *path, const char *mode) LOCKED(__v32_files_lock, FILE *, fopen_u(path, mode))
+FILE *fdopen(int fd, const char *mode) LOCKED(__v32_files_lock, FILE *, fdopen_u(fd, mode))
+int remove(const char *path) LOCKED(__v32_files_lock, int, remove_u(path))
+int rename(const char *from, const char *to) LOCKED(__v32_files_lock, int, rename_u(from, to))
+
+int fflush(FILE *f)
+{
+    int r, t;
+    if (!f) {
+        t = V32_RLOCK(__v32_files_lock);
+        r = fflush_u(NULL);                     /* fd_flush_all locks each stream it writes */
+        V32_RUNLOCK(__v32_files_lock, t);
+        return r;
+    }
+    LOCKED(f->__lock, int, fflush_u(f))
+}
+
+int fclose(FILE *f)
+{
+    int r, t = V32_RLOCK(__v32_files_lock), u = V32_RLOCK(f->__lock);
+    r = fclose_u(f);
+    V32_RUNLOCK(f->__lock, u);
+    V32_RUNLOCK(__v32_files_lock, t);
+    return r;
+}
+
+FILE *freopen(const char *path, const char *mode, FILE *f)
+{
+    FILE *r;
+    int t = V32_RLOCK(__v32_files_lock), u = V32_RLOCK(f->__lock);
+    r = freopen_u(path, mode, f);
+    V32_RUNLOCK(f->__lock, u);
+    V32_RUNLOCK(__v32_files_lock, t);
+    return r;
+}
+
+/* scanf.c reads under the stream's lock it took itself */
+int __v32_fgetc_u(FILE *f) { return fgetc_u(f); }
+int __v32_ungetc_u(int c, FILE *f) { return ungetc_u(c, f); }
+
+/* in the child of a fork in a threaded program (pthread.c): no other thread is left to let go of a lock */
+void __v32_stdio_after_fork(void)
+{
+    int i;
+    for (i = 0; i < 3; i++)
+        __v32_stdio[i].__lock[0] = __v32_stdio[i].__lock[1] = __v32_stdio[i].__lock[2] = 0;
+    for (i = 0; i < NFILES; i++)
+        files[i].__lock[0] = files[i].__lock[1] = files[i].__lock[2] = 0;
+    __v32_files_lock[0] = __v32_files_lock[1] = __v32_files_lock[2] = 0;
 }

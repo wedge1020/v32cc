@@ -1,7 +1,9 @@
 #ifndef _V32CC_HOSTED_ERRNO_H
 #define _V32CC_HOSTED_ERRNO_H
 
-extern int errno;
+/* per thread: one global until the program starts a second thread (libc/errno.c) */
+int *__errno(void);
+#define errno (*__errno())
 
 #define EPERM            1
 #define ENOENT           2
@@ -45,11 +47,19 @@ extern int errno;
 #define EOVERFLOW       75
 #define EILSEQ          84
 #define ENOTSOCK        88
+#define EDESTADDRREQ    89
+#define EMSGSIZE        90
 #define EPROTOTYPE      91
+#define ENOPROTOOPT     92
+#define EPROTONOSUPPORT 93
+#define EOPNOTSUPP      95
+#define ENOTSUP         EOPNOTSUPP
 #define EAFNOSUPPORT    97
 #define EADDRINUSE      98
+#define EADDRNOTAVAIL   99
 #define ENETUNREACH    101
 #define ECONNRESET     104
+#define EISCONN        106
 #define ENOTCONN       107
 #define ETIMEDOUT      110
 #define ECONNREFUSED   111
