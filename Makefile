@@ -133,12 +133,13 @@ PYTHON  ?= python3
 #
 #   ASSEMBLE  the stock Vircon32 assembler (`assemble`)
 #   VRUN      v32sim's vrun (a thin wrapper over its v32orun): `make vrun CS=/path/to/ComputerSoftware` builds v32sim's
-#             oracle tools; V32SIM_HOME names the v32sim tree (default: ../v32sim, ../v32sim-project, ~/share/v32sim)
+#             oracle tools; V32SIM_HOME names the v32sim tree (default: ../v32sim, ../v32sim-project,
+#             ~/.local/lib/v32sim (its `make install`), ~/share/v32sim)
 #   V32AS     a v32as binary: with it the tests also build in the enhanced syntax
 #   WORK      scratch directory for test output
 #
 ASSEMBLE ?= assemble
-V32SIM_HOME ?= $(firstword $(wildcard ../v32sim ../v32sim-project $(HOME)/share/v32sim))
+V32SIM_HOME ?= $(firstword $(wildcard ../v32sim ../v32sim-project $(HOME)/.local/lib/v32sim $(HOME)/share/v32sim))
 VRUN     ?= $(firstword $(wildcard $(V32SIM_HOME)/tools/oracle/bin/vrun) vrun)
 V32AS    ?= $(firstword $(wildcard ../v32as/bin/v32as))
 WORK     ?= $(BUILD)/work
@@ -285,10 +286,17 @@ $(BUILD)/libc/standard/%.v32o: libc/%.c $(V32CC) $(LIBC_HDRS) $(wildcard libc/*.
 # the vrun  console runner:  v32cc has  none of its  own; it  is v32sim's
 # v32orun under vrun's command line
 #
+# An installed v32sim (~/.local/lib/v32sim) has the tools already built and
+# no Makefile: then there is nothing to build.
+#
 vrun:
-	@test -n "$(CS)" || { echo "make vrun: set CS=/path/to/ComputerSoftware"; exit 2; }
 	@test -d "$(V32SIM_HOME)" || { echo "make vrun: v32sim not found; set V32SIM_HOME=/path/to/v32sim"; exit 2; }
-	$(MAKE) -C "$(V32SIM_HOME)" oracle COMPUTERSOFTWARE="$(abspath $(CS))"
+	@if test -f "$(V32SIM_HOME)/Makefile"; then \
+	    test -n "$(CS)" || { echo "make vrun: set CS=/path/to/ComputerSoftware"; exit 2; }; \
+	    $(MAKE) -C "$(V32SIM_HOME)" oracle COMPUTERSOFTWARE="$(abspath $(CS))"; \
+	else \
+	    test -x "$(V32SIM_HOME)/tools/oracle/bin/vrun" || { echo "make vrun: $(V32SIM_HOME) has no Makefile and no tools/oracle/bin/vrun"; exit 2; }; \
+	fi
 	@echo "vrun: $(V32SIM_HOME)/tools/oracle/bin/vrun"
 
 # the cheap check: the compiler builds, links diagnostics come out right,

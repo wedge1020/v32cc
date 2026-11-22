@@ -358,9 +358,7 @@ int nice(int inc)     { NOKERNEL(-1); return CALL(EPERM, SYS_nice, inc, 0, 0); }
 
 void _exit(int status)
 {
-    if (__v32_have_kernel())
-        SYS(SYS_exit, status, 0, 0);
-    _Exit(status);
+    _Exit(status);                      /* which makes SYS_exit when there is a kernel (stdlib.c) */
 }
 
 /* A status word as <sys/wait.h> describes it.  SYS_wait, the xv6 call, reports just the exit code: a value below 256 is taken

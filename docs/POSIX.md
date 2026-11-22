@@ -13,13 +13,18 @@ and result one word; a call that needs more takes a pointer to a block (`select`
 
 * Under v32nix: the gate.  The kernel leaves its address in the cell `UGATE_CELL` (0x3FFFC1, ARCHITECTURE.md D22); the call
   pushes the three arguments and the number and CALLs it, the result is in R0.  This is exactly `user/usys.c` there.
-* Without a kernel (a bare cartridge): `__v32_have_kernel()` is false.  (It is true when the cell holds an address in the
-  kernel's part of RAM, below 0x100000, *and* the stack pointer is inside the user window, 0x100000 to 0x180000: the cell
-  alone proves nothing, since on a bare console it lies in the stack's reach and the BIOS leaves data there.)  Then the POSIX functions fall back
+* Without a kernel (a bare cartridge): `__v32_have_kernel()` is false.  (It is true when the stack pointer is inside the user
+  window, 0x100000 to 0x180000, *and* the cell holds a non-zero address outside that window: in the kernel's RAM, or in the
+  cartridge, where v32nix's own `syscall()` is (VH-1). The cell alone proves nothing, since on a bare console it lies in the
+  stack's reach and the BIOS leaves data there; the stack of a bare console is at the top of RAM.)  Then the POSIX functions fall back
   on what the C library has: `write(1|2)` and `read(0)` use the stdout/stdin hooks, `unlink/stat/access` the memory files
   (and the memory card, `v32_card_use`), `signal/raise/kill(getpid())` stay inside the program, `getpid()` is 1; `open`,
   `fork`, `exec`, `pipe`, `tcgetattr`... fail with `ENOSYS`.
 * A test (or another kernel) installs its own handler with `v32_set_syscall(fn)`.
+* Ending the process: `_Exit` (and `_exit`, the same function) makes `SYS_exit` with the status when there is a kernel, and
+  halts otherwise or if the call comes back. `exit` (and so returning from `main`, through `v32_main_exit`) runs the `atexit`
+  handlers and then `_Exit`; `quick_exit` runs the `at_quick_exit` handlers, `abort` is `_Exit(134)` (VH-5; until 2026-11-22
+  `exit` halted the machine under a kernel too).
 
 `<sys/syscall.h>` holds the numbers.  1..23 are v32nix's today; 24..74 are what the library would like to find.  A kernel
 that numbers them differently only edits that header.

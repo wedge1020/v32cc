@@ -4,6 +4,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include "v32lock.h"
+#include <sys/syscall.h>
 #include <limits.h>
 #include <stdio.h>
 
@@ -790,9 +791,16 @@ int atexit(void (*fn)(void))
     return 0;
 }
 
+/* _Exit ends the process: under a kernel with SYS_exit (POSIX makes _Exit and _exit the same function), else, or if the
+ * call comes back (a test's v32_set_syscall handler), by halting.  exit, quick_exit and abort all end here (VH-5). */
+int __v32_have_kernel(void);
+int __v32_syscall(int n, int a, int b, int c);
+
 void _Exit(int status)
 {
     __v32_exit_status = status;
+    if (__v32_have_kernel())
+        __v32_syscall(SYS_exit, status, 0, 0);
     for (;;) {
         asm { "hlt" }
     }

@@ -52,10 +52,10 @@ static int stack_pointer(void)
 }
 
 /* Is there a kernel to talk to?  The cell is not a reliable sign by itself: on a bare console it is in the stack's reach
- * (the BIOS leaves its own data there).  So the gate must be an address in the kernel's part of RAM and the program must be
- * running in the user window, as v32nix's programs do (inc/memlayout.h there: kernel below 0x100000, window 0x100000 to
- * 0x180000, stack at the top of the window). */
-#define KERN_LO 0x001000
+ * (the BIOS leaves its own data there).  The sign is the stack: the program must be running in the user window, as
+ * v32nix's programs do (inc/memlayout.h there: kernel below 0x100000, window 0x100000 to 0x180000, stack at the top of the
+ * window); a bare console's stack is at the top of RAM.  The gate must then be non-zero and outside the window: in the
+ * kernel's RAM, or in the cartridge, where v32nix's own syscall() is (VH-1; until 2026-11-22 only 0x1000..0x100000). */
 #define USER_LO 0x100000
 #define USER_HI 0x180000
 
@@ -65,7 +65,7 @@ int __v32_have_kernel(void)
     if (handler)
         return 1;
     gate = gate_cell();
-    if (gate < KERN_LO || gate >= USER_LO)
+    if (gate == 0 || (gate >= USER_LO && gate < USER_HI))
         return 0;
     sp = stack_pointer();
     return sp >= USER_LO && sp <= USER_HI;

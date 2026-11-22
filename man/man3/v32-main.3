@@ -136,12 +136,24 @@ therefore is
 the functions registered with
 .BR atexit (3)
 (at most 32) run in reverse order (this includes the flushing of buffered
-file descriptor streams under a kernel), and then the CPU halts.
+file descriptor streams under a kernel), and then
+.B _Exit
+ends the program.
 Calling
 .B exit
 at any other point does the same.
 .B _Exit
-records the status and halts without running the handlers.
+(and
+.BR _exit ,
+which is the same function)
+records the status and, without running the handlers, ends the process
+with the kernel's exit call when there is a kernel; otherwise, or if the
+call returns, the CPU halts.
+.B quick_exit
+runs the
+.B at_quick_exit
+handlers and then
+.BR _Exit ;
 .B abort
 is
 .BR "_Exit(134)" .

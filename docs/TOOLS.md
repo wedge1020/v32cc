@@ -79,7 +79,8 @@ All pass. What `v32cc` does natively that `tools/mkuser.sh` and the sources work
   (called after `v32_main_args`). Further parameters are not filled in.
 - `void v32_main_exit(int status)`: if defined, the start-up code calls it with `main`'s value instead of halting
   (V32CXX-GAPS G13). `user/ulib.c`'s `_exit0` and the `sed` that patches the start-up `hlt` in `mkuser.sh` are then unnecessary.
-- `--data-base N` replaces the `int __v32x_pad[N]` array, `-k NAME` keeps `_exit0` and `__v32x_end`.
+- `--data-base N` replaces the `int __v32x_pad[N]` array, `-k NAME` keeps `_exit0` and `__v32x_end`. `__v32_data_end` (VH-2) is
+  the end of all the data, the C library's included, which `__v32x_end` (a variable in the program's last file) is not.
 - `tools/nixcheck.py` also runs v32nix's `tests/bios/*` under a stub BIOS built from `src/bios/nixbios.c` (`-b` builds; v32cc writes the
   packrom XML with `--rom-xml`). Not covered: `make simtest` (needs `v32dev.py`), and a run of the kernel itself.
   (The counts in this section, and the usage `nixcheck.py --nix DIR --sdk DIR --v32cc BIN --assemble BIN --v32as BIN --packrom BIN
@@ -154,6 +155,16 @@ them (mark the code in between `no_yield`, or have `yield` return at once while 
   (`vircon32/video.h`; `header_key()` in `src/link.c`), besides equal or `realpath`-equal paths. The executable's directory is
   absolute and symlink-free on every Unix host (`_NSGetExecutablePath` on macOS, a `PATH` search otherwise), and `realpath` is used
   wherever `V32CC_HAVE_REALPATH` (Linux, macOS, BSDs) is set. Test: `tests/sysinstall.py WORKDIR`.
+
+## VH-1 .. VH-6 (V32CC-PROPOSAL.md, the hosted library)
+
+| item | v32cc |
+|---|---|
+| **VH-1** gate outside the kernel's RAM | done (2026-11-22): `__v32_have_kernel()` keeps the stack-pointer test and accepts any non-zero gate outside the user window, so a gate in the cartridge counts |
+| **VH-2** end of all the data | done (2026-11-22): `extern int __v32_data_end[];` is given the first word after every global, archive members' included (see `v32cc(1)`, "Memory model"); `-k __v32_data_end` is accepted |
+| **VH-3** heap through `sbrk` | done (`libc/stdlib.c`) |
+| **VH-4**, **VH-6** | covered by `v32_startup` (v32nix D59) |
+| **VH-5** `exit` under a kernel | done (2026-11-22): `_Exit` (and so `exit`, `quick_exit`, `abort`, `_exit`) makes `SYS_exit` when there is a kernel, and halts otherwise |
 
 ## V32DOS's requests (V32DOS-PROPOSAL, VC-1..VC-10 there)
 

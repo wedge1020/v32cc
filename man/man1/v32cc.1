@@ -970,6 +970,24 @@ is \-1 and a pointer is true when it is not
 .BR NULL .
 Uninitialised globals are zero, which is not \-1; stock programs initialise their pointers.
 .PP
+The globals of the whole program, those of archive members included, are laid out one after another from the data base
+.RB ( \-\-data\-base ,
+or
+.B __data_base
+under
+.BR \-\-data\-after\-text ).
+A program that declares
+.B "extern int __v32_data_end[];"
+gets, from the link, the address of the first word after them
+(it takes no RAM and is placed like any other global, so it follows
+.B \-\-data\-after\-text
+and
+.BR \-\-pic\-data );
+a definition of that name in the program is used instead.
+Variables at a fixed address
+.RB ( "__attribute__((address(N)))" )
+are not counted.
+.PP
 No register survives a call: the caller saves the ones it needs.
 The entry function may be
 .BR "main(argc, argv)" ;

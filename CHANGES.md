@@ -4,6 +4,23 @@ The dated history of v32cc, newest first. It was kept as "status snapshot" parag
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
 (`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261122-dev` (the 2026-11-09 entry is `-dev` work on top of it); no numbered release is recorded in this file.
 
+## 2026-11-22 (VH-1, VH-2, VH-5 from v32nix; v32sim's installed tree)
+
+- **`__v32_have_kernel()` accepts a gate in the cartridge (VH-1).** The stack-pointer test stays (inside the user window
+  0x100000..0x180000); the cell must now hold any non-zero address outside that window, not only one in 0x1000..0x100000, so
+  v32nix's own `syscall()` in the cartridge counts as a kernel. `libc/kernel.c`; `docs/POSIX.md`, `v32cc-libc(3)`.
+- **`__v32_data_end` (VH-2).** The link gives `extern int __v32_data_end[];` the address of the first RAM word after every
+  global, archive members' included (`ram_end`). It takes no RAM, is `__data_base+N` under `--data-after-text` and a data
+  relocation under `--pic-data`, can be kept with `-k`, and a program's own definition of the name wins. Fixed-address
+  variables are not counted. In the enhanced syntax it is a `%define` like the other globals, so `v32as -D` moves it, but it
+  does not follow another global moved that way. `src/link.c`; test in `tests/linkerr.py`; `v32cc(1)` "Memory model".
+- **Every way out ends with `SYS_exit` under a kernel (VH-5).** `_Exit` makes the call when there is a kernel and halts
+  otherwise (or when the call returns); `_exit` is now `_Exit`. So `exit` (and returning from `main`), `quick_exit` and `abort`
+  end the process instead of stopping the machine. A hosted program that calls `exit` now also links `__v32_have_kernel` and
+  `__v32_syscall` (a few dozen words). Test: `tests/c/t_libc_exit_kernel.c` (fake kernel). `docs/POSIX.md`, `v32-main(3)`.
+- **Makefile:** `V32SIM_HOME` also looks in `~/.local/lib/v32sim` (v32sim's `make install`, VS-INST-1), before `~/share/v32sim`.
+  `make vrun` with an installed tree (no Makefile there) only checks that `tools/oracle/bin/vrun` is present, and needs no `CS=`.
+
 ## 2026-11-22 (VI-4 .. VI-12 from v32nix: sockets D80, threads D81)
 
 - **Sockets reach the kernel (VI-4 .. VI-8).** `<sys/syscall.h>`: `SYS_socket` 79 .. `SYS_socketpair` 91 (86 is `SYS_shutdown`, the socket call). `socket bind listen accept connect shutdown getsockname getpeername` are `NOKERNEL(-1)` plus `CALL`; `sendto`, `recvfrom`, `setsockopt` and `getsockopt` pass the address of a block of words (`{ fd, buf, n, flags, addr, len|lenp }`, `{ fd, level, name, value, len|lenp }`). Every length is a word count, and `htons` and friends stay the identity. `send`/`recv` are `sendto`/`recvfrom` with no address; the new `socketpair` fails with `EPROTONOSUPPORT` unless `protocol` is 0. Without a kernel they all fail with `ENOSYS`. `<errno.h>`: `EDESTADDRREQ 89`, `EMSGSIZE 90`, `ENOPROTOOPT 92`, `EPROTONOSUPPORT 93`, `EOPNOTSUPP 95` (= `ENOTSUP`), `EADDRNOTAVAIL 99`, `EISCONN 106`, with `strerror` texts. `<sys/socket.h>`: `SO_TYPE 3`, `SO_ERROR 4`, `SO_KEEPALIVE 9`, `MSG_PEEK 2`, `MSG_DONTWAIT 0x40`, and `SOMAXCONN` 128 -> 8. `<netdb.h>`: `HOST_NOT_FOUND 1`, `TRY_AGAIN 2`, `NO_RECOVERY 3`, `NO_DATA 4`. `gethostbyname` reads `/etc/hosts` (`#` comments, names and aliases compared case-insensitively, `h_name` the line's first name), then accepts a dotted quad, else NULL with `h_errno = HOST_NOT_FOUND`. `h_length` is `sizeof(struct in_addr)` (1), so Molay's `bcopy` copies exactly the address. `gethostname` fails with `ENAMETOOLONG` when the buffer is too small (it truncated). Test: `tests/c/t_libc_net.c`.

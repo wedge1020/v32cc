@@ -30,6 +30,7 @@ static Map str_defs;            /* string contents -> canonical literal */
 static Map reported;
 static Map *unit_maps;          /* per unit: key -> unit-local object (statics, strings, anonymous) */
 static int n_units;
+static Obj *data_end;           /* the built-in __v32_data_end (VH-2), or NULL when the program defines the name */
 
 Obj *obj_canon(Obj *o)
 {
@@ -263,6 +264,17 @@ Image *link_programs(Vec *programs)
                 register_def(o);
         }
     }
+    /* VH-2: __v32_data_end, the first RAM word after all the program's globals (archive members' included), when the
+     * program does not define the name itself.  It takes no RAM; its address is fixed in pass 3. */
+    data_end = NULL;
+    if (!map_get(&defs, "__v32_data_end")) {
+        data_end = xalloc(sizeof(Obj));
+        data_end->name = "__v32_data_end";
+        data_end->ty = array_of(ty_int, 0);
+        data_end->is_definition = 1;
+        data_end->file_no = -1;
+        map_put(&defs, data_end->name, data_end);
+    }
     /* external declarations resolve to the canonical definition */
     for (pi = 0; pi < programs->len; pi++) {
         Program *p = programs->data[pi];
@@ -429,6 +441,12 @@ Image *link_programs(Vec *programs)
         }
     }
     img->ram_end = addr;
+    if (data_end && data_end->live) {
+        data_end->label = "global___v32_data_end";
+        data_end->addr = addr;
+        data_end->placed = 1;
+        vec_push(&img->ram, data_end);
+    }
     link_decide_yield_entries(img);
     return img;
 }

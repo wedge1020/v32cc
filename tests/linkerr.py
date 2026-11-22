@@ -46,6 +46,36 @@ def main():
     else:
         print('FAIL  rom xml\n      ' + r.stderr + r2.stderr + text)
         bad += 1
+    # VH-2: __v32_data_end is the word after the last global, archive members' included; a program's own definition wins
+    def wr(n, t):
+        p = os.path.join(work, n); open(p, 'w').write(t); return p
+    de_main = wr('de_main.c', 'extern int __v32_data_end[];\nint f(void);\nint g1[3];\n'
+                              'int main(void){ g1[0] = f(); return (int)__v32_data_end; }\n')
+    de_lib = wr('de_lib.c', 'int g2[5] = {1};\nint f(void){ return g2[0]; }\n')
+    de_own = wr('de_own.c', 'int __v32_data_end[2];\n')
+    ar = os.path.join(work, 'de_lib.v32a')
+    steps = [[v32cc, '-c', de_main, '-o', os.path.join(work, 'de_main.v32o')],
+             [v32cc, '-c', de_lib, '-o', os.path.join(work, 'de_lib.v32o')],
+             [v32cc, '--archive', '-o', ar, os.path.join(work, 'de_lib.v32o')]]
+    ok = all(subprocess.run(s, capture_output=True).returncode == 0 for s in steps)
+    def kept(*args):
+        r = subprocess.run([v32cc, *args, '--print-kept', '-o', os.path.join(work, 'de.asm')], capture_output=True, text=True)
+        v = {}
+        for line in r.stdout.splitlines():
+            f = line.split(',')
+            if f[0] == 'V':
+                v[f[1]] = int(f[2])
+        return r.returncode, v, open(os.path.join(work, 'de.asm')).read() if r.returncode == 0 else r.stderr
+    rc, v, asm = kept(os.path.join(work, 'de_main.v32o'), ar)
+    ok = ok and rc == 0 and v.get('__v32_data_end') == 9 and v.get('g2') == 4
+    rc, v, asm2 = kept('--data-after-text', os.path.join(work, 'de_main.v32o'), ar)
+    ok = ok and rc == 0 and '%define global___v32_data_end __data_base+8' in asm2 and '%define __V32X_DATAWORDS 8' in asm2
+    rc, v, asm3 = kept('-k', '__v32_data_end', '-e', 'f', de_lib)
+    ok = ok and rc == 0 and v.get('__v32_data_end') == 6
+    rc, v, asm4 = kept(de_main, de_lib, de_own)
+    ok = ok and rc == 0 and v.get('__v32_data_end') == 9 and asm4.count('%define global___v32_data_end') == 1
+    print('PASS  __v32_data_end' if ok else 'FAIL  __v32_data_end\n      ' + repr(v) + '\n' + asm[:400])
+    bad += not ok
     # warning kinds: (flags, exit status, text that must be in the messages, text that must not be)
     warn_cases = [
         ('default', [], 0, '[-Wlong-long]', 'unused-argument'),
