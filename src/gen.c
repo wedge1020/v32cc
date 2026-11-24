@@ -2494,6 +2494,8 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
     }
 
     /* the start of the program: it does not depend on the code, so it is known first */
+    if (opt_ffi_c_heap >= 0)            /* v32lua's FFI reads these two lines when it compiles the Lua side */
+        buf_printf(&pre, ";;FFI_MAX_MEM %ld\n;;FFI_C_HEAP %ld\n", im->ram_end, opt_ffi_c_heap);
     if (opt_emit_hints) {
         /* every function here saves nothing for its caller (docs/HINTS.md); hand-written modules linked in with
          * --asm-objects are not ours to promise for */

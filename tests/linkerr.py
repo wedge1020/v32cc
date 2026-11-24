@@ -76,6 +76,20 @@ def main():
     ok = ok and rc == 0 and v.get('__v32_data_end') == 9 and asm4.count('%define global___v32_data_end') == 1
     print('PASS  __v32_data_end' if ok else 'FAIL  __v32_data_end\n      ' + repr(v) + '\n' + asm[:400])
     bad += not ok
+
+    # --ffi-c-heap=WORDS (v32lua's FFI): the first two lines of the link are ;;FFI_MAX_MEM <__v32_data_end> and ;;FFI_C_HEAP
+    rc, v, asm5 = kept('--ffi-c-heap=4096', os.path.join(work, 'de_main.v32o'), ar)
+    ok = rc == 0 and asm5.splitlines()[:2] == [';;FFI_MAX_MEM %d' % v.get('__v32_data_end', -1), ';;FFI_C_HEAP 4096']
+    rc, v, asm6 = kept(os.path.join(work, 'de_main.v32o'), ar)
+    ok = ok and rc == 0 and ';;FFI_' not in asm6
+    for flags, msg in [(['-c', de_main], 'is a link option'), (['--data-after-text', de_main, de_lib], 'fixed addresses'),
+                       (['--ffi-c-heap=-1', de_main, de_lib], '0 or more')]:
+        if flags[0] != '--ffi-c-heap=-1':
+            flags = ['--ffi-c-heap=1'] + flags
+        r = subprocess.run([v32cc, *flags, '-o', os.path.join(work, 'ffi.out')], capture_output=True, text=True)
+        ok = ok and r.returncode != 0 and msg in r.stderr
+    print('PASS  --ffi-c-heap' if ok else 'FAIL  --ffi-c-heap\n      ' + asm5[:200])
+    bad += not ok
     # warning kinds: (flags, exit status, text that must be in the messages, text that must not be)
     warn_cases = [
         ('default', [], 0, '[-Wlong-long]', 'unused-argument'),

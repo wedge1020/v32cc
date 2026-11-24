@@ -14,6 +14,10 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
   four hosted archives. Motivated by v32lua's heap modes for the planned FFI: C needs its own heap, recoverable OOM, and must not
   touch v32lua's `HEAP_POINTER`. `docs/ARENA.md` (also two FFI layout collisions found: v32lua's RAM words 0..2, and the hosted
   heap's default region inside v32lua's heap), `v32-arena(3)`, `tests/c/t_libc_arena.c` (not yet run on the console).
+- **`--ffi-c-heap=WORDS`** (link option, also `v32ld`): the linked assembly starts with `;;FFI_MAX_MEM N` (N = `__v32_data_end`)
+  and `;;FFI_C_HEAP WORDS`, which v32lua reads when it compiles the Lua side of an FFI cartridge. An error with `-c`,
+  `--pic-data`, `--data-after-text` and `--asm-objects`. Test in `tests/linkerr.py`; `v32cc(1)`, `v32ld(1)`. v32lua's answers to
+  the FFI questions of `docs/ARENA.md` are recorded in `docs/TOOLS.md`.
 - Version `20261124-dev`.
 
 ## 2026-11-22 (VH-1, VH-2, VH-5 from v32nix; v32sim's installed tree)

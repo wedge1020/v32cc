@@ -367,6 +367,37 @@ Variables declared
 .B __attribute__((address(N)))
 stay at their absolute address.
 .TP
+.BI \-\-ffi\-c\-heap= words
+For C code that is called from v32lua through its FFI (v32lua's
+.IR doc/V32FFI.md ).
+The linked assembly starts with the two lines
+.RS
+.nf
+;;FFI_MAX_MEM \fIn\fR
+;;FFI_C_HEAP \fIwords\fR
+.fi
+.RE
+where
+.I n
+is the value of
+.BR __v32_data_end ,
+the first RAM word after the globals (archive members' included), and
+.I words
+the size of the C heap that v32lua reserves above them; 0 for none.
+v32lua reads both when it compiles the Lua side, so the C side is linked first.
+A link option: an error with
+.BR \-c ,
+.BR \-\-pic\-data ,
+.B \-\-data\-after\-text
+(the end of the data is then not a number) and
+.B \-\-asm\-objects
+(the link does not see the data of hand-written modules).
+Variables at a fixed address
+.RB ( __attribute__((address(N))) )
+are not counted, and moving a global with
+.B "v32as \-D"
+does not change the lines.
+.TP
 .B \-\-pic\-data
 Write every address of a global as
 .BI __data_base+ N

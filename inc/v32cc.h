@@ -581,6 +581,7 @@ void print_kept_symbols(Image *im);
 Obj *declare_implicit_function(Token *tok);
 extern int opt_rom_xml_ext;
 extern int opt_pic_data;
+extern long opt_ffi_c_heap;          /* --ffi-c-heap=WORDS: ;;FFI_MAX_MEM / ;;FFI_C_HEAP lines for v32lua's FFI, -1 = off */
 extern int opt_data_after_text;     /* --data-after-text: globals at __data_base+N, the label after the last word of the image (D45 of v32nix) */
 int keep_pattern_matches(const char *name);
 extern int opt_keep_data;      /* keep all global variables even if unreferenced */

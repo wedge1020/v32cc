@@ -156,6 +156,19 @@ them (mark the code in between `no_yield`, or have `yield` return at once while 
   absolute and symlink-free on every Unix host (`_NSGetExecutablePath` on macOS, a `PATH` search otherwise), and `realpath` is used
   wherever `V32CC_HAVE_REALPATH` (Linux, macOS, BSDs) is set. Test: `tests/sysinstall.py WORKDIR`.
 
+## v32lua's FFI (its `doc/V32FFI.md`, section 5)
+
+What v32lua settled on 2026-11-24, from v32cc's questions in docs/ARENA.md:
+
+| point | v32lua's answer | v32cc |
+|---|---|---|
+| RAM words 0..2 (`HEAP_POINTER`, ftoa scratch) against C's globals | v32lua moves: with the FFI on, its RAM starts at a Lua base above the reserve; C keeps word 0 | nothing to do (C's data starts at `--data-base`, default 1) |
+| the end of C's data and the size of its heap | v32lua reads `;;FFI_MAX_MEM` and `;;FFI_C_HEAP` when it compiles; the C side is built first | done (2026-11-24): `--ffi-c-heap=WORDS` writes both at the top of the linked assembly, `FFI_MAX_MEM` = `__v32_data_end` |
+| the hosted heap's default region inside v32lua's heap | the C heap lives in the reserve and counts toward the Lua base; v32lua's FFI start-up calls `v32_set_heap` before any Lua runs | nothing to do |
+| Lua values held by C | v32lua's rule: borrowed for the call; kept only if made outside every arena; checked for C functions marked as keeping values | nothing to do |
+| out of memory in C | v32lua installs its OOM screen with `v32_arena_set_oom` | nothing to do |
+| marks across the boundary | they do not cross; if they ever do, an `int` | `v32_arena_mark` stays a struct |
+
 ## VH-1 .. VH-6 (V32CC-PROPOSAL.md, the hosted library)
 
 | item | v32cc |

@@ -58,7 +58,11 @@ cartridge); `libc/arena.c` is that file for `--hosted`, so `libc.v32a` and its t
 | 3. v32lua's `__malloc` never returns NULL | `v32_arena_malloc` does; recoverable OOM for C needs no new v32lua entry point if C never calls `__malloc` |
 | 4. function values (NaN boxing, closure bit 21, 2 M-word ROM limit) | outside the allocator; for the FFI's call-back path |
 
-Two further collisions found while reading v32lua, for the FFI design rather than this header:
+**Settled by v32lua (2026-11-24, its `doc/V32FFI.md` section 5; docs/TOOLS.md has the table):** v32lua moves its RAM above
+the reserve and C keeps word 0; v32cc's `--ffi-c-heap=WORDS` writes `;;FFI_MAX_MEM` (= `__v32_data_end`) and `;;FFI_C_HEAP`
+for v32lua to read; the C heap is in the reserve and v32lua calls `v32_set_heap` before any Lua runs; the rule for Lua values
+held by C is v32lua's; v32lua installs its OOM screen with `v32_arena_set_oom`; marks do not cross the boundary (an `int` if they
+ever do). The two collisions below are kept as they were found:
 
 * **RAM words 0..2 are v32lua's** (`HEAP_POINTER`, `FTOA_SCRATCH_PTR_A/B`, `src/emit.c`), and v32cc places globals from word 0
   by default. The FFI doc's map ("C globals from 0") misses this. C linked into a v32lua cartridge needs its data moved past them,
@@ -71,7 +75,7 @@ Two further collisions found while reading v32lua, for the FFI design rather tha
 1. **Growth.** An arena is one fixed region. Chained chunks (as the compiler's own `Arena`) would let an arena start small under
    v32nix and grow with `malloc`/`sbrk`; it costs a pointer per chunk and makes `owns` a walk. Wanted?
 2. **Marks as plain numbers.** A mark is a 3-word struct passed by value. An `int` mark (the top, as v32lua's) is cheaper to keep
-   and to pass across the FFI, but loses the depth check and the floor.
+   but loses the depth check and the floor. v32lua: marks do not cross the FFI, so the struct stays; an `int` if that changes.
 3. **Replacing `malloc` at link time** (an option, or a `libarena.v32a` that defines `malloc`) so the whole hosted library
    allocates from an arena. Today a duplicate definition is a link error, and `realloc`'s in-place growth at the end of an `sbrk`
    heap and `v32_heap_info` would need arena counterparts.

@@ -21,7 +21,7 @@ int option_stages(const char *a)
         { "--yield-", 1, S_CC1 | S_LD }, { "--embed-paths=", 1, S_CC1 | S_LD },
         { "-k", 0, S_LD }, { "--data-base", 0, S_LD }, { "--keep-data", 0, S_LD }, { "--allow-undefined", 0, S_LD },
         { "--print-kept", 0, S_LD }, { "--rom-xml", 1, S_LD }, { "--build-script", 1, S_LD }, { "--no-build-scripts", 0, S_LD },
-        { "--assembler=", 1, S_LD }, { "--pic-data", 0, S_LD }, { "--data-after-text", 0, S_LD }, { "--asm-objects", 0, S_LD }, { "--archive", 0, S_LD },
+        { "--assembler=", 1, S_LD }, { "--pic-data", 0, S_LD }, { "--data-after-text", 0, S_LD }, { "--ffi-c-heap=", 1, S_LD }, { "--asm-objects", 0, S_LD }, { "--archive", 0, S_LD },
     };
     size_t i;
     for (i = 0; i < sizeof t / sizeof t[0]; i++)

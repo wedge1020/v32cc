@@ -132,6 +132,17 @@ for
 Cannot be combined with
 .BR \-\-data\-base .
 .TP
+.BI \-\-ffi\-c\-heap= words
+Start the output with
+.BI ";;FFI_MAX_MEM " n
+.RB ( n
+= the value of
+.BR __v32_data_end )
+and
+.BI ";;FFI_C_HEAP " words
+for v32lua's FFI; see
+.BR v32cc (1).
+.TP
 .B \-\-pic\-data
 Address the globals as
 .BI __data_base+ N

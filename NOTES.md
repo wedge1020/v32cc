@@ -61,7 +61,7 @@ The current state of the project. The dated history is in [CHANGES.md](CHANGES.m
 * `_Alignas`, computed goto, file-scope `asm`.
 * Peephole optimisation belongs in the separate `v32opt` tool; v32cc only tells it what it knows (docs/HINTS.md).
 * `<v32arena.h>` (experimental, docs/ARENA.md): run `tests/c/t_libc_arena.c` under `vrun`; settle the open questions there
-  (growth by chunks, `int` marks, link-time `malloc` replacement) with the v32lua FFI design.
+  (growth by chunks, link-time `malloc` replacement). v32lua's FFI answers are in docs/TOOLS.md; `--ffi-c-heap=` is done.
 
 ## Decisions
 

@@ -22,6 +22,7 @@ int opt_keep_data;
 int opt_rom_xml_ext;
 int opt_pic_data;
 int opt_data_after_text;
+long opt_ffi_c_heap = -1;
 int opt_asm_objects;           /* --asm-objects: global/extern lines, for v32as -C and v32ld */
 Vec asm_externs;               /* function labels the program calls but does not define (with --asm-objects) */
 

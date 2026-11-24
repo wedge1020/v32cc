@@ -200,6 +200,10 @@ static void usage(void)
              "  --print-kept    After linking, list the surviving functions (F, @label), variables (V, address) and ROM data (R) on standard output");
     help_opt("--pic-data",
              "  --pic-data      Write every address of a global as __data_base+N (datasym) so `v32as -r` lists data relocations with kind D");
+    help_opt("--ffi-c-heap=",
+             "  --ffi-c-heap=WORDS  For C called from v32lua (its doc/V32FFI.md): write `;;FFI_MAX_MEM N` (N = __v32_data_end,\n"
+             "                  the first RAM word after the globals) and `;;FFI_C_HEAP WORDS` (the C heap v32lua reserves) at the top\n"
+             "                  of the linked assembly");
     help_opt("--data-after-text",
              "  --data-after-text  Place the globals right after the program: __data_base+N, with __data_base a label after the\n"
              "                  last word, and %define __V32X_DATAWORDS for `v32as --v32x` (one pass, no --data-base needed)");
@@ -810,6 +814,13 @@ int main(int argc, char **argv)
         if (!strcmp(a, "--rom-xml") && i + 1 < argc) { rom_xml = argv[++i]; continue; }
         if (!strcmp(a, "--keep-data")) { opt_keep_data = 1; continue; }
         if (!strcmp(a, "--print-kept")) { print_kept = 1; continue; }
+        if (!strncmp(a, "--ffi-c-heap=", 13)) {
+            char *e;
+            opt_ffi_c_heap = strtol(a + 13, &e, 0);
+            if (!a[13] || *e || opt_ffi_c_heap < 0)
+                fatal("--ffi-c-heap= needs a number of words, 0 or more");
+            continue;
+        }
         if (!strcmp(a, "--pic-data")) { opt_pic_data = 1; continue; }
         if (!strcmp(a, "--data-after-text")) { opt_data_after_text = opt_pic_data = 1; continue; }
         if (!strcmp(a, "--rom-xml-ext")) { opt_rom_xml_ext = 1; continue; }
@@ -906,6 +917,12 @@ int main(int argc, char **argv)
         fatal("--pic-data needs the enhanced assembly syntax (datasym is a v32as extension)");
     if (opt_pic_data && (opt_asm_objects || compile_only))
         fatal("--pic-data cannot be combined with -c or --asm-objects: the data base is known only when the program is linked");
+    if (opt_ffi_c_heap >= 0 && compile_only)
+        fatal("--ffi-c-heap= is a link option: FFI_MAX_MEM is known only when the program is linked");
+    if (opt_ffi_c_heap >= 0 && opt_pic_data)
+        fatal("--ffi-c-heap= needs the globals at fixed addresses: it cannot be combined with --pic-data or --data-after-text");
+    if (opt_ffi_c_heap >= 0 && opt_asm_objects)
+        fatal("--ffi-c-heap= cannot be combined with --asm-objects: the link does not see the data of hand-written modules");
     if (opt_asm_objects && opt_asm_standard)
         fatal("--asm-objects needs the enhanced assembly syntax (global/extern are v32as extensions)");
     if (compile_only && inputs.len > 1 && output)
