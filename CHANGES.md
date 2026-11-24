@@ -2,7 +2,19 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261122-dev` (the 2026-11-09 entry is `-dev` work on top of it); no numbered release is recorded in this file.
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261124-dev` (the 2026-11-09 entry is `-dev` work on top of it); no numbered release is recorded in this file.
+
+## 2026-11-24 (version `20261124-dev`; arena allocator, exploration)
+
+- **`<v32arena.h>`, experimental.** An arena allocator over a region the caller supplies: raw bump allocation (no header),
+  marks and release, and malloc-style blocks (2 words overhead) whose `free` reclaims the newest block and the freed blocks under
+  it, with in-place `realloc` of the newest. Out of memory returns NULL (optional hook); `V32_ARENA_CHECK` poisons freed words and
+  detects double and foreign frees. `#define V32ARENA_MALLOC` maps `malloc calloc realloc free` in one file onto
+  `v32_arena_current`. The code is in the header (`V32ARENA_IMPLEMENTATION` on a bare cartridge); `libc/arena.c` puts it in the
+  four hosted archives. Motivated by v32lua's heap modes for the planned FFI: C needs its own heap, recoverable OOM, and must not
+  touch v32lua's `HEAP_POINTER`. `docs/ARENA.md` (also two FFI layout collisions found: v32lua's RAM words 0..2, and the hosted
+  heap's default region inside v32lua's heap), `v32-arena(3)`, `tests/c/t_libc_arena.c` (not yet run on the console).
+- Version `20261124-dev`.
 
 ## 2026-11-22 (VH-1, VH-2, VH-5 from v32nix; v32sim's installed tree)
 

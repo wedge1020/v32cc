@@ -1,0 +1,323 @@
+.TH V32-ARENA 3 "2026-11-24" "v32cc 20261124-dev" "v32cc hosted C library"
+.SH NAME
+v32_arena_init, v32_arena_alloc, v32_arena_mark_top, v32_arena_release, v32_arena_malloc, v32_arena_free \- arena (region) allocation
+.SH SYNOPSIS
+.nf
+.B #include <v32arena.h>
+.sp
+.B int   v32_arena_init(v32_arena *a, void *start, size_t words, int flags);
+.B void  v32_arena_set_oom(v32_arena *a, void (*oom)(v32_arena *a, size_t words));
+.sp
+.B void *v32_arena_alloc(v32_arena *a, size_t n);
+.B void *v32_arena_zalloc(v32_arena *a, size_t n);
+.sp
+.B v32_arena_mark v32_arena_mark_top(v32_arena *a);
+.B int   v32_arena_release(v32_arena *a, v32_arena_mark m);
+.B void  v32_arena_reset(v32_arena *a);
+.sp
+.B void *v32_arena_malloc(v32_arena *a, size_t n);
+.B void *v32_arena_calloc(v32_arena *a, size_t count, size_t size);
+.B void *v32_arena_realloc(v32_arena *a, void *p, size_t n);
+.B int   v32_arena_free(v32_arena *a, void *p);
+.B size_t v32_arena_block_size(const void *p);
+.sp
+.B int   v32_arena_owns(const v32_arena *a, const void *p);
+.B void  v32_arena_info(const v32_arena *a, int *used, int *avail, int *peak);
+.sp
+.B v32_arena *v32_arena_use(v32_arena *a);
+.B extern v32_arena *v32_arena_current;
+.fi
+.SH DESCRIPTION
+.B EXPERIMENTAL.
+The interface may change.
+.PP
+An arena hands out memory from a region of RAM that the caller supplies, by
+moving a pointer up through it.
+All sizes in this page are in words, not bytes: a
+.B size_t
+count is a number of words (and, since
+.B sizeof(int)
+is 1, also the number of
+.BR int s).
+.PP
+An arena owns only the region given to
+.BR v32_arena_init .
+It never reads or writes a global heap pointer, so it can sit beside the
+hosted C library's heap
+.RB ( v32\-heap (3)),
+the stock
+.B malloc
+of
+.IR misc.h ,
+or another runtime's heap, and none of them will free the others' memory.
+.SS v32_arena_init
+Sets up
+.I a
+over the
+.I words
+words starting at
+.IR start .
+.I flags
+is 0 or
+.BR V32_ARENA_CHECK .
+Returns 0, or \-1 if
+.I a
+or
+.I start
+is NULL or
+.I words
+is negative.
+The region is not otherwise used by the program while the arena owns it.
+.PP
+.B v32_arena_set_oom
+installs a hook that is called, with the number of words that did not fit,
+whenever a request fails (see
+.BR "Out of memory" ).
+.SS Raw allocation
+.B v32_arena_alloc
+returns
+.I n
+uninitialised words with no header at all: it costs a compare and an add.
+.B v32_arena_zalloc
+zero-fills them.
+.B v32_arena_alloc(a, 0)
+returns a valid pointer to no words (the current top).
+A raw block cannot be given to
+.BR v32_arena_free ;
+it goes at the next release or reset.
+.SS Marks
+.B v32_arena_mark_top
+remembers the current top and opens a scope.
+A mark is a value: copy it, keep it in a local, pass it back later.
+.PP
+.B v32_arena_release
+frees everything allocated since the mark, and closes the mark and every mark
+opened after it.
+A mark that is already closed, or that belongs to another arena, returns
+.B V32_ARENA_BADMARK
+and changes nothing.
+Otherwise it returns
+.BR V32_ARENA_OK .
+.PP
+.B v32_arena_reset
+frees everything and closes every mark.
+.SS malloc-style blocks
+.B v32_arena_malloc
+returns a block of
+.I n
+words with a header of one word before it and a footer of one word after it:
+2 words of overhead, against 3 for
+.B v32\-heap
+and for the stock
+.IR misc.h .
+.B v32_arena_calloc
+zero-fills,
+and fails (NULL) if
+.I count
+times
+.I size
+is too large.
+.B v32_arena_block_size
+gives the payload words of a block.
+.PP
+.B v32_arena_free
+of NULL does nothing.
+A block is reclaimed at once only if it is the newest one; the blocks directly
+under it that were freed earlier are reclaimed with it.
+It never reclaims below the newest mark or the newest raw block.
+Any other freed block is only remembered as free, and its words come back at
+the release of the mark (or the reset) that covers it, or when a newer block
+above it is freed.
+.PP
+.B v32_arena_realloc
+of NULL is
+.BR v32_arena_malloc ;
+with
+.I n
+of 0 it frees the block and returns NULL.
+The newest block is grown or shrunk in place.
+Any other block that grows is copied to a new block and the old one is freed;
+a block that shrinks stays where it is, at its size.
+A block that is allocated, or moved by
+.BR realloc ,
+inside a mark scope goes away at that scope's release, even if the original
+came from before the mark.
+.SS Out of memory
+A request that does not fit returns NULL and leaves the arena as it was
+(a failed
+.B realloc
+leaves the old block valid).
+The
+.I failures
+member of the arena counts such requests, and the
+.I oom
+hook, if set, is called before the NULL is returned.
+The hook may report and halt, or just return.
+.PP
+For raw allocation the hook receives
+.IR n .
+The malloc-style functions pass the words they needed, which for
+.B v32_arena_malloc
+include the 2 of overhead, and for an in-place
+.B v32_arena_realloc
+are only the extra words.
+.SS V32_ARENA_CHECK
+A debugging mode (slower).
+Words that are freed, released or reset are filled with
+.B V32_ARENA_POISON
+(0xDEADBEEF).
+The region is not filled at
+.BR v32_arena_init ,
+so words never allocated keep what they held.
+As a float the value is a NaN, as a pointer it is far outside RAM, so a
+dangling use shows up quickly.
+.B v32_arena_free
+then checks its argument and returns
+.B V32_ARENA_BADPTR
+for a pointer that is not a live block of the arena: a block already freed,
+a pointer from another allocator, or the inside of a raw block;
+.B v32_arena_realloc
+returns NULL for such a pointer.
+Without the flag no such check is made, and freeing a block twice or a foreign
+pointer corrupts the arena.
+.SS Queries
+.B v32_arena_owns
+is true for a pointer in the live part of the arena (from the base up to the top).
+.B v32_arena_info
+reports the words in use, the words left, and the most words ever in use at
+once; any argument may be NULL.
+.SS Drop-in malloc
+If
+.B V32ARENA_MALLOC
+is defined before
+.B <v32arena.h>
+is included (after
+.BR <stdlib.h> ,
+if that is included), then in that file
+.BR malloc ,
+.BR calloc ,
+.B realloc
+and
+.B free
+mean the arena set with
+.BR v32_arena_use .
+.B v32_arena_use
+installs an arena and returns the previous one;
+.B v32_arena_current
+is the arena in use.
+The names are function-like macros, so
+.B (malloc)(n)
+and
+.B &malloc
+are still the library's.
+A pointer from one allocator must never be given to the other's
+.B free
+or
+.BR realloc .
+.SS Bare console and hosted use
+In a hosted program
+.RB ( \-\-hosted )
+the implementation is in the C library: include the header and call.
+On the bare console, in one source file write
+.B #define V32ARENA_IMPLEMENTATION
+before
+.BR "#include <v32arena.h>" ;
+it needs nothing from any library.
+.SH RETURN VALUE
+.B v32_arena_init
+returns 0, or \-1 if the region is unusable.
+.PP
+The allocation functions return a pointer, or NULL if the request does not fit.
+.PP
+.B v32_arena_release
+returns
+.B V32_ARENA_OK
+(0) or
+.B V32_ARENA_BADMARK
+(\-1).
+.B v32_arena_free
+returns
+.BR V32_ARENA_OK ,
+or, with
+.BR V32_ARENA_CHECK ,
+.B V32_ARENA_BADPTR
+(\-2).
+.PP
+.B v32_arena_owns
+returns non-zero or 0.
+.B v32_arena_use
+returns the previous arena.
+.SH EXAMPLES
+An arena carved out of the hosted heap, with a scope per frame:
+.PP
+.nf
+#include <stdlib.h>
+#include <v32arena.h>
+
+void frame(v32_arena *a)
+{
+    v32_arena_mark m = v32_arena_mark_top(a);
+    int *tmp = v32_arena_alloc(a, 64);
+
+    if (tmp == NULL)
+        return;                 /* the arena is as it was */
+    /* ... use tmp ... */
+    v32_arena_release(a, m);
+}
+
+int main(void)
+{
+    static v32_arena a;
+    int *region = malloc(4096);
+
+    if (region == NULL || v32_arena_init(&a, region, 4096, 0) != 0)
+        return 1;
+    frame(&a);
+    free(region);               /* the arena's memory is the library's */
+    return 0;
+}
+.fi
+.PP
+On the bare console, over a static array:
+.PP
+.nf
+#define V32ARENA_IMPLEMENTATION
+#include <v32arena.h>
+
+static int pool[2048];
+static v32_arena a;
+
+void start(void)
+{
+    int *p;
+
+    v32_arena_init(&a, pool, 2048, 0);
+    p = v32_arena_malloc(&a, 100);
+    /* ... */
+    v32_arena_free(&a, p);
+}
+.fi
+.SH NOTES
+This allocator is experimental.
+.PP
+It is meant, among other things, for C code that is called from v32lua
+through its FFI.
+Such code must not share v32lua's bump heap: the Lua
+.B arena.release
+would free the C code's memory with it.
+Give the C code an arena of its own.
+.PP
+A mark that has been closed can look open again if as many marks have been
+opened since; with
+.B V32_ARENA_CHECK
+the poison shows what such a release freed.
+Do not keep marks after their release.
+.PP
+Raw blocks and marks are what stop
+.B v32_arena_free
+from reclaiming further down, so a program that mixes many raw blocks with
+malloc-style ones will see freed blocks wait for the next release.
+.SH SEE ALSO
+.BR v32\-heap (3),
+.BR v32cc\-libc (3),
+.BR vircon32\-misc (3)

@@ -1,7 +1,7 @@
 # v32cc: status and to-do
 
 The current state of the project. The dated history is in [CHANGES.md](CHANGES.md); how the compiler works is in
-[docs/DESIGN.md](docs/DESIGN.md). The version string is `20261122-dev` (`inc/v32cc.h`).
+[docs/DESIGN.md](docs/DESIGN.md). The version string is `20261124-dev` (`inc/v32cc.h`).
 
 ## Status
 
@@ -60,6 +60,8 @@ The current state of the project. The dated history is in [CHANGES.md](CHANGES.m
 * Real 64-bit `long long`; truncating plain `char` (it is a whole word on purpose).
 * `_Alignas`, computed goto, file-scope `asm`.
 * Peephole optimisation belongs in the separate `v32opt` tool; v32cc only tells it what it knows (docs/HINTS.md).
+* `<v32arena.h>` (experimental, docs/ARENA.md): run `tests/c/t_libc_arena.c` under `vrun`; settle the open questions there
+  (growth by chunks, `int` marks, link-time `malloc` replacement) with the v32lua FFI design.
 
 ## Decisions
 

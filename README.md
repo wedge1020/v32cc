@@ -12,7 +12,7 @@ v32cc a.v32o b.v32o libx.v32a -o game.asm
 v32as game.asm                           # -> game.vbin
 ```
 
-`v32cc --version` prints `20261122-dev`, a development string: it is defined once, as `V32CC_VERSION` in `inc/v32cc.h`
+`v32cc --version` prints `20261124-dev`, a development string: it is defined once, as `V32CC_VERSION` in `inc/v32cc.h`
 (`make version` prints it, and `make mancheck` compares it with the man pages). `make` with no target builds; the Makefile's
 header comment lists every target (`make check`, `make test`, `make install`, `make sysinstall`, `make archive`, ...).
 
@@ -100,6 +100,7 @@ The Makefile sets `PYTHONDONTWRITEBYTECODE`, so running the tests leaves no `__p
 * [docs/OBJECT-FORMAT.md](docs/OBJECT-FORMAT.md): objects, archives and how linking works.
 * [docs/TOOLS.md](docs/TOOLS.md): what v32cc needs from, and gives to, `v32as`, `v32sim`, `V32DOS`, `v32nix`.
 * [docs/POSIX.md](docs/POSIX.md): the POSIX layer, and curses on the cartridge and on v32nix.
+* [docs/ARENA.md](docs/ARENA.md): `<v32arena.h>`, an experimental arena allocator for programs (and for C behind v32lua's FFI).
 * [docs/MEMORY.md](docs/MEMORY.md), [docs/STAGES.md](docs/STAGES.md), [docs/DEBUG.md](docs/DEBUG.md): memory use of the compiler, the three-stage pipeline, the `-g` debug output.
 * [NOTES.md](NOTES.md): current status, known limits and the to-do list. [CHANGES.md](CHANGES.md): the dated history, newest first.
 
