@@ -61,6 +61,10 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 - Long runs of `case` labels no longer nest (a label followed by another in a block marks an empty statement), so a switch
   of 100000 cases compiles; the nesting limits from the audit are raised above what the compiler took before it (5000
   nested parentheses, 10000 prefix operators, 8000 nested statements), each still short of the host's stack.
+- **Every output is written in binary mode, LF on every host**: also the ROM definition (`--rom-xml`), the `.asm.sym` and
+  `.asm.debug` files and the dependency files (`-MD`), which were still opened with `"w"` and got CRLF on Windows (the CI's
+  Windows smoke test caught cart.xml). `Make.bat` keeps its explicit CRLF. `Make.sh` is made executable on every POSIX host,
+  not only on Linux.
 - `path_case_fold`'s headers (`dirent.h`, `strings.h`, `sys/stat.h`) are included on every POSIX host, not only inside the
   Linux-only include block where they first landed (macOS failed to build util.c).
 - CI: the smoke steps found the binary with `ls`, which fails a missing name under the runner's `pipefail` (macOS,

@@ -168,7 +168,7 @@ static void deps_collect(Vec *all, const char *path)
 
 static void deps_write(const char *path, const char *target, Vec *all)
 {
-    FILE *fp = fopen(path, "w");
+    FILE *fp = fopen(path, "wb");
     int i, col;
     const char *c;
     if (!fp)

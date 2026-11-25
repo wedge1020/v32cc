@@ -6,7 +6,7 @@
  * builds a second cartridge, bin/NAMEOpt.v32, from it; without v32opt only the regular cartridge is made.  Every path in a script is relative to the script's own directory (run it from there).  A script that
  * v32cc did not write (no marker line) is never overwritten; one whose text would not change is left untouched. */
 #include "v32cc.h"
-#ifdef __linux__
+#if !defined(_WIN32) && !defined(__V32CC__)    /* chmod: every POSIX host, macOS and the BSDs too */
 #include <sys/stat.h>
 #endif
 
@@ -516,7 +516,7 @@ static void write_script(const char *dir, const char *name, const char *text, in
     }
     fwrite(text, 1, strlen(text), fp);
     fclose(fp);
-#ifdef __linux__
+#if !defined(_WIN32) && !defined(__V32CC__)
     if (executable)
         chmod(path, 0755);
 #else
