@@ -46,6 +46,24 @@ def main():
     else:
         print('FAIL  rom xml\n      ' + r.stderr + r2.stderr + text)
         bad += 1
+    # #title / #version reach the ROM definition through objects and archives; a different #title later is a warning
+    def wrt(n, t):
+        q = os.path.join(work, n); open(q, 'w').write(t); return q
+    ta = wrt('rt_a.c', '#title "Rom Hint Game"\n#version 3.2\nint f(void);\nvoid main(void){ f(); }\n')
+    tb = wrt('rt_b.c', '#title "Another"\nint f(void){ return 1; }\n')
+    ok = True
+    for args in (['-c', ta, '-o', os.path.join(work, 'rt_a.v32o')], ['-c', tb, '-o', os.path.join(work, 'rt_b.v32o')],
+                 ['--archive', '-o', os.path.join(work, 'rt_b.v32a'), os.path.join(work, 'rt_b.v32o')]):
+        ok = ok and subprocess.run([v32cc, *args], capture_output=True).returncode == 0
+    rx = os.path.join(work, 'rt.xml')
+    r = subprocess.run([v32cc, '--no-build-scripts', '--rom-xml', rx, os.path.join(work, 'rt_a.v32o'),
+                        os.path.join(work, 'rt_b.v32a'), '-o', os.path.join(work, 'rt.asm')], capture_output=True, text=True)
+    text = open(rx).read() if ok and r.returncode == 0 else ''
+    if 'title="Rom Hint Game" version="3.2"' in text and '-Wrom-hint' in r.stderr:
+        print('PASS  rom xml: #title / #version through objects')
+    else:
+        print('FAIL  rom xml: #title / #version through objects\n      ' + r.stderr + text)
+        bad += 1
     # VH-2: __v32_data_end is the word after the last global, archive members' included; a program's own definition wins
     def wr(n, t):
         p = os.path.join(work, n); open(p, 'w').write(t); return p

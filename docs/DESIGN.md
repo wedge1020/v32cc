@@ -183,8 +183,9 @@ declarations agree.
   emulator core of the stock tools. Each is built whole-program and from objects, in both assembly dialects, and (optionally)
   as a cartridge in `v32sim`.
 * `tests/stock`, `tests/difftest.py`: stock-dialect programs compiled by the stock `compile` and by v32cc must leave
-  identical RAM; the stock compiler's own test suite is run the same way (30 of 34 identical on 2026-11-25; the four
-  differences are listed in NOTES.md, none is a miscompilation).
+  identical RAM. The stock compiler's own test suite is run by `make realcheck` (`tests/realcheck.py`), v32cc in its
+  `compile` drop-in mode: 32 of the 36 programs both build are identical on 2026-11-25; `tests/realcheck_expect.txt` gives
+  the reason for every other outcome, none is a miscompilation.
 * `tests/linkerr.py`: diagnostics at link time, the ROM definition output.
 * `tools/nixcheck.py`: builds the whole v32nix operating system with v32cc alone and runs its tests.
 * `tests/selfhost.py`: **self-hosting**. v32cc is compiled by v32cc (`--hosted`) into a program for the console, which runs

@@ -134,6 +134,10 @@ void write_object(Program *prog, FILE *fp)
     Obj *o;
     int k;
     fprintf(fp, "%s\n", V32O_MAGIC);
+    if (rom_title)                              /* #title / #version: carried to the link's ROM definition */
+        fprintf(fp, "title %s\n", rom_title);
+    if (rom_version)
+        fprintf(fp, "version %s\n", rom_version);
     for (k = 0; k < rom_textures.len; k++)
         fprintf(fp, "texture %s\n", (char *)rom_textures.data[k]);
     for (k = 0; k < rom_sounds.len; k++)
@@ -271,6 +275,10 @@ Program *read_object(char *data, const char *name)
         Obj *o;
         if (!strcmp(cmd, "end"))
             break;
+        if (!strcmp(cmd, "title") || !strcmp(cmd, "version")) {
+            set_rom_hint(cmd[0] == 't', line ? line : "", NULL, rd.name);
+            continue;
+        }
         if (!strcmp(cmd, "texture") || !strcmp(cmd, "sound")) {
             Vec *rl = cmd[0] == 't' ? &rom_textures : &rom_sounds;
             int k;
@@ -567,7 +575,8 @@ int split_object(const char *obj, const char *name, Vec *out)
     while (*p && strncmp(p, "end\n", 4) && strcmp(p, "end")) {
         SplitRec *x;
         const char *s = p;
-        if (!strncmp(p, "texture ", 8) || !strncmp(p, "sound ", 6)) {
+        if (!strncmp(p, "texture ", 8) || !strncmp(p, "sound ", 6) || !strncmp(p, "title ", 6) ||
+            !strncmp(p, "version ", 8)) {
             vec_push(&head, xstrndup(p, (int)(sr_eol(p) - p)));
             p = sr_eol(p);
             continue;

@@ -32,6 +32,10 @@
 #   make molay        build Molay's example programs (examples/molay; V32AS=...)
 #   make card         memory-card file tests (V32AS=..., V32_PACKROM and V32_BIOS in the environment)
 #   make difftest *   compare with the stock compiler: make difftest STOCKBIN=/dir/with/compile
+#   make realcheck    v32cc (as the drop-in `compile`) against the stock compiler on the stock compiler's own
+#                     tests (tests/realcheck.py): finds ComputerSoftware (CS=, ../ComputerSoftware[.git]) or clones
+#                     it, builds the stock compile and assemble (g++, no SDL), compares acceptance and, when
+#                     v32sim's vrun is found, the programs' RAM, against tests/realcheck_expect.txt
 #
 # Installing
 #   make install      install into ~/bin (a launcher link; the support files go to ~/.local/lib/v32cc, the man pages to
@@ -396,6 +400,11 @@ card: all
 # differential   tests  against   the  stock   compiler:  make   difftest
 # STOCKBIN=/dir/with/compile
 #
+# REALCHECK_FLAGS=--update records the outcomes as the new expectations; --no-clone refuses to clone
+realcheck: all
+	@mkdir -p $(WORK)/realcheck
+	$(PYTHON) tests/realcheck.py $(if $(CS),--cs "$(CS)") $(if $(wildcard $(VRUN)),--vrun "$(VRUN)") $(REALCHECK_FLAGS) $(V32CC) $(WORK)/realcheck
+
 difftest: all
 	@test -n "$(STOCKBIN)" || { echo "make difftest: set STOCKBIN= to the stock tools' directory"; exit 2; }
 	@mkdir -p $(WORK)/difftest
@@ -556,4 +565,4 @@ archive:
 	    '*.patch' '*~' '.*.sw[op]' '*.o' '*.d'
 
 .PHONY: covtest FORCE all compiler stages driver stagetest hintstest debugtest optexec libc debug vrun check test selfhost memtest molay card \
-        difftest smoke mancheck man-install man-uninstall version showversion install uninstall sysinstall sysuninstall clean archive
+        difftest realcheck smoke mancheck man-install man-uninstall version showversion install uninstall sysinstall sysuninstall clean archive

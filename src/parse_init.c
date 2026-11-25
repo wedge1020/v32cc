@@ -445,6 +445,7 @@ static void initializer2(Token **rest, Token *tok, Initializer *init)
     }
     {
         Node *e = assign(rest, tok);
+        check_int_conversion(e, ty, tok, "initialization");    /* locals and globals alike */
         init->expr = e;
         init->tok = tok;
     }

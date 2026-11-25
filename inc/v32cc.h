@@ -24,7 +24,7 @@
 #define V32CC_HAVE_REALPATH 1
 #endif
 
-#define V32CC_VERSION "20261124-dev"
+#define V32CC_VERSION "20261125-dev"
 
 typedef struct Type Type;
 typedef struct Node Node;
@@ -567,6 +567,7 @@ struct Image {
 Obj *obj_canon(Obj *o);         /* the linked definition of an object */
 int obj_in_rom(Obj *o);         /* const data, strings and embedded files live in ROM */
 extern const char *opt_entry;
+void set_rom_hint(int is_title, const char *val, Token *tok, const char *where);  /* link.c */
 extern char *rom_title, *rom_version;   /* #title "text" / #version 1.2: for the ROM definition (NULL: not given) */
 extern Vec rom_textures, rom_sounds;
 extern const char *opt_assembler;       /* --assembler=CMD, for the build scripts */

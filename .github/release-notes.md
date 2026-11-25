@@ -1,4 +1,4 @@
-**v32cc** is a C compiler for [Vircon32](https://www.vircon32.com), written in C. It takes the place of the stock `compile` tool: C goes in, Vircon32 assembly comes out, and you finish the build with the usual tools (`v32as` or the stock `assemble`, then `packrom`). Programs written for the stock compiler build unchanged, with the stock headers.
+**v32cc** is a C compiler for [Vircon32](https://www.vircon32.com), written in C. It takes the place of the stock `compile` tool: C goes in, Vircon32 assembly comes out, and you finish the build with the usual tools (`v32as` or the stock `assemble`, then `packrom`). Programs written for the stock compiler build unchanged, with the stock headers. Linked or copied under the name `compile`, v32cc is a drop-in for the stock tool in existing build scripts: it then writes stock assembly syntax, lays out data as the stock compiler does, and ignores `-c` as it does.
 
 ## What's different from the stock C compiler
 
@@ -24,7 +24,7 @@ Pick the zip for your system: `v32cc-@VERSION@-<os>-<arch>.zip`.
 | Linux | x86_64, arm64, armv7 and armv8 (Raspberry Pi) |
 | OpenBSD, Haiku | included when their (optional) builds succeeded |
 
-Each zip unpacks straight into your `v32tools` folder (`/usr/local/Vircon32/v32tools`, or `C:\Program Files\Vircon32\v32tools` on Windows) and holds `v32cc`, its headers (`include/v32cc/`), the C libraries (`library/v32cc/`), the documentation and the manual pages (`docs/v32cc/`). v32cc finds its headers and libraries next to itself, so it works wherever you unpack it. Check a download against `SHA256SUMS.txt`. You also need an assembler (`v32as`, or the stock `assemble` with `--standard`) and the Vircon32 DevTools (`packrom`, `png2vircon`, `wav2vircon`) on your `PATH` to make cartridges.
+Each zip unpacks straight into your `v32tools` folder (`/usr/local/Vircon32/v32tools`, or `C:\Program Files\Vircon32\v32tools` on Windows) and holds `v32cc`, its headers (`include/v32cc/`), the C libraries (`library/v32cc/`), the documentation and the manual pages (`docs/v32cc/`). v32cc finds its headers and libraries next to itself, so it works wherever you unpack it. Check a download against `SHA256SUMS.txt`. Everything in the zip is named for v32cc, so it sits beside v32as, v32lua and the other tools, also when a bundle such as the v32tools collection or Vircon32's ExtendedDevTools installs them together; it does not replace the stock `compile` unless you link it under that name. You also need an assembler (`v32as`, a separate project, or the stock `assemble` with `--standard`) and the Vircon32 DevTools (`packrom`, `png2vircon`, `wav2vircon`) on your `PATH` to make cartridges.
 
 ## Quick start
 

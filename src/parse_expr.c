@@ -88,6 +88,24 @@ int is_boolish(Node *n)
     }
 }
 
+/* An implicit conversion between a pointer and an integer (assignment, initializer, argument, return): C requires a
+ * diagnostic, and the stock compiler refuses it (even `int *p = 0`, which C allows: a null pointer constant). */
+void check_int_conversion(Node *e, Type *to, Token *tok, const char *what)
+{
+    Type *from = e->ty;
+    int from_ptr, to_ptr;
+    if (!from || !to)
+        return;
+    from_ptr = from->kind == TY_PTR || from->kind == TY_ARRAY || from->kind == TY_FUNC;
+    to_ptr = to->kind == TY_PTR;
+    if (to_ptr && is_integer(from) && from->kind != TY_BOOL && !(e->kind == ND_NUM && e->val == 0))
+        warn_kind(tok, "int-conversion", "%s makes a pointer (%s) from an integer (%s) without a cast", what,
+                  type_name(to), type_name(from));
+    else if (from_ptr && is_integer(to) && to->kind != TY_BOOL)
+        warn_kind(tok, "int-conversion", "%s makes an integer (%s) from a pointer (%s) without a cast", what,
+                  type_name(to), type_name(from));
+}
+
 Node *new_cast(Node *e, Type *ty)
 {
     Node *n;
@@ -396,6 +414,7 @@ Node *new_assign(Node *lhs, Node *rhs, Token *tok)
     } else {
         if (rhs->ty->kind == TY_VOID)
             error_tok(tok, "cannot assign void to %s", type_name(lhs->ty));
+        check_int_conversion(rhs, lhs->ty, tok, "assignment");
         rhs = new_cast(rhs, lhs->ty->kind == TY_ARRAY ? pointer_to(lhs->ty->base) : lhs->ty);
     }
     n = new_node(ND_ASSIGN, tok);

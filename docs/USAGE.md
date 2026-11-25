@@ -31,6 +31,11 @@ Put `v32tools` on your `PATH` (or call `v32cc` by its path) and check:
 v32cc --version
 ```
 
+The zip's layout is the `v32tools` folder's, and every file it adds is named for v32cc (`include/v32cc/`, `library/v32cc/`,
+`docs/v32cc/`), so it unpacks beside v32as, v32lua and the other tools without touching theirs. Bundles of the Vircon32
+tools (the v32tools collection, or Vircon32's ExtendedDevTools) may install it together with them; it does not replace
+the stock `compile` unless you link it under that name (section 7).
+
 The compiler needs no environment variable and no option to find its headers and library: it looks beside its own executable
 (after following symbolic links). Moving the whole folder is fine.
 
@@ -264,8 +269,8 @@ all: $(NAME).v32
 $(NAME).v32: $(NAME).xml $(NAME).vbin ship.vtex beep.vsnd
 	packrom $(NAME).xml -o $@
 
-# The link compiles main.c itself: #title and #version are not stored in .v32o files,
-# so the translation unit that is compiled at the link is the one that sets them.
+# main.c (with #title, #version and the #texture / #sound lines) is compiled in the link command here;
+# it could as well be an object: all of these travel in .v32o files to the link's ROM definition.
 $(NAME).asm: $(MAIN) $(OBJ)
 	$(V32CC) -MMD $(MAIN) $(OBJ) -o $@ --rom-xml $(NAME).xml --no-build-scripts
 
@@ -565,6 +570,22 @@ Everything is in [HINTS.md](HINTS.md).
 
 ## 7. Porting from the stock compiler
 
+### As a drop-in for `compile`
+
+A build that calls the stock `compile` (a `Make.sh`, a Makefile, an IDE) can use v32cc without a change: install it, or link
+or copy it, under the name `compile` (`compile.exe` on Windows), ahead of the stock one on the `PATH` or in its place.
+Started under that name, v32cc writes assembly for the stock `assemble` (`--standard`), lays the globals out as the stock
+compiler does (from address 0, unused ones kept: `--data-base 0 --keep-data`), and accepts and ignores `-c` as the stock
+compiler does. Every other option is still there, so the script can opt in to more (`--asm-syntax=enhanced`, `-Wall`, ...).
+
+```bash
+ln -s "$(command -v v32cc)" ~/bin/compile      # Linux / macOS: a link is enough, v32cc still finds its own headers
+compile game.c -o game.asm                      # exactly as before
+assemble game.asm -o game.vbin
+```
+
+`make realcheck` (below) runs the stock compiler's own test programs through v32cc this way.
+
 ### What carries over unchanged
 
 * The stock headers (`video.h`, `audio.h`, `input.h`, `time.h`, `math.h`, `string.h`, `memcard.h`, `misc.h`), shipped unmodified in `vircon32/` and on the default path.
@@ -579,10 +600,11 @@ Everything is in [HINTS.md](HINTS.md).
 
 | Stock | v32cc | What to do |
 |---|---|---|
-| `-c`, `-O1`..`-O3`, `-Wall` are accepted and ignored | `-c` means **compile only, write a `.v32o`** (no `.asm`); `-O1` and up write hints (comments); `-Wall` switches on warnings | remove `-c` from scripts written for `compile`; the rest is harmless |
-| the stock `assemble` | reads only `--standard` output; `v32as` reads both | pass `--standard` when you keep `assemble` |
+| `-c`, `-O1`..`-O3`, `-Wall` are accepted and ignored | `-c` means **compile only, write a `.v32o`** (no `.asm`); `-O1` and up write hints (comments); `-Wall` switches on warnings | remove `-c` from scripts written for `compile`, or run v32cc as `compile` (above); the rest is harmless |
+| the stock `assemble` | reads only `--standard` output; `v32as` reads both | pass `--standard` when you keep `assemble` (as `compile` it is the default) |
 | `main` must not return a value (`error: in this compiler, function "main" cannot return any value`) | accepts `int main`, so a program that builds with `v32cc` may not build with `compile` | keep `void main` if you still build with both |
-| every global is kept, RAM starts at 0 | dead functions and unused globals are removed; globals start at RAM address 1 (`--data-base`), so address 0 stays the null pointer | `--keep-data` keeps the globals; `--data-base 0` gives the stock layout. `tests/difftest.py` compiles with `--standard --keep-data --data-base 0` |
+| every global is kept, RAM starts at 0 | dead functions and unused globals are removed; globals start at RAM address 1 (`--data-base`), so address 0 stays the null pointer | `--keep-data` keeps the globals; `--data-base 0` gives the stock layout (both are the default as `compile`) |
+| a pointer stored in an `int`, or the reverse, without a cast is an error | a warning (`-Wint-conversion`), as in C | add the cast, or `--warn-error=int-conversion` to keep it an error |
 | `char`, `short` and `long` are read as `int`: one word, no wrapping | plain `char` is a whole word that does not wrap, but `short`, `unsigned short`, `signed char`, `unsigned char` and `int8_t`..`uint16_t` wrap at 16 / 8 bits (still one word each) | check code that stores values in `short`; see below |
 | uninitialised globals are zero, which is not `NULL` | same | initialise your pointers (`int* p = NULL;`), as stock programs must |
 | no `#texture`, `#sound`, `#title`, `#version`; a hand-written XML | the directives (section 4) | optional; stock programs ignore them |
@@ -591,14 +613,32 @@ Everything is in [HINTS.md](HINTS.md).
 Programs from v32c++ / V32DOS use the convention `NULL == 0`: `--target-compat=v32cxx` (or `--null 0`) selects it. Use `--null 0` only for code that is written for it, and the same
 value for every file of a program: the stock headers themselves (`misc.h`'s `malloc`) are written for -1. `--hosted` implies 0 for you.
 
-The compiler's own check against the stock one is `tests/difftest.py`: it compiles each program with `compile` and with `v32cc --standard --keep-data --data-base 0`, runs both on `vrun`
-and compares RAM.
+### Checking v32cc against the stock compiler: `make realcheck`
+
+`make realcheck` (in the source tree) runs the stock compiler's own test programs, `DevelopmentTools/CCompiler/Tests` of
+the [ComputerSoftware](https://github.com/vircon32/ComputerSoftware) repository, through both compilers. It uses a
+checkout given as `CS=`, or `../ComputerSoftware` / `../ComputerSoftware.git` beside the v32cc tree, and otherwise clones
+it (`git clone --depth 1`) into `build/work/realcheck`. It builds the stock `compile` and `assemble` from it with `g++` (no
+SDL needed), compiles every test with the stock `compile` and with v32cc run as `compile`, assembles both with the stock
+`assemble`, and, when v32sim's `vrun` is found (`VRUN=`, or through `V32SIM_HOME`, `../v32sim`), runs both and compares
+their RAM. Each test's outcome is checked against `tests/realcheck_expect.txt`, which gives the reason for every
+difference; on the stock repository as of 2026-11-25, 32 of the 36 programs that both compilers build behave the same,
+and the other eight are explained there.
+
+```bash
+make realcheck                                   # finds or clones ComputerSoftware
+make realcheck CS=~/src/ComputerSoftware          # a checkout of your own
+make realcheck REALCHECK_FLAGS=--update           # record new outcomes (after checking them)
+```
+
+`tests/difftest.py` is the older, lower-level form: your own programs against the stock compiler.
 
 ```bash
 python3 tests/difftest.py STOCKBIN VRUN V32CC WORKDIR tests/stock/*.c     # STOCKBIN: the folder with the stock compile and assemble
 ```
 
-The last recorded result against the stock compiler's own test suite is 30 of 34 programs identical, with 4 known differences; it was not re-run for this release. `make difftest STOCKBIN=...` runs it.
+Against the stock compiler's own test suite (`make realcheck`, section 7): 32 of the 36 programs that both compilers build
+behave the same; `tests/realcheck_expect.txt` explains the rest.
 
 ---
 
@@ -615,7 +655,7 @@ The last recorded result against the stock compiler's own test suite is 30 of 34
   parameters and unknown `__atomic_*` builtins are errors.
 * **Dialect:** `__STDC_VERSION__` is `199901L` and there is no `-std=` option; `true`, `false` and `bool` are always defined. v32cc does not claim conformance to any ISO C edition
   ([CONFORMANCE.md](CONFORMANCE.md) says exactly where it deviates).
-* **Objects:** tied to the compiler version; an enhanced-syntax object cannot be linked into a `--standard` program; `#title` and `#version` are not stored in them; embedded files are read at link time from the
+* **Objects:** tied to the compiler version; an enhanced-syntax object cannot be linked into a `--standard` program; embedded files are read at link time from the
   recorded path.
 * **The staged build** (`v32cpp`, `v32cc1`, `v32ld`, `v32cc-driver`; [STAGES.md](STAGES.md)) gives the same objects and assembly, but the driver refuses `--build-scripts`, passes `-O...` options to every stage
   (so `-Os` is rejected by the first stage), and needs a POSIX host. These programs are built by `make stages` and `make driver` and are not part of a release install.

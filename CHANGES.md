@@ -2,18 +2,46 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261124-dev`. The first release is the entry below (it is stamped
-with its version by `make version` when it is cut).
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261125-dev`. The first release will be cut from the entry below
+(`make version V=YYYYMMDD` stamps it).
 
-## 2026-11-25 (release preparation)
+## 2026-11-25 (version `20261125-dev`; release preparation)
 
+- **Drop-in for the stock `compile`.** Started under the name `compile` (`compile.exe`; a link or a copy), v32cc writes
+  `--standard` assembly, lays the globals out as the stock compiler does (`--data-base 0 --keep-data`) and accepts and ignores
+  `-c`, which the stock compiler ignores; explicit options still override. Under its own name nothing changes. v32cc(1) has a
+  new STOCK COMPATIBILITY section; docs/USAGE.md section 7 shows the link.
+- **`make realcheck`** (`tests/realcheck.py`, `tests/realcheck_expect.txt`, `tests/shim/SDL.h`): the stock compiler's own
+  test programs through both compilers. Finds ComputerSoftware (`CS=`, `../ComputerSoftware`, `../ComputerSoftware.git`) or
+  clones it, builds the stock `compile` and `assemble` with g++ (no SDL), compiles each test with the stock `compile` and with
+  v32cc run as `compile`, assembles both with the stock `assemble`, and with v32sim's `vrun` compares their RAM. Every
+  outcome is checked against the expectations file (with the reason for each difference): 32 of the 36 programs both build
+  are the same, on the uploaded checkout and on upstream 70ed768. It compiles the tests in place, so `EmbeddedFile` and
+  `IncludeGuard` (skipped by `tests/difftest.py`, which copies files alone) are compared too.
+- **`-Wint-conversion`** (on): a pointer stored in an integer or an integer in a pointer without a cast, in an assignment,
+  an initializer (local or global), an argument or a `return`, now warns; v32cc accepted it silently, C requires a
+  diagnostic and the stock compiler refuses it (found by `make realcheck`: the stock test `Pointers2`). The constant 0 and
+  `_Bool` are exempt. The C library, v32cc's own sources and the tests have no such conversion.
+- **`#title` / `#version` are kept in objects** (`title` / `version` lines, docs/OBJECT-FORMAT.md) and archives, and handed
+  through `-E` as `#pragma v32cc title "..."`, so a link of separately compiled objects and the staged build write them in the
+  ROM definition (before, the title was the output's name and the version 1.0). The first one seen wins, in a whole-program
+  build too (it used to be the last); a different one later is a warning, `-Wrom-hint`.
+- **RAM check at the link.** Globals past the console's 4M words of RAM are an error; within 64K words of the top (the stack's
+  room) a warning, as is, with the cartridge C library, globals reaching into its heap (from 1M words; call `v32_set_heap`),
+  `-Wram-size`. Not with `--data-after-text`, whose addresses are known only at load time.
+- **Numeric options are checked**: `--data-base`, `--null` and `--yield-points=N` refuse a value that is not wholly a number
+  (they read garbage as 0).
+- Man pages: `v32as(1)` and `v32asld(1)` in SEE ALSO are marked as the separate v32as project's. README.md and docs/USAGE.md:
+  the zip sits beside the other tools (v32tools collection, ExtendedDevTools bundles) without replacing the stock `compile`.
+- Version `20261125-dev`.
 - **Release builds.** `.github/workflows/release-builds.yml` (after v32lua's): the C library is built and `make check` run once on
   Linux, then the compiler is built for Windows (x86_64, arm64), macOS (x86_64, arm64), Linux (x86_64, arm64, Raspberry Pi armv7
   and armv8) and, optionally, OpenBSD and Haiku, and packed into zips laid out as the Vircon32 `v32tools` folder (`v32cc`,
   `include/v32cc/`, `library/v32cc/`, `docs/v32cc/`). A `release` run makes a draft GitHub release with `SHA256SUMS.txt` and
   `.github/release-notes.md`. `.github/workflows/ci.yml` runs `make check`, the smoke test and gcc, clang and CMake builds on
   every push; macOS and Windows build the compiler and run the smoke test against the Linux build.
-- **`scripts/smoke_test.sh`**: runs a compiler from the zip layout and checks `--version`, a bare program in both syntaxes,
+- **`scripts/smoke_test.sh`** (paths given to it, `SMOKE_OUT` and `SMOKE_REF` may be relative: the CI's first run lost its
+  reference outputs because they were written relative to the script's scratch directory; uploads now fail when empty): runs a compiler from the zip layout and checks `--version`, a bare program in both syntaxes,
   `--hosted` with each of the four libraries, `-c` / `--archive` / link, and `#title` / `#texture` with `--rom-xml`. With
   `SMOKE_REF=dir` every output must equal the reference build's byte for byte: checked by hand for an arm64 build under qemu.
 - **Fix (Windows): objects, archives and assembly are written in binary mode.** They were opened with `"w"`, so on Windows every
@@ -72,9 +100,11 @@ with its version by `make version` when it is cut).
   compiler, releases); new docs/USAGE.md, a task-oriented guide; NOTES.md and docs/DESIGN.md record the re-run of the stock
   compiler's own tests (30 of 34 identical; the four differences are not miscompilations) and the self-hosting test (17 of 17);
   docs/ARENA.md: `tests/c/t_libc_arena.c` passes on the console (all four builds).
-- Verified for this entry, after all of the above: `make check`; `make test` with the stock `assemble`, `v32as` and v32sim's `vrun` (242 passed);
-  `make difftest` (3 of 3); `make selfhost` (17 of 17); the stock compiler's tests (30 of 34, as above); builds with gcc and clang
-  at `-Werror`, CMake, and mingw-w64 and aarch64 cross-compilers.
+- Verified for this entry, after all of the above: `make check`; `make test` with the stock `assemble`, `v32as` and v32sim's
+  `vrun` (242 passed); `make difftest` (3 of 3); `make selfhost` (17 of 17); `make realcheck` (32 same, every outcome as
+  expected, on the uploaded checkout and upstream 70ed768, with and without a runner); builds with gcc and clang at `-Werror`,
+  CMake, and mingw-w64 and aarch64 cross-compilers; the smoke test of an arm64 build under qemu gives byte-identical outputs;
+  the audit's hostile inputs no longer crash.
 
 ## 2026-11-24 (version `20261124-dev`; arena allocator, exploration)
 

@@ -55,6 +55,19 @@ for a in libc libc-std libc-v32nix libc-v32nix-std; do
     [ -f "$lib/$a.v32a" ] || fail "no $a.v32a in $lib"
 done
 
+# SMOKE_OUT / SMOKE_REF may be relative to where the script was started: the tests run in a scratch directory
+abspath() {
+    case "$1" in
+        /*) printf '%s\n' "$1" ;;
+        *)  printf '%s/%s\n' "$(pwd)" "$1" ;;
+    esac
+}
+[ -n "${SMOKE_OUT:-}" ] && SMOKE_OUT=$(abspath "$SMOKE_OUT")
+[ -n "${SMOKE_REF:-}" ] && SMOKE_REF=$(abspath "$SMOKE_REF")
+case "$bin" in /*) ;; *) bin=$(abspath "$bin") ;; esac
+case "$inc" in /*) ;; *) inc=$(abspath "$inc") ;; esac
+case "$lib" in /*) ;; *) lib=$(abspath "$lib") ;; esac
+
 tmp=$(mktemp -d 2>/dev/null || mktemp -d -t v32cc-smoke)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 

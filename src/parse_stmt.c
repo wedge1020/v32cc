@@ -282,8 +282,10 @@ static Node *stmt_impl(Token **rest, Token *tok)
             } else {
                 if (e->ty && (is_aggregate(e->ty) || e->ty->kind == TY_VOID))
                     error_tok(start, "returning %s from a function returning %s", type_name(e->ty), type_name(rt));
-                else
+                else {
+                    check_int_conversion(e, rt, start, "return");
                     e = new_cast(e, rt);
+                }
             }
             n->lhs = e;
         }

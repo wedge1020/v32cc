@@ -1,4 +1,4 @@
-.TH V32CC 1 "2026-11-24" "v32cc 20261124-dev" "v32cc Manual"
+.TH V32CC 1 "2026-11-25" "v32cc 20261125-dev" "v32cc Manual"
 .SH NAME
 v32cc \- C compiler and linker for the Vircon32 console
 .SH SYNOPSIS
@@ -27,9 +27,14 @@ tool, and ordinary C beyond it) and writes assembly language for the assembler
 or for the stock Vircon32
 .B assemble
 tool.
-Its command line is a superset of the stock
+Every option of the stock
 .B compile
-command line, so build scripts written for that tool keep working.
+is accepted.
+Installed or linked under the name
+.BR compile ,
+v32cc is a drop-in replacement for it in existing build scripts
+(see
+.BR "STOCK COMPATIBILITY" ).
 .PP
 Each input
 .I file
@@ -925,12 +930,12 @@ the numbers are per translation unit: keep these lines in one header that every 
 .B #title
 and
 .B #version
-are not stored in objects: a link of separately compiled objects writes the output file's name as the title and
-.B 1.0
-as the version.
-Give the link the source that holds them (compile it in the link command, or use a small
-.B .c
-file that only includes the header), or build the whole program in one step.
+are kept in objects (and archives) and reach the ROM definition of the link.
+Without them the title is the output file's name and the version
+.BR 1.0 .
+The first one seen wins: a unit that gives a different one is a warning
+.RB ( \-Wrom\-hint ;
+the same text in every unit, from a shared header, is fine).
 .PP
 Pragmas understood:
 .B #pragma once;
@@ -1092,6 +1097,45 @@ not the driver.
 .B \-\-rom\-xml
 works; the link is then run with
 .BR \-\-no\-build\-scripts .
+.SH STOCK COMPATIBILITY
+Programs written for the stock compiler build unchanged, with the stock headers.
+Under its own name, v32cc differs from the stock
+.B compile
+in three ways a build script can notice:
+the assembly is for
+.BR v32as (1)
+unless
+.B \-\-standard
+is given;
+.B \-c
+compiles to an object (the stock compiler accepts and ignores it);
+and the globals start at address 1, unreferenced ones are dropped and
+.B const
+data goes to ROM.
+.PP
+When the program is started as
+.B compile
+(or
+.BR compile.exe ;
+a link or a copy of the binary under that name), it behaves as the stock tool on all three:
+.B \-\-standard
+is the default (\fB\-\-asm\-syntax=enhanced\fR overrides it),
+.B \-c
+is accepted and ignored, and the globals are laid out as the stock compiler lays them out, from address 0 with
+the unreferenced ones kept (\fB\-\-data\-base 0 \-\-keep\-data\fR; \fB\-\-data\-base\fR overrides it).
+Everything else is v32cc's, so a script can also use any v32cc option.
+.PP
+Where the two compilers still differ on the stock compiler's own test programs, v32cc follows C: it refuses
+assignment to a non-lvalue such as
+.I "(p += n) = x"
+and comparing structs with
+.BR == ,
+accepts declarators written the C way
+.RI ( "int *p, a[8]" ),
+and only warns (\fB\-Wint\-conversion\fR) where the stock compiler refuses a pointer stored in an integer
+or the reverse.
+.B make realcheck
+in the source tree compares the two on those programs (tests/realcheck.py).
 .SH ENVIRONMENT
 .TP
 .B V32CC_STAGE_DIR
@@ -1359,8 +1403,11 @@ program.
 Embedded files are read at link time from the path recorded when the object was compiled, so
 keep the working directory or use absolute paths.
 .SH SEE ALSO
-.BR v32as (1),
-.BR v32asld (1),
+.BR v32as (1)
+and
+.BR v32asld (1)
+(the assembler and its linker: a separate project, v32as, often installed with v32cc by a bundle of the
+Vircon32 tools),
 .BR v32cpp (1),
 .BR v32cc1 (1),
 .BR v32ld (1),

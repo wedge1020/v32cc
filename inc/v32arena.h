@@ -1,4 +1,4 @@
-/* <v32arena.h> -- arena (region) allocation for Vircon32 programs.  EXPERIMENTAL (20261124-dev).
+/* <v32arena.h> -- arena (region) allocation for Vircon32 programs.  EXPERIMENTAL (since 20261124-dev).
  *
  * An alternative to malloc()/free() over the stock Vircon32 heap (misc.h) or the hosted C library's best-fit heap
  * (v32-heap(3)).  An arena is a region of RAM that YOU give it, handed out by a bump pointer:

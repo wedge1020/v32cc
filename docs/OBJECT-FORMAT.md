@@ -48,6 +48,7 @@ reported by the link as a mismatch.
 Text, line oriented, UTF-8/ASCII plus the two marker bytes. The first line is `V32O 1`.
 
 ```
+title TEXT | version TEXT                     the unit's #title / #version (the rest of the line), before the first record
 texture FILE | sound FILE                     the #texture / #sound files of the unit, one line each, before the first record
 func KEY FLAGS LINE NREFS NBYTES SRCFILE      then NREFS "ref KEY" lines, then NBYTES of code, "\n"
 var  KEY FLAGS WORDS LINE NREFS HASINIT NCELLS SRCFILE

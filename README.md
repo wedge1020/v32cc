@@ -8,7 +8,7 @@ headers.
 **User guide:** [docs/USAGE.md](docs/USAGE.md): installing, a first cartridge, multi-file projects, cartridge hints, the C
 library, debugging, and porting from the stock compiler. **Every option:** `man v32cc` ([man/man1/v32cc.1](man/man1/v32cc.1)).
 
-`v32cc --version` prints `20261124-dev`. The version is defined once, as `V32CC_VERSION` in `inc/v32cc.h`; `make version V=...`
+`v32cc --version` prints `20261125-dev`. The version is defined once, as `V32CC_VERSION` in `inc/v32cc.h`; `make version V=...`
 stamps it into the man pages and these documents.
 
 ---
@@ -32,7 +32,9 @@ stamps it into the man pages and these documents.
 ### From a release
 
 Download the zip for your system from the project's Releases page and unpack it into your Vircon32 `v32tools` folder
-(`/usr/local/Vircon32/v32tools`, or `C:\Program Files\Vircon32\v32tools` on Windows), the one that holds the stock DevTools:
+(`/usr/local/Vircon32/v32tools`, or `C:\Program Files\Vircon32\v32tools` on Windows), the one that holds the stock DevTools.
+Everything it adds is named for v32cc, so it sits beside v32as, v32lua and the other tools (bundles such as the v32tools
+collection or Vircon32's ExtendedDevTools may install them all together). The zip holds:
 
 ```
 v32tools/
@@ -44,6 +46,9 @@ v32tools/
 
 v32cc finds its headers and libraries next to itself, so the folder can live anywhere; put it on your `PATH`. To read the
 manual, `man -l docs/v32cc/man/man1/v32cc.1`, or add `docs/v32cc/man` to `MANPATH`.
+
+To assemble, you also need `v32as` (a separate project, and the default target) or the stock `assemble` (with
+`--standard`), and the stock DevTools (`packrom`, `png2vircon`, `wav2vircon`) to make cartridges.
 
 ### From source
 
@@ -96,10 +101,17 @@ v32cc also writes the ROM definition for `packrom` and `Make.sh` / `Make.bat` sc
 
 Kept from the stock compiler: the stock headers, unmodified and on the default path; `asm { "..." }` blocks; `embedded`
 data files; the stock calling convention and start-up code; `NULL` is -1 and a pointer is true when it is not `NULL`
-(`--null 0` changes it, `--hosted` uses 0). The stock compiler's own test programs, compiled by both and run, leave the same
-RAM in 30 of 34 cases; the four others are invalid C that the stock compiler accepts (assigning to `(p += n)`, comparing
-structs with `==`), `const` globals placed in ROM instead of RAM, and function addresses stored in RAM (the code is laid out
-differently). Programs written for the stock compiler are compared with it by `tests/difftest.py`.
+(`--null 0` changes it, `--hosted` uses 0). Every option of the stock `compile` is accepted.
+
+**A drop-in for `compile`.** Linked or copied under the name `compile`, v32cc behaves as the stock tool in the ways a build
+script can notice: stock assembly syntax (`--standard`), the stock data layout (`--data-base 0 --keep-data`), and `-c`
+ignored. Existing build chains then work unchanged ([docs/USAGE.md](docs/USAGE.md), section 7).
+
+`make realcheck` compiles the stock compiler's own test programs with both compilers (it finds a ComputerSoftware checkout
+beside the tree, or clones it) and, with v32sim's `vrun`, runs them: 32 of the 36 programs that both build leave the same
+RAM. The others are listed with their reasons in `tests/realcheck_expect.txt`: invalid C that the stock compiler accepts
+(assigning to `(p += n)`, comparing structs with `==`), `const` globals placed in ROM instead of RAM, function addresses
+stored in RAM, and the C declarator `int *p, a[8]`, which only v32cc takes.
 
 ## What it does
 
@@ -171,7 +183,8 @@ V32_SIM, V32_PACKROM, V32_BIOS ...            # also runs each test as a cartrid
 tests/linkerr.py V32CC WORKDIR                # link diagnostics, ROM definition output
 tools/nixcheck.py --nix DIR --sdk DIR ...     # builds and tests v32nix with v32cc alone (python3 tools/nixcheck.py --help)
 tests/selfhost.py V32CC V32AS VRUN WORKDIR    # the compiler, built by itself, compiles its own sources on the console
-tests/difftest.py STOCKBIN VRUN V32CC WORKDIR tests/stock/*.c   # against the stock compiler (needs its `compile`)
+make realcheck [CS=DIR]                       # the stock compiler's own tests through both compilers (finds or clones ComputerSoftware)
+tests/difftest.py STOCKBIN VRUN V32CC WORKDIR tests/stock/*.c   # your own programs against the stock compiler (needs its `compile`)
 scripts/smoke_test.sh bin/v32cc inc bin/lib   # the release smoke test: the zip layout, every library, separate builds
 ```
 

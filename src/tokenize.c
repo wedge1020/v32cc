@@ -899,6 +899,17 @@ Token *rom_pragma_line(Token *t)
     Token *s = t->next;
     if (tok_equal(t, "loop"))               /* `#pragma v32cc loop hot|cold|unroll [N]|nounroll` */
         return loop_pragma_line(s);
+    if ((tok_equal(t, "title") || tok_equal(t, "version")) && s->kind == TK_STR && !s->at_bol) {
+        Buf b;                              /* `#pragma v32cc title "text"`: #title / #version handed over by -E */
+        int i;
+        memset(&b, 0, sizeof b);
+        for (i = 0; i < s->slen; i++)
+            buf_putc(&b, s->sdata[i]);
+        set_rom_hint(tok_equal(t, "title"), buf_take(&b), s, NULL);
+        for (s = s->next; !s->at_bol && s->kind != TK_EOF; s = s->next)
+            ;
+        return s;
+    }
     if (tok_equal(t, "texture"))
         list = &rom_textures;
     else if (tok_equal(t, "sound"))

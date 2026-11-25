@@ -1824,7 +1824,7 @@ static Token *preprocess_run(Token *tok, Stream *st)
         }
 
         if (tok_equal(tok, "title") || tok_equal(tok, "version")) {
-            /* #title "text" / #version 1.0 (v32c++): the ROM's name and version.  The last one seen wins. */
+            /* #title "text" / #version 1.0 (v32c++): the ROM's name and version.  The first one seen wins (set_rom_hint). */
             int is_title = tok_equal(tok, "title");
             Token *t = tok->next;
             Buf pb;
@@ -1844,15 +1844,7 @@ static Token *preprocess_run(Token *tok, Stream *st)
             } else {
                 error_tok(tok, is_title ? "#title needs a string" : "#version needs a version number");
             }
-            {
-                Arena *sv = perm_enter();
-                char *val = buf_take(&pb);
-                if (is_title)
-                    rom_title = xstrdup(val);
-                else
-                    rom_version = xstrdup(val);
-                perm_leave(sv);
-            }
+            set_rom_hint(is_title, buf_take(&pb), tok, NULL);
             while (!t->at_bol && t->kind != TK_EOF)
                 t = t->next;
             tok = t;

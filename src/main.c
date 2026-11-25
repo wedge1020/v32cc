@@ -3,6 +3,7 @@
 /* main.c -- v32cc driver.  The command line is a superset of the stock
  * Vircon32 `compile` tool's:  compile [options] file [-o out.asm]  */
 #include "v32cc.h"
+#include <errno.h>
 
 #if defined(__linux__) || defined(V32CC_HAVE_REALPATH)
 #include <unistd.h>
@@ -629,7 +630,7 @@ static void put_rom_pragmas(FILE *fp, const char *kind, Vec *list, int from)
     }
 }
 
-static int pp_textures_done, pp_sounds_done;
+static int pp_textures_done, pp_sounds_done, pp_hints_done;
 
 /* The writer keeps what it needs between calls (the preprocessor streams its output in pieces and releases the tokens
  * behind it): the file and line the output has reached, whether the output line is empty, and a copy of the last token. */
@@ -740,6 +741,20 @@ static void printer_finish(Printer *p)
 {
     if (!p->fresh || !p->any)
         fputc('\n', p->fp);
+    if (!pp_hints_done) {                       /* #title / #version, once */
+        Vec one;
+        memset(&one, 0, sizeof one);
+        if (rom_title) {
+            vec_push(&one, rom_title);
+            put_rom_pragmas(p->fp, "title", &one, 0);
+            one.len = 0;
+        }
+        if (rom_version) {
+            vec_push(&one, rom_version);
+            put_rom_pragmas(p->fp, "version", &one, 0);
+        }
+        pp_hints_done = rom_title || rom_version;
+    }
     put_rom_pragmas(p->fp, "texture", &rom_textures, pp_textures_done);
     put_rom_pragmas(p->fp, "sound", &rom_sounds, pp_sounds_done);
     pp_textures_done = rom_textures.len;
@@ -813,6 +828,42 @@ static void write_deps(const char *dep_path, const char *target, int skip_system
 }
 #endif /* WITH_CPP || WITH_CC1 */
 
+#if WITH_LD
+/* The globals must fit in the console's RAM (4M words, 0x000000..0x3FFFFF), below the stack (which starts at the top
+ * and grows down) and, with the cartridge C library, below its heap (1M words up, unless v32_set_heap moves it; the
+ * v32nix library's heap comes from sbrk).  With --data-after-text the addresses are not known until load time. */
+#define V32_RAM_WORDS 0x400000
+#define V32_STACK_ROOM 0x10000
+#define V32_HOSTED_HEAP 0x100000
+
+static void check_ram_fit(Image *img, int fixed_heap)
+{
+    long end = img->ram_end;
+    if (opt_data_after_text)
+        return;
+    if (end > V32_RAM_WORDS)
+        fatal("the globals end at word %ld (0x%lX), past the console's %d words of RAM", end, end, V32_RAM_WORDS);
+    else if (end > V32_RAM_WORDS - V32_STACK_ROOM)
+        warn_kind(NULL, "ram-size", "the globals end at word %ld (0x%lX): less than %d words of RAM are left for the stack",
+                  end, end, V32_STACK_ROOM);
+    else if (fixed_heap && end > V32_HOSTED_HEAP)
+        warn_kind(NULL, "ram-size", "the globals end at word %ld (0x%lX), inside the C library's heap (from 0x%X): call "
+                  "v32_set_heap before the first malloc (v32-heap(3))", end, end, V32_HOSTED_HEAP);
+}
+#endif
+
+/* A numeric option's value: decimal, 0x hex or 0 octal, all of it a number, at least min and within a word. */
+static long option_number(const char *opt, const char *s, long min)
+{
+    char *e;
+    long v;
+    errno = 0;
+    v = strtol(s, &e, 0);
+    if (!*s || *e || errno || v < min || v > 0x7fffffffL)
+        fatal("%s needs a number%s, not \"%s\"", opt, min == 0 ? " of 0 or more" : min == 1 ? " of 1 or more" : "", s);
+    return v;
+}
+
 /* do the two names (an input and the -o file) name one file?  Only a file that exists can be the same one. */
 static int same_file(const char *a, const char *b)
 {
@@ -846,7 +897,7 @@ int main(int argc, char **argv)
     const char *output = NULL;
     int nostdinc = 0, i;
     int data_base_given;
-    int compile_only = 0, make_archive = 0, opt_level = 0;
+    int compile_only = 0, make_archive = 0, opt_level = 0, stock_cli = 0;
     const char *rom_xml = NULL;
     FILE *pp_out = NULL;
     const char *hosted_libc = NULL;     /* --hosted-libc=NAME: libc-NAME.v32a, a flavour of the library (libc-v32nix for v32nix) */
@@ -871,6 +922,26 @@ int main(int argc, char **argv)
     prog_name = V32CC_STAGE == 1 ? "v32cpp" : V32CC_STAGE == 2 ? "v32cc1" : V32CC_STAGE == 3 ? "v32ld" : "v32cc";
     opt_data_base = 1;
     data_base_given = 0;
+
+#if V32CC_STAGE == 0
+    {   /* Installed (or linked) as `compile`, the stock compiler's name: a drop-in for stock build scripts.  The
+         * assembly is for the stock `assemble` (--standard; --asm-syntax=enhanced still overrides it), the globals are laid
+         * out as the stock compiler lays them out (from address 0, unreferenced ones kept: --data-base 0 --keep-data;
+         * --data-base still overrides it), and -c, which the stock compiler accepts and ignores, does not switch to
+         * separate compilation. */
+        const char *base = argv[0], *p;
+        for (p = argv[0]; *p; p++)
+            if (*p == '/' || *p == '\\')
+                base = p + 1;
+        if (!strcmp(base, "compile") || !strcmp(base, "compile.exe") || !strcmp(base, "Compile.exe") ||
+            !strcmp(base, "COMPILE.EXE")) {
+            stock_cli = 1;
+            opt_asm_standard = 1;
+            opt_data_base = 0;
+            opt_keep_data = 1;
+        }
+    }
+#endif
 
     for (i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -912,7 +983,7 @@ int main(int argc, char **argv)
         if (!strcmp(a, "--yield-points=all")) { opt_yield_points = 1; opt_yield_loops = 0; continue; }
         if (!strcmp(a, "--yield-points=loops")) { opt_yield_points = 1; opt_yield_loops = 1; continue; }
         if (!strncmp(a, "--yield-points=", 15)) {
-            opt_yield_points = atoi(a + 15);
+            opt_yield_points = (int)option_number("--yield-points=", a + 15, 1);
             if (opt_yield_points < 1)
                 fatal("--yield-points needs a count of 1 or more");
             continue;
@@ -964,7 +1035,7 @@ int main(int argc, char **argv)
             continue;
         }
         if (!strcmp(a, "--allow-undefined")) { opt_allow_undefined = 1; continue; }
-        if (!strcmp(a, "-c")) { compile_only = 1; continue; }
+        if (!strcmp(a, "-c")) { compile_only = !stock_cli; continue; }
         if (!strcmp(a, "--archive")) { make_archive = 1; continue; }
         if (!strcmp(a, "-O1") || !strcmp(a, "-O2") || !strcmp(a, "-O3")) { opt_level = 1; continue; }
         if (!strcmp(a, "-O0")) { opt_level = 0; continue; }
@@ -983,8 +1054,8 @@ int main(int argc, char **argv)
             else if (!strcmp(a, "-I")) vec_push(&includes, argv[i]);
             else if (!strcmp(a, "-D")) vec_push(&defines, xformat("D%s", argv[i]));
             else if (!strcmp(a, "-U")) vec_push(&defines, xformat("U%s", argv[i]));
-            else if (!strcmp(a, "--null")) { opt_null_value = (int)strtol(argv[i], NULL, 0); null_given = 1; }
-            else { opt_data_base = strtol(argv[i], NULL, 0); data_base_given = 1; }
+            else if (!strcmp(a, "--null")) { opt_null_value = (int)option_number(a, argv[i], -0x7fffffffL - 1); null_given = 1; }
+            else { opt_data_base = option_number(a, argv[i], 0); data_base_given = 1; }
             continue;
         }
         if (!strncmp(a, "-I", 2) && a[2]) { vec_push(&includes, (void *)(a + 2)); continue; }
@@ -1359,6 +1430,7 @@ int main(int argc, char **argv)
     pull_archive_members(&progs, &archives);
 
     img = link_programs(&progs);
+    check_ram_fit(img, opt_hosted && !(hosted_libc && !strcmp(hosted_libc, "v32nix")));
     if (error_count)
         fatal("linker finished with errors");
     if (print_kept)

@@ -1,0 +1,45 @@
+# realcheck expectations: TEST OUTCOME  # reason (tests/realcheck.py; --update rewrites it)
+ArrayDecay               same          
+ArrayPositions           v32cc-rejects # assigns to (B += 17): not an lvalue in C, the stock compiler takes it
+Arrays                   same          
+ArraysWrong              stock-rejects # `int* ptr, ptrs[8]`: standard C; the stock compiler only takes `int[8] name`
+AsmBlock                 same          
+Const                    differs       # a const global goes to ROM in v32cc, to RAM in the stock compiler (the RAM words differ)
+DeclareFunction          same          
+DeclareStruct            same          
+DoWhile                  same          
+EmbeddedFile             same          
+EmptyProgram             same          
+Enumerations             same          
+ErrorTest                both-reject   # meant to fail
+Expressions              same          
+FunctionInterface        same          
+FunctionPointer          same          
+FunctionPointersArray    differs       # stores function addresses in RAM: the code is laid out differently
+Functions                same          
+FunctionsInExpressions   same          
+GlobalArray              same          
+Goto                     same          
+IncludeFolders           both-reject   # needs include directories on the command line (and \ in a path)
+IncludeGuard             same          
+InitLists                same          
+IntMin                   same          
+LexerTest                both-reject   # meant to fail
+LiteralStrings           same          
+NestedBlocks             same          
+NestedStructTest         same          
+NonInstantiableTypes     both-reject   # meant to fail
+PartialDefinitions       same          
+Pointers1                same          
+Pointers2                stock-rejects # `*ptrs[1] = &var1` (int* into an int): v32cc warns (int-conversion), the stock compiler refuses it
+Recursion                same          
+Sizeof                   same          
+StructPointer            same          
+StructTest               v32cc-rejects # compares structs with ==, which C does not allow
+StructUnionSelfRef       same          
+Switch                   same          
+SwitchEnum               same          
+TileMap                  both-reject   # needs TileMap.data, not in the checkout; the stock compiler also finds a call with too few arguments
+Typedef                  same          
+UnaryOperations          both-reject   # meant to fail
+UnionTest                same          

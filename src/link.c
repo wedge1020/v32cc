@@ -15,6 +15,25 @@ const char *opt_entry = "main";
 Vec rom_textures, rom_sounds;
 Vec rom_texture_src, rom_sound_src;
 char *rom_title, *rom_version;
+
+/* #title / #version, from a source (tok) or an object (where): the first one wins; a different one later is a warning,
+ * in a whole-program build and at a link alike (the same text in several units, e.g. from a shared header, is fine). */
+void set_rom_hint(int is_title, const char *val, Token *tok, const char *where)
+{
+    char **slot = is_title ? &rom_title : &rom_version;
+    if (!*slot) {
+        Arena *sv = perm_enter();
+        *slot = xstrdup(val);
+        perm_leave(sv);
+    } else if (strcmp(*slot, val)) {
+        if (where)
+            warn_kind(tok, "rom-hint", "%s: #%s \"%s\" differs from the earlier \"%s\", which is kept", where,
+                      is_title ? "title" : "version", val, *slot);
+        else
+            warn_kind(tok, "rom-hint", "#%s \"%s\" differs from the earlier \"%s\", which is kept",
+                      is_title ? "title" : "version", val, *slot);
+    }
+}
 int opt_allow_undefined;
 int opt_bios;
 Vec opt_keep;

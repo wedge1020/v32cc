@@ -115,6 +115,7 @@ jobs:
       - name: Upload the C Library
         uses: actions/upload-artifact@v4
         with:
+          if-no-files-found: error
           name: ${{ env.PROJECT_NAME }}-libc
           path: bin/lib/*.v32a
           retention-days: 2
@@ -122,6 +123,7 @@ jobs:
       - name: Upload the Reference Outputs
         uses: actions/upload-artifact@v4
         with:
+          if-no-files-found: error
           name: ${{ env.PROJECT_NAME }}-smoke-reference
           path: reference/
           retention-days: 2
@@ -376,6 +378,7 @@ jobs:
       - name: Upload Compressed Target Release Artifact
         uses: actions/upload-artifact@v4
         with:
+          if-no-files-found: error
           name: ${{ env.PROJECT_NAME }}-package-${{ matrix.os }}-${{ matrix.arch }}
           path: ${{ env.FINAL_ZIP_NAME }}
           retention-days: ${{ fromJson(env.RETENTION_DAYS) }}

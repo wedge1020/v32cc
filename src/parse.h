@@ -86,6 +86,7 @@ Node *new_binary(NodeKind kind, Node *lhs, Node *rhs, Token *tok);
 Node *new_unary(NodeKind kind, Node *expr, Token *tok);
 Node *new_var_node(Obj *var, Token *tok);
 Node *new_cast(Node *expr, Type *ty);
+void check_int_conversion(Node *e, Type *to, Token *tok, const char *what);
 Node *new_add(Node *lhs, Node *rhs, Token *tok);
 Node *new_sub(Node *lhs, Node *rhs, Token *tok);
 Node *new_assign(Node *lhs, Node *rhs, Token *tok);

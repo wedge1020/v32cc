@@ -626,6 +626,7 @@ static Node *funcall(Token **rest, Token *tok, Node *fn)
                 error_tok(arg->tok, "incompatible argument: cannot pass %s as %s",
                           type_name(arg->ty), type_name(param));
             } else {
+                check_int_conversion(arg, param, arg->tok, "passing the argument");
                 arg = new_cast(arg, param);
             }
             param = param->next;
