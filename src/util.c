@@ -3,11 +3,11 @@
 #include <errno.h>
 #ifdef __linux__
 #include <unistd.h>
-#if !defined(_WIN32) && !defined(__V32CC__)
+#endif
+#if !defined(_WIN32) && !defined(__V32CC__)    /* path_case_fold: every POSIX host (Linux, macOS, the BSDs, Haiku) */
 #include <dirent.h>
 #include <strings.h>
 #include <sys/stat.h>
-#endif
 #endif
 
 const char *prog_name = "v32cc";

@@ -61,6 +61,8 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 - Long runs of `case` labels no longer nest (a label followed by another in a block marks an empty statement), so a switch
   of 100000 cases compiles; the nesting limits from the audit are raised above what the compiler took before it (5000
   nested parentheses, 10000 prefix operators, 8000 nested statements), each still short of the host's stack.
+- `path_case_fold`'s headers (`dirent.h`, `strings.h`, `sys/stat.h`) are included on every POSIX host, not only inside the
+  Linux-only include block where they first landed (macOS failed to build util.c).
 - CI: the smoke steps found the binary with `ls`, which fails a missing name under the runner's `pipefail` (macOS,
   Windows); they test the file instead.
 - Man pages: `v32as(1)` and `v32asld(1)` in SEE ALSO are marked as the separate v32as project's. README.md and docs/USAGE.md:
