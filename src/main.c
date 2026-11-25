@@ -274,6 +274,11 @@ static void usage(void)
     help_opt("--null",
              "  --null <value>  The value of NULL and of a constant 0 as a pointer; a pointer is true when it differs "
              "from it (default -1, as in the stock compiler)");
+    help_opt("--stock-mode",
+             "  --stock-mode    Behave as the stock `compile` (also when run under that name): its dialect where it\n"
+             "                  differs from C (`int* a, b` declares two pointers, struct ==, run-time global initializers,\n"
+             "                  logical >>, no octal, its escapes and float constants), its data layout, --standard, and\n"
+             "                  -c ignored (v32cc(1), STOCK COMPATIBILITY)");
     help_opt("--target-compat=",
              "  --target-compat=<v32cxx|stock>  v32cxx: the conventions of v32c++ / V32DOS sources (NULL == 0); stock: "
              "v32cc's own defaults");
@@ -933,9 +938,14 @@ int main(int argc, char **argv)
         for (p = argv[0]; *p; p++)
             if (*p == '/' || *p == '\\')
                 base = p + 1;
-        if (!strcmp(base, "compile") || !strcmp(base, "compile.exe") || !strcmp(base, "Compile.exe") ||
+        for (i = 1; i < argc; i++)          /* --stock-mode: the same under any name (before the options it defaults) */
+            if (!strcmp(argv[i], "--stock-mode"))
+                stock_cli = 1;
+        if (stock_cli || !strcmp(base, "compile") || !strcmp(base, "compile.exe") || !strcmp(base, "Compile.exe") ||
             !strcmp(base, "COMPILE.EXE")) {
             stock_cli = 1;
+            opt_stock_dialect = 1;
+            /* `embedded` paths: relative to the current directory, as the stock tools read them (gen.c) */
             opt_asm_standard = 1;
             opt_data_base = 0;
             opt_keep_data = 1;
@@ -1036,6 +1046,7 @@ int main(int argc, char **argv)
         }
         if (!strcmp(a, "--allow-undefined")) { opt_allow_undefined = 1; continue; }
         if (!strcmp(a, "-c")) { compile_only = !stock_cli; continue; }
+        if (!strcmp(a, "--stock-mode")) continue;          /* read before the options */
         if (!strcmp(a, "--archive")) { make_archive = 1; continue; }
         if (!strcmp(a, "-O1") || !strcmp(a, "-O2") || !strcmp(a, "-O3")) { opt_level = 1; continue; }
         if (!strcmp(a, "-O0")) { opt_level = 0; continue; }

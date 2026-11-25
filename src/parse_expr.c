@@ -111,7 +111,8 @@ Node *new_cast(Node *e, Type *ty)
     Node *n;
 
     /* the integer constant 0 is a null pointer constant: as a pointer it has the value of NULL */
-    if (e->kind == ND_NUM && e->val == 0 && ty->kind == TY_PTR && e->ty && is_integer(e->ty) && opt_null_value != 0)
+    if (e->kind == ND_NUM && e->val == 0 && ty->kind == TY_PTR && e->ty && is_integer(e->ty) && opt_null_value != 0 &&
+        !opt_stock_dialect)                 /* (the stock compiler's (int*)0 is address 0, which is not NULL) */
         return new_num_typed(opt_null_value, ty, e->tok);
     /* fold constants */
     if (e->kind == ND_NUM && (is_integer(ty) || ty->kind == TY_PTR)) {
@@ -208,7 +209,7 @@ static Node *fold_binary(NodeKind kind, Node *lhs, Node *rhs, Token *tok)
             break;
         case ND_SHR:
             if (b < 0 || b > 31) return NULL;
-            r = u ? (long long)((unsigned)a >> (unsigned)b) : (long long)((int)a >> (int)b);
+            r = u || opt_stock_dialect ? (long long)((unsigned)a >> (unsigned)b) : (long long)((int)a >> (int)b);
             break;
         case ND_EQ: return new_num_typed(a == b, ty_int, tok);
         case ND_NE: return new_num_typed(a != b, ty_int, tok);
@@ -279,6 +280,9 @@ Node *new_binary(NodeKind kind, Node *lhs, Node *rhs, Token *tok)
                           type_name(lhs->ty), type_name(rhs->ty));
         } else if (is_numeric(lhs->ty) && is_numeric(rhs->ty)) {
             usual_arith_conv(&lhs, &rhs);
+        } else if (opt_stock_dialect && (kind == ND_EQ || kind == ND_NE) && is_aggregate(lhs->ty) &&
+                   lhs->ty->kind != TY_ARRAY && is_aggregate(rhs->ty) && is_compatible(lhs->ty, rhs->ty)) {
+            /* the stock dialect compares two structs or unions word by word (gen.c: cmps), as the stock compiler does */
         } else {
             error_tok(tok, "invalid operands to comparison (%s and %s)",
                       type_name(lhs->ty), type_name(rhs->ty));
@@ -389,9 +393,27 @@ static int lvalue_ok(Node *n)
     }
 }
 
+/* The stock dialect takes the result of an assignment as an lvalue, the variable assigned to: `(B += 17) = p` (the
+ * stock compiler's Tests/ArrayPositions.c).  Only for a plain variable, so nothing is evaluated twice: it becomes
+ * `((B += 17), B) = p`. */
+static Node *stock_lvalue(Node *n)
+{
+    Node *v, *c;
+    if (!opt_stock_dialect || (n->kind != ND_ASSIGN && n->kind != ND_OPASSIGN) || n->lhs->kind != ND_VAR)
+        return n;
+    v = xalloc(sizeof(Node));
+    *v = *n->lhs;
+    c = new_node(ND_COMMA, n->tok);
+    c->lhs = n;
+    c->rhs = v;
+    c->ty = v->ty;
+    return c;
+}
+
 Node *new_assign(Node *lhs, Node *rhs, Token *tok)
 {
     Node *n;
+    lhs = stock_lvalue(lhs);
     if (!lvalue_ok(lhs)) {
         error_tok(tok, "expression is not assignable");
         return lhs;
@@ -428,6 +450,7 @@ Node *new_assign(Node *lhs, Node *rhs, Token *tok)
 Node *new_opassign(NodeKind op, Node *lhs, Node *rhs, Token *tok)
 {
     Node *n;
+    lhs = stock_lvalue(lhs);
     if (!lvalue_ok(lhs)) {
         error_tok(tok, "expression is not assignable");
         return lhs;
@@ -621,7 +644,7 @@ long long eval2(Node *node, Obj **label)
     case ND_BITXOR: return wrap(node->ty, eval(node->lhs) ^ eval(node->rhs));
     case ND_SHL: return wrap(node->ty, (long long)((unsigned)eval(node->lhs) << (eval(node->rhs) & 31)));
     case ND_SHR:
-        if (u)
+        if (u || opt_stock_dialect)         /* the stock compiler's >> is logical for int too */
             return wrap(node->ty, (long long)((unsigned)eval(node->lhs) >> (eval(node->rhs) & 31)));
         return wrap(node->ty, (long long)((int)eval(node->lhs) >> (eval(node->rhs) & 31)));
     case ND_EQ: {
@@ -797,8 +820,8 @@ Node *convert_number(Token *tok)
     } else if ((p[0] == '0' && (p[1] == 'b' || p[1] == 'B')) && (p[2] == '0' || p[2] == '1')) {
         base = 2;
         p += 2;
-    } else if (p[0] == '0' && isdigit((unsigned char)p[1])) {
-        /* octal, unless it turns out to be a float like 012.5 */
+    } else if (p[0] == '0' && isdigit((unsigned char)p[1]) && !opt_stock_dialect) {
+        /* octal, unless it turns out to be a float like 012.5 (the stock compiler has no octal: 010 is ten) */
         base = 8;
         p += 1;
     }

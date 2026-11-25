@@ -16,22 +16,24 @@ Vec rom_textures, rom_sounds;
 Vec rom_texture_src, rom_sound_src;
 char *rom_title, *rom_version;
 
-/* #title / #version, from a source (tok) or an object (where): the first one wins; a different one later is a warning,
- * in a whole-program build and at a link alike (the same text in several units, e.g. from a shared header, is fine). */
+/* #title / #version, from a source (tok) or an object (where): the last one wins, as it always did in a whole-program
+ * build; a different one is a warning, there and at a link alike (the same text in several units, e.g. from a shared
+ * header, is fine). */
 void set_rom_hint(int is_title, const char *val, Token *tok, const char *where)
 {
     char **slot = is_title ? &rom_title : &rom_version;
-    if (!*slot) {
+    if (*slot && strcmp(*slot, val)) {
+        if (where)
+            warn_kind(tok, "rom-hint", "%s: #%s \"%s\" replaces the earlier \"%s\"", where,
+                      is_title ? "title" : "version", val, *slot);
+        else
+            warn_kind(tok, "rom-hint", "#%s \"%s\" replaces the earlier \"%s\"", is_title ? "title" : "version", val,
+                      *slot);
+    }
+    {
         Arena *sv = perm_enter();
         *slot = xstrdup(val);
         perm_leave(sv);
-    } else if (strcmp(*slot, val)) {
-        if (where)
-            warn_kind(tok, "rom-hint", "%s: #%s \"%s\" differs from the earlier \"%s\", which is kept", where,
-                      is_title ? "title" : "version", val, *slot);
-        else
-            warn_kind(tok, "rom-hint", "#%s \"%s\" differs from the earlier \"%s\", which is kept",
-                      is_title ? "title" : "version", val, *slot);
     }
 }
 int opt_allow_undefined;
@@ -331,6 +333,16 @@ Image *link_programs(Vec *programs)
     if (img->exit_hook && !(img->exit_hook->is_function && img->exit_hook->body))
         img->exit_hook = NULL;
     mark_live(img->exit_hook, &work);
+    /* stock dialect: each unit's run-time global initializers (parse_decl.c), called in link order before main */
+    for (pi = 0; pi < programs->len; pi++) {
+        Program *p = programs->data[pi];
+        Obj *o;
+        for (o = p->globals; o; o = o->next)
+            if (o->is_function && o->is_static && o->is_definition && o->name && !strcmp(o->name, "__v32_dyninit")) {
+                vec_push(&img->dyn_inits, o);
+                mark_live(o, &work);
+            }
+    }
     if (opt_bios) {
         img->error_handler = map_get(&defs, "error_handler");
         if (!img->error_handler)

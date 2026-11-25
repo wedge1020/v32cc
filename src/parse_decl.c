@@ -15,6 +15,7 @@ Obj *current_fn;
 Obj *current_init_obj;
 int next_label_id = 1;
 int opt_strict_dialect;
+int opt_stock_dialect;              /* the stock compiler's dialect where it differs from C (`compile` drop-in mode) */
 int opt_tag_as_type = 1;
 
 static Scope *file_scope;
@@ -25,6 +26,21 @@ static Map string_map;
 static Map warned;
 static int string_counter;
 static Node *pending_gotos, *pending_labels;
+
+/* Apply the "type first" abstract declarator spellings:  int[4]  int(int)*  ... */
+Type *type_prefix(Token **rest, Token *tok, Type *ty);
+
+/* The prefix of one declarator in a list (`T *a, b`, `int[4] a, b`).  In C it belongs to that declarator alone; in the
+ * stock compiler's dialect (opt_stock_dialect: v32cc run as `compile`, or --stock-mode) the first declarator's prefix is
+ * part of the type, shared by every name in the list, so `Texture* a = NULL, b = NULL;` declares two pointers. */
+static Type *list_prefix(Token **rest, Token *tok, Type **basety, int first)
+{
+    Type *t = type_prefix(rest, tok, *basety);
+    if (opt_stock_dialect && first)
+        *basety = t;
+    return t;
+}
+
 
 /* a warning of kind `key`, once per translation unit */
 void warn_once(Token *tok, const char *key, const char *msg)
@@ -1136,8 +1152,8 @@ static void struct_members(Token **rest, Token *tok, Type *ty)
             Type *mty;
             if (!first)
                 tok = tok_skip(tok, ",");
+            mty = list_prefix(&tok, tok, &basety, first);
             first = 0;
-            mty = type_prefix(&tok, tok, basety);
             mty = declarator(&tok, tok, mty, &name);
             skip_attributes(&tok, tok);
             if (tok_equal(tok, ":")) {
@@ -1529,8 +1545,8 @@ static void global_variable(Token **rest, Token *tok, Type *basety, VarAttr *att
         Obj *var;
         if (!first)
             tok = tok_skip(tok, ",");
+        ty = list_prefix(&tok, tok, &basety, first);
         first = 0;
-        ty = type_prefix(&tok, tok, basety);
         ty = declarator(&tok, tok, ty, &name);
         skip_attributes(&tok, tok);
         if (!name) {
@@ -1563,7 +1579,7 @@ static void global_variable(Token **rest, Token *tok, Type *basety, VarAttr *att
             current_init_obj = var;
             gvar_initializer(&tok, tok->next, var);
             current_init_obj = NULL;
-            if (is_const_object(var->ty))
+            if (is_const_object(var->ty) && !opt_stock_dialect)    /* (stock: const data stays in RAM) */
                 var->is_const_data = 1;
             continue;
         }
@@ -1633,8 +1649,8 @@ static void knr_declarations(Token **rest, Token *tok, Type *fty)
             Token *pname;
             if (!first)
                 tok = tok_skip(tok, ",");
+            t = list_prefix(&tok, tok, &basety, first);
             first = 0;
-            t = type_prefix(&tok, tok, basety);
             t = declarator(&tok, tok, t, &pname);
             skip_attributes(&tok, tok);
             if (!pname) {
@@ -1829,8 +1845,8 @@ Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr)
         Obj *var;
         if (!first)
             tok = tok_skip(tok, ",");
+        ty = list_prefix(&tok, tok, &basety, first);
         first = 0;
-        ty = type_prefix(&tok, tok, basety);
         ty = declarator(&tok, tok, ty, &name);
         skip_attributes(&tok, tok);
         if (!name) {
@@ -1894,7 +1910,7 @@ Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr)
                 current_fn = NULL;
                 gvar_initializer(&tok, tok->next, g);
                 current_fn = saved_fn;
-                if (is_const_object(g->ty))
+                if (is_const_object(g->ty) && !opt_stock_dialect)  /* (stock: const data stays in RAM) */
                     g->is_const_data = 1;
             }
             current_init_obj = saved_init;
@@ -1987,9 +2003,62 @@ static void parse_begin(void)
     memset(&string_map, 0, sizeof string_map);
 }
 
+/* Stock dialect: the global initializers that must run (write_leaf in parse_init.c), in declaration order.  At the end of
+ * the unit they become the body of a static `void __v32_dyninit(void)`, which the link calls before main (link.c, gen.c),
+ * as the stock compiler runs them. */
+static Node dyn_head, *dyn_tail;
+static Vec dyn_vars;
+
+void add_dyn_init(Obj *var, Node *stmt)
+{
+    int k;
+    if (!dyn_tail)
+        dyn_tail = &dyn_head;
+    dyn_tail = dyn_tail->next = stmt;
+    for (k = 0; k < dyn_vars.len; k++)
+        if (dyn_vars.data[k] == var)
+            return;
+    vec_push(&dyn_vars, var);
+}
+
+static void finish_dyn_init(void)
+{
+    Obj *fn, *save_fn = current_fn, *save_init = current_init_obj;
+    Node *blk;
+    int k, j;
+    if (!dyn_tail)
+        return;
+    fn = new_global_nameless("__v32_dyninit", func_type(ty_void));
+    fn->is_function = 1;
+    fn->is_definition = 1;
+    fn->ty = func_type(ty_void);
+    fn->tok = dyn_head.next->tok ? keep_token(dyn_head.next->tok) : NULL;
+    fn->line = dyn_head.next->tok ? dyn_head.next->tok->line : 0;
+    fn->src_file = dyn_head.next->tok && dyn_head.next->tok->file ? dyn_head.next->tok->file->name : NULL;
+    blk = new_node(ND_BLOCK, dyn_head.next->tok);
+    blk->body = dyn_head.next;
+    fn->body = blk;
+    fn->stack_size = 0;
+    current_fn = fn;
+    current_init_obj = NULL;
+    for (k = 0; k < dyn_vars.len; k++) {            /* what the stores and the expressions refer to */
+        Obj *v = dyn_vars.data[k];
+        note_ref(v);
+        for (j = 0; j < v->refs.len; j++)
+            note_ref(v->refs.data[j]);
+    }
+    current_fn = save_fn;
+    current_init_obj = save_init;
+    finish_region(fn, arena_mark(&fn_arena));
+    dyn_head.next = NULL;
+    dyn_tail = NULL;
+    dyn_vars.len = 0;
+}
+
 static Program *parse_end(void)
 {
     Program *prog = xalloc(sizeof(Program));
+    finish_dyn_init();
     prog->globals = tu_head;
     prog->main_file = NULL;
     lint_unit(tu_head);
@@ -2038,8 +2107,8 @@ static void parse_declarations(Token *tok)
                 Token *name;
                 if (!first)
                     tok = tok_skip(tok, ",");
+                ty = list_prefix(&tok, tok, &basety, first);
                 first = 0;
-                ty = type_prefix(&tok, tok, basety);
                 ty = declarator(&tok, tok, ty, &name);
                 skip_attributes(&tok, tok);
                 if (!name) {
@@ -2081,8 +2150,8 @@ static void parse_declarations(Token *tok)
                         Obj *fn;
                         if (!first)
                             tok = tok_skip(tok, ",");
+                        t2 = list_prefix(&tok, tok, &basety, first);
                         first = 0;
-                        t2 = type_prefix(&tok, tok, basety);
                         t2 = declarator(&tok, tok, t2, &n2);
                         skip_attributes(&tok, tok);
                         if (!n2) {

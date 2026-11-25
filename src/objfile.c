@@ -8,6 +8,9 @@
  * linked in any combination by `v32cc` itself.
  */
 #include "parse.h"
+#include <math.h>
+
+static const char *hex_float(double v);
 
 /* ---------------------------------------------------------------- writing */
 
@@ -104,7 +107,7 @@ static void write_var(FILE *fp, Obj *o)
             if (c->kind == IC_INT)
                 fprintf(fp, "i %d %lld\n", c->offset, c->ival);
             else if (c->kind == IC_FLOAT)
-                fprintf(fp, "f %d %a\n", c->offset, c->fval);
+                fprintf(fp, "f %d %s\n", c->offset, hex_float(c->fval));
             else
                 fprintf(fp, "r %d %d %s\n", c->offset, c->addend, sym_key(c->ref));
         }
@@ -127,6 +130,46 @@ static void write_string(FILE *fp, Obj *o)
     for (i = 0; i < o->slen; i++)
         fprintf(fp, i ? " %d" : "%d", o->sdata[i]);
     fputc('\n', fp);
+}
+
+/* A float constant as C99 hexadecimal (read back with strtod), spelled the same on every host: printf's %a is not (the
+ * Windows runtime pads the fraction to 13 digits, glibc trims it), and objects are compared byte for byte across hosts. */
+static const char *hex_float(double v)
+{
+    static char buf[48];
+    char *p = buf;
+    double m;
+    int e, k;
+    if (v != v)
+        return "nan";
+    if (v < 0 || (v == 0 && 1 / v < 0)) {
+        *p++ = '-';
+        v = -v;
+    }
+    if (v == 0) {
+        strcpy(p, "0x0p+0");
+        return buf;
+    }
+    if (v > 1.7976931348623157e308) {
+        strcpy(p, "inf");
+        return buf;
+    }
+    m = frexp(v, &e);                   /* v = m * 2^e, 0.5 <= m < 1 */
+    m = m * 2 - 1;                      /* v = (1 + m) * 2^(e-1) */
+    e -= 1;
+    p += sprintf(p, "0x1");
+    if (m > 0) {
+        *p++ = '.';
+        for (k = 0; k < 13 && m > 0; k++) {
+            int d;
+            m *= 16;
+            d = (int)m;
+            *p++ = "0123456789abcdef"[d];
+            m -= d;
+        }
+    }
+    sprintf(p, "p%+d", e);
+    return buf;
 }
 
 void write_object(Program *prog, FILE *fp)

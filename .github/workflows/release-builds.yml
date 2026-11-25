@@ -322,7 +322,7 @@ jobs:
       - name: Smoke Test (package layout; outputs identical to the reference build)
         if: matrix.smoke == true
         run: |
-          BIN=$(ls bin/${{ env.PROJECT_NAME }} bin/${{ env.PROJECT_NAME }}.exe 2>/dev/null | head -n 1)
+          if [ -f bin/${{ env.PROJECT_NAME }}.exe ]; then BIN=bin/${{ env.PROJECT_NAME }}.exe; else BIN=bin/${{ env.PROJECT_NAME }}; fi   # (not ls: a missing name fails the step under pipefail)
           SMOKE_REF=reference sh scripts/smoke_test.sh "$BIN" inc bin/lib "${{ env.VERSION }}"
 
       # --- MODULAR PACKAGING BLOCK (ALL OS RUNNERS) ---

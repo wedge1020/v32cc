@@ -60,6 +60,9 @@ The current state of the project. The dated history is in [CHANGES.md](CHANGES.m
   `Token` and `Node`, a binary `.v32o`).
 * Real 64-bit `long long`; truncating plain `char` (it is a whole word on purpose).
 * Computed goto, file-scope `asm`.
+* The `compile` drop-in mode (`--stock-mode`) matches the stock compiler as far as `make realcheck CORPUS=1` sees: its own
+  tests and the 75 corpus programs. Not mimicked: its diagnostics (wording, which errors it stops at), and its limits
+  (no `?:`, no exponent in float literals: v32cc accepts more).
 * Peephole optimisation belongs in the separate `v32opt` tool; v32cc only tells it what it knows (docs/HINTS.md).
 * `<v32arena.h>` (experimental, docs/ARENA.md; `tests/c/t_libc_arena.c` passes under `vrun` in all four builds since
   2026-11-25): settle the open questions there

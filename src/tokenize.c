@@ -178,6 +178,37 @@ static int read_escaped(File *f, int line, int col, char **pp)
         return c;
     }
     p++;
+    if (opt_stock_dialect) {
+        /* The stock compiler's escapes: \n \r \t \\ \' \" and \x with exactly two hex digits; any other
+         * character stands for itself, with a warning (so '\0' is '0'), as in its VirconCLexer.cpp. */
+        switch (*p) {
+        case 'n': c = 10; p++; break;
+        case 'r': c = 13; p++; break;
+        case 't': c = 9; p++; break;
+        case 'x':
+            if (hex_val((unsigned char)p[1]) >= 0 && hex_val((unsigned char)p[2]) >= 0) {
+                c = hex_val((unsigned char)p[1]) * 16 + hex_val((unsigned char)p[2]);
+                p += 3;
+            } else {
+                error_at(f, line, col, "bad hexadecimal character (expected 2 hex digits)");
+                c = 0;
+                p++;
+            }
+            break;
+        case 0:
+            c = '\\';
+            break;
+        case '\\': case '\'': case '"':
+            c = (unsigned char)*p++;
+            break;
+        default:
+            warn_at(f, line, col, "unknown escape character '\\%c': the stock compiler reads it as '%c'", *p, *p);
+            c = (unsigned char)*p++;
+            break;
+        }
+        *pp = p;
+        return c;
+    }
     switch (*p) {
     case 'a': c = 7; p++; break;
     case 'b': c = 8; p++; break;

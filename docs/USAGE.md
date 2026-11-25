@@ -572,19 +572,43 @@ Everything is in [HINTS.md](HINTS.md).
 
 ### As a drop-in for `compile`
 
-A build that calls the stock `compile` (a `Make.sh`, a Makefile, an IDE) can use v32cc without a change: install it, or link
-or copy it, under the name `compile` (`compile.exe` on Windows), ahead of the stock one on the `PATH` or in its place.
-Started under that name, v32cc writes assembly for the stock `assemble` (`--standard`), lays the globals out as the stock
-compiler does (from address 0, unused ones kept: `--data-base 0 --keep-data`), and accepts and ignores `-c` as the stock
-compiler does. Every other option is still there, so the script can opt in to more (`--asm-syntax=enhanced`, `-Wall`, ...).
+With v32cc installed you do not need the stock compiler: whatever the stock `compile` builds, v32cc builds too, and the
+program behaves the same, once v32cc runs in its **drop-in mode**. Get it either way:
+
+* install, link or copy v32cc under the name `compile` (`compile.exe` on Windows), ahead of the stock one on the `PATH` or
+  in its place, and leave the build scripts (`Make.sh`, `Make.bat`, a Makefile, an IDE) as they are; or
+* add `--stock-mode` to a `v32cc` command line.
 
 ```bash
 ln -s "$(command -v v32cc)" ~/bin/compile      # Linux / macOS: a link is enough, v32cc still finds its own headers
 compile game.c -o game.asm                      # exactly as before
 assemble game.asm -o game.vbin
+
+v32cc --stock-mode game.c -o game.asm           # the same, by option
 ```
 
-`make realcheck` (below) runs the stock compiler's own test programs through v32cc this way.
+The mode is the stock compiler's command line, output and dialect, everywhere they differ from C or from v32cc's own
+defaults (v32cc(1), STOCK COMPATIBILITY, has the full list):
+
+| | the stock compiler, and v32cc as `compile` | v32cc under its own name |
+|---|---|---|
+| `Texture* a, b;` | two pointers | `a` a pointer, `b` a `Texture` (C) |
+| `a == b` on structs | compares them word by word | an error (C) |
+| `(B += 17) = x` | assigns `B` | an error (C) |
+| `int c = f(1);` at file scope | runs at start-up, before `main` | an error: not a constant (C) |
+| `-8 >> 1`, `x >> n` on an `int` | logical: 2147483644 | arithmetic: -4 (C, as gcc) |
+| `010`, `'\0'` | ten, `'0'` (with a warning) | eight, 0 |
+| float constants | rounded to six decimals, as the stock compiler writes them | exact |
+| `(int*)0`, `sizeof "abc"` | address 0 (not `NULL`), 1 | `NULL`, 4 |
+| `const` globals, unused globals, the first address | in RAM, kept, 0 | in ROM, removed, 1 |
+| `-c`, the assembly syntax | ignored, `--standard` | compile only, the v32as syntax |
+| `#include "Defines.h"` spelled `"defines.h"`, or with `\` | found, as on Windows | found only as spelled (`\` works) |
+
+Everything else of v32cc stays available in the mode (standard C beyond the stock dialect, `?:`, `static`, `-Wall`,
+`--asm-syntax=enhanced`, ...), so a program can grow past the stock dialect without leaving it. Under its own name v32cc is
+unchanged: the projects built on its C (v32c++, V32DOS, v32nix) are not affected by the mode.
+
+`make realcheck` (below) checks all of this against the stock compiler.
 
 ### What carries over unchanged
 
@@ -604,7 +628,7 @@ assemble game.asm -o game.vbin
 | the stock `assemble` | reads only `--standard` output; `v32as` reads both | pass `--standard` when you keep `assemble` (as `compile` it is the default) |
 | `main` must not return a value (`error: in this compiler, function "main" cannot return any value`) | accepts `int main`, so a program that builds with `v32cc` may not build with `compile` | keep `void main` if you still build with both |
 | every global is kept, RAM starts at 0 | dead functions and unused globals are removed; globals start at RAM address 1 (`--data-base`), so address 0 stays the null pointer | `--keep-data` keeps the globals; `--data-base 0` gives the stock layout (both are the default as `compile`) |
-| a pointer stored in an `int`, or the reverse, without a cast is an error | a warning (`-Wint-conversion`), as in C | add the cast, or `--warn-error=int-conversion` to keep it an error |
+| a pointer stored in an `int`, or the reverse, without a cast is an error | accepted; `-Wint-conversion` (off by default) warns | add the cast; `--warn-error=int-conversion` makes it an error |
 | `char`, `short` and `long` are read as `int`: one word, no wrapping | plain `char` is a whole word that does not wrap, but `short`, `unsigned short`, `signed char`, `unsigned char` and `int8_t`..`uint16_t` wrap at 16 / 8 bits (still one word each) | check code that stores values in `short`; see below |
 | uninitialised globals are zero, which is not `NULL` | same | initialise your pointers (`int* p = NULL;`), as stock programs must |
 | no `#texture`, `#sound`, `#title`, `#version`; a hand-written XML | the directives (section 4) | optional; stock programs ignore them |

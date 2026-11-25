@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """realcheck: v32cc against the stock Vircon32 C compiler, on the stock compiler's own test programs.
 
-usage: realcheck.py [--cs DIR] [--no-clone] [--vrun PATH] [--expect FILE] [--update] V32CC WORKDIR
+usage: realcheck.py [--cs DIR] [--no-clone] [--vrun PATH] [--expect FILE] [--update] [--corpus] V32CC WORKDIR
 
 Finds a ComputerSoftware checkout (https://github.com/vircon32/ComputerSoftware):
   --cs DIR, else $CS, else ../ComputerSoftware or ../ComputerSoftware.git beside the v32cc tree, else
@@ -14,7 +14,7 @@ in a copy of the directory, so their includes and embedded files resolve):
     v32cc's drop-in mode (stock assembly syntax, the stock data layout, stock -c), with the stock command line
     `compile -b FILE.c -o FILE.asm`; both outputs are assembled by the stock `assemble`;
   * when a runner is given (--vrun, $VRUN, or v32sim's tools/oracle/bin/vrun found through $V32SIM_HOME,
-    ../v32sim, ../v32sim-project), both programs are run as BIOSes and the first NWORDS (default 48) RAM words and
+    ../v32sim, ../v32sim-project), both programs are run as BIOSes and the first NWORDS (default 80) RAM words and
     the final status are compared.
 
 Each test gets one outcome:
@@ -25,6 +25,16 @@ Each test gets one outcome:
   stock-rejects only v32cc takes it
   asm-fail      a compiler's output was refused by the stock assembler (always a failure)
 Without a runner `same` and `differs` cannot be told apart: both count as `same`.
+
+The programs in tests/stockdialect/ (probes of the drop-in mode's semantics: division, shifts, float constants, escapes,
+NULL, ...) are run the same way, after the stock tests; they must all be `same`.
+
+--corpus (make realcheck CORPUS=1) also replays real projects built with the stock compiler: it clones (or reuses, in
+WORKDIR/corpus) vircon32/ConsoleSoftware and vircon32/CommunityContent, builds the stock tiled2vircon, and for every
+`compile ...` line of their Make.sh / Make.bat runs the script's tiled2vircon lines, then compiles with the stock compiler
+and with v32cc as `compile`, assembles both with the stock assembler and, with the runner (v32orun beside vrun), runs
+both cartridge programs for FRAMES (default 240) frames and compares the GPU and SPU commands they issue. It fails when
+the stock compiler accepts a program that v32cc refuses, or when the two programs' commands differ.
 
 tests/realcheck_expect.txt holds the expected outcome of every test, with the reason for each one that is not
 `same`. The check fails when a test's outcome is not the expected one (a regression, or an improvement to record
@@ -101,8 +111,8 @@ def find_vrun(args):
     c = os.environ.get('VRUN')
     if c and (os.access(c, os.X_OK) or shutil.which(c)):
         return shutil.which(c) or c
-    homes = [os.environ.get('V32SIM_HOME'), os.path.join(os.path.dirname(TREE), 'v32sim'),
-             os.path.join(os.path.dirname(TREE), 'v32sim-project')]
+    homes = [os.environ.get('V32SIM_HOME')] + [os.path.join(os.path.dirname(TREE), d)
+                                               for d in ('v32sim', 'v32sim.git', 'v32sim-project')]
     for h in homes:
         if h and os.access(os.path.join(h, 'tools', 'oracle', 'bin', 'vrun'), os.X_OK):
             return os.path.join(h, 'tools', 'oracle', 'bin', 'vrun')
@@ -135,6 +145,124 @@ def load_expect(path):
     return exp
 
 
+CORPUS_REPOS = ('vircon32/ConsoleSoftware', 'vircon32/CommunityContent')
+
+
+def corpus_check(work, cs, stock, dropin, vrun):
+    """Replay the corpus' build scripts (see the module comment).  Returns the number of failures."""
+    import re
+    root_dir = os.path.join(work, 'corpus')
+    os.makedirs(root_dir, exist_ok=True)
+    for repo in CORPUS_REPOS:
+        dest = os.path.join(root_dir, repo.split('/')[1])
+        if not os.path.isdir(dest):
+            print(f'realcheck: cloning https://github.com/{repo} ...', flush=True)
+            r = run(['git', 'clone', '--depth', '1', f'https://github.com/{repo}', dest], timeout=1800)
+            if r.returncode:
+                print(f'realcheck: cloning {repo} failed (skipped):\n' + r.stderr[-500:])
+    t2v = os.path.join(stock, 'tiled2vircon')
+    if not os.path.exists(t2v):
+        dt = os.path.join(cs, 'DevelopmentTools')
+        srcs = [os.path.join(dt, 'Tiled2Vircon', f) for f in os.listdir(os.path.join(dt, 'Tiled2Vircon')) if f.endswith('.cpp')]
+        srcs += [os.path.join(dt, 'DevToolsInfrastructure', f) for f in os.listdir(os.path.join(dt, 'DevToolsInfrastructure'))
+                 if f.endswith('.cpp')]
+        srcs += [os.path.join(dt, 'ExternalLibraries', 'tinyxml2', 'tinyxml2.cpp')]
+        print('realcheck: building the stock tiled2vircon ...', flush=True)
+        r = run([os.environ.get('CXX', 'g++'), '-O2', '-std=c++17', '-w', '-I' + os.path.join(HERE, 'shim'), '-I' + dt,
+                 '-I' + cs, '-I' + os.path.join(dt, 'DevToolsInfrastructure'),
+                 '-I' + os.path.join(dt, 'ExternalLibraries', 'tinyxml2')] + srcs + ['-o', t2v], timeout=900)
+        if r.returncode:
+            print('realcheck: building tiled2vircon failed (projects with tile maps will not compile):\n' + r.stderr[-800:])
+    orun = os.path.join(os.path.dirname(vrun), 'v32orun') if vrun else None
+    if orun and not os.access(orun, os.X_OK):
+        orun = None
+    frames = os.environ.get('FRAMES', '240')
+    out = os.path.join(work, 'corpus-out')
+    shutil.rmtree(out, ignore_errors=True)
+    os.makedirs(out)
+    cmd_re = lambda tool: re.compile(r'^(?:@?call\s+)?"?(?:[^"\s]*[\\/])?' + tool +
+                                     r'(?:\.exe)?"?\s+(.*?)(\s*\|\|.*|\s*if\s+%?errorlevel.*|\s*>.*)?$', re.I)
+    compile_re, t2v_re = cmd_re('compile'), cmd_re('tiled2vircon')
+    seen, counts, bad = set(), {}, 0
+    for root, dirs, files in sorted(os.walk(root_dir, followlinks=True)):
+        dirs[:] = sorted(d for d in dirs if d != '.git')
+        for f in sorted(files):
+            if f.lower() not in ('make.sh', 'make.bat'):
+                continue
+            lines = [l.strip() for l in open(os.path.join(root, f), errors='replace')]
+            lines = [l for l in lines if not l.startswith(('#', 'rem ', 'REM ', '::'))]
+            for line in lines:
+                m = t2v_re.match(line)
+                if m and os.path.exists(t2v):
+                    targs = [a.strip('"') for a in m.group(1).replace('\\', '/').split()]
+                    for k, a in enumerate(targs):
+                        if a == '-o' and k + 1 < len(targs):
+                            os.makedirs(os.path.join(root, os.path.dirname(targs[k + 1]) or '.'), exist_ok=True)
+                    run([t2v] + targs, cwd=root)
+            for line in lines:
+                m = compile_re.match(line)
+                if not m:
+                    continue
+                args = [a.strip('"') for a in m.group(1).replace('\\', '/').split()]
+                if not any(a.endswith('.c') for a in args) or (root, ' '.join(args)) in seen:
+                    continue
+                seen.add((root, ' '.join(args)))
+                oargs, k = [], 0
+                while k < len(args):
+                    if args[k] == '-o':
+                        k += 2
+                        continue
+                    oargs.append(args[k])
+                    k += 1
+                rel = os.path.relpath(root, root_dir)
+                tag = re.sub(r'[^A-Za-z0-9]+', '_', rel + '_' + next(a for a in args if a.endswith('.c')))
+                bios = '-b' in args
+                res = {}
+                for who, comp in (('stock', os.path.join(stock, 'compile')), ('v32cc', dropin)):
+                    asm = os.path.join(out, tag + '.' + who + '.asm')
+                    r = run([comp] + oargs + ['-o', asm], cwd=root)
+                    if r.returncode:
+                        res[who] = ('reject', (r.stdout + r.stderr).strip())
+                        continue
+                    a = run([os.path.join(stock, 'assemble')] + (['-b'] if bios else []) + [asm, '-o', asm[:-4] + '.vbin'],
+                            cwd=root)
+                    if a.returncode:
+                        res[who] = ('asm-fail', (a.stdout + a.stderr).strip())
+                        continue
+                    trace = None
+                    if orun and not bios:
+                        g = run([orun, '-f', frames, '-g', '-s', '-q', '--fixed-time', '--no-memcard', asm[:-4] + '.vbin'],
+                                cwd=root, timeout=600)
+                        # the commands drawn and played, in order: not the frame they fall in (the two compilers'
+                        # code takes different times) nor the final STATUS / REGS lines
+                        trace = [re.sub(r'^F\d+ ', '', l) for l in g.stdout.split('\n') if re.match(r'^F\d+ (GPU|SPU) ', l)]
+                    res[who] = ('ok', trace)
+                s_, v_ = res['stock'], res['v32cc']
+                if s_[0] != 'ok':
+                    outcome = 'stock-rejects' if v_[0] == 'ok' else 'both-reject'
+                    tag_ = 'ok  '
+                elif v_[0] != 'ok':
+                    outcome, tag_ = 'v32cc-' + v_[0], 'FAIL'
+                elif s_[1] is None:
+                    outcome, tag_ = 'same', 'ok  '
+                else:
+                    n = min(len(s_[1]), len(v_[1]))
+                    outcome = 'same' if s_[1][:n] == v_[1][:n] else 'differs'
+                    tag_ = 'ok  ' if outcome == 'same' else 'FAIL'
+                counts[outcome] = counts.get(outcome, 0) + 1
+                if tag_ == 'FAIL':
+                    bad += 1
+                    print(f'FAIL  {rel}: compile {" ".join(args)}  -> {outcome}')
+                    if v_[0] != 'ok':
+                        print('      ' + v_[1][-600:].replace('\n', '\n      '))
+                    else:
+                        k = next(i for i in range(n) if s_[1][i] != v_[1][i])
+                        print(f'      first difference, command {k}:\n      stock: {s_[1][k][:200]}\n      v32cc: {v_[1][k][:200]}')
+    print('--- corpus: ' + ', '.join(f'{n} {o}' for o, n in sorted(counts.items())) +
+          f'; {bad} failures' + ('' if orun else ' (no runner: compile and assemble only)'))
+    return bad
+
+
 def main():
     ap = argparse.ArgumentParser(description='v32cc against the stock compiler, on its own tests')
     ap.add_argument('v32cc')
@@ -144,6 +272,7 @@ def main():
     ap.add_argument('--vrun')
     ap.add_argument('--expect', default=os.path.join(HERE, 'realcheck_expect.txt'))
     ap.add_argument('--update', action='store_true', help='rewrite the expectations with this run\'s outcomes')
+    ap.add_argument('--corpus', action='store_true', help='also replay ConsoleSoftware and CommunityContent (cloned)')
     args = ap.parse_args()
 
     work = os.path.abspath(args.work)
@@ -152,7 +281,7 @@ def main():
     stock = build_stock(cs, work)
     vrun = find_vrun(args)
     vrun = os.path.abspath(vrun) if vrun else None
-    nwords = int(os.environ.get('NWORDS', '48'))
+    nwords = int(os.environ.get('NWORDS', '80'))
 
     # v32cc in its drop-in mode: a link (or copy) named `compile`, beside its own headers and libraries
     v32cc = os.path.abspath(args.v32cc)
@@ -166,6 +295,9 @@ def main():
     tests = os.path.join(work, 'Tests')
     shutil.rmtree(tests, ignore_errors=True)
     shutil.copytree(os.path.join(cs, 'DevelopmentTools', 'CCompiler', 'Tests'), tests)
+    probes = sorted(f for f in os.listdir(os.path.join(HERE, 'stockdialect')) if f.endswith('.c'))
+    for f in probes:                        # the drop-in mode's semantics probes, run like the stock tests
+        shutil.copy(os.path.join(HERE, 'stockdialect', f), os.path.join(tests, 'probe_' + f))
     rev = run(['git', '-C', cs, 'rev-parse', '--short', 'HEAD'])
     print(f'realcheck: ComputerSoftware {cs}' + (f' ({rev.stdout.strip()})' if rev.returncode == 0 else ''))
     print(f'realcheck: runner: {vrun or "none (compile and assemble only)"}')
@@ -217,6 +349,8 @@ def main():
         counts[o] = counts.get(o, 0) + 1
     print('--- ' + ', '.join(f'{n} {o}' for o, n in sorted(counts.items())) +
           f'; {nbad} unexpected, {nnew} not in {os.path.basename(args.expect)}')
+    if args.corpus:
+        nbad += corpus_check(work, cs, stock, dropin, vrun)
     if args.update:
         with open(args.expect, 'w') as fp:
             fp.write('# realcheck expectations: TEST OUTCOME  # reason (tests/realcheck.py; --update rewrites it)\n')

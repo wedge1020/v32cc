@@ -1,10 +1,10 @@
 # realcheck expectations: TEST OUTCOME  # reason (tests/realcheck.py; --update rewrites it)
 ArrayDecay               same          
-ArrayPositions           v32cc-rejects # assigns to (B += 17): not an lvalue in C, the stock compiler takes it
+ArrayPositions           same          # assigns to (B += 17): not an lvalue in C (v32cc refuses it under its own name); as `compile` it is B, as in the stock compiler
 Arrays                   same          
-ArraysWrong              stock-rejects # `int* ptr, ptrs[8]`: standard C; the stock compiler only takes `int[8] name`
+ArraysWrong              stock-rejects # `int* ptr, ptrs[8]`: standard C, which v32cc also takes as `compile`; the stock compiler only takes `int[8] name`
 AsmBlock                 same          
-Const                    differs       # a const global goes to ROM in v32cc, to RAM in the stock compiler (the RAM words differ)
+Const                    same          
 DeclareFunction          same          
 DeclareStruct            same          
 DoWhile                  same          
@@ -15,7 +15,7 @@ ErrorTest                both-reject   # meant to fail
 Expressions              same          
 FunctionInterface        same          
 FunctionPointer          same          
-FunctionPointersArray    differs       # stores function addresses in RAM: the code is laid out differently
+FunctionPointersArray    differs       # stores function addresses in RAM, which differ because the code is laid out differently (the calls agree)
 Functions                same          
 FunctionsInExpressions   same          
 GlobalArray              same          
@@ -31,11 +31,11 @@ NestedStructTest         same
 NonInstantiableTypes     both-reject   # meant to fail
 PartialDefinitions       same          
 Pointers1                same          
-Pointers2                stock-rejects # `*ptrs[1] = &var1` (int* into an int): v32cc warns (int-conversion), the stock compiler refuses it
+Pointers2                stock-rejects # `*ptrs[1] = &var1` (an int* into an int): v32cc accepts it (-Wint-conversion, off by default, warns), the stock compiler refuses it
 Recursion                same          
 Sizeof                   same          
 StructPointer            same          
-StructTest               v32cc-rejects # compares structs with ==, which C does not allow
+StructTest               same          # compares structs with ==, which C does not allow (refused under its own name); as `compile` word by word, as in the stock compiler
 StructUnionSelfRef       same          
 Switch                   same          
 SwitchEnum               same          
@@ -43,3 +43,5 @@ TileMap                  both-reject   # needs TileMap.data, not in the checkout
 Typedef                  same          
 UnaryOperations          both-reject   # meant to fail
 UnionTest                same          
+probe_pointers           same          
+probe_semantics          same          

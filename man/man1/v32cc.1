@@ -30,10 +30,11 @@ tool.
 Every option of the stock
 .B compile
 is accepted.
-Installed or linked under the name
-.BR compile ,
-v32cc is a drop-in replacement for it in existing build scripts
-(see
+Run as
+.B compile
+(or with
+.BR \-\-stock\-mode ),
+v32cc replaces the stock compiler: it builds what the stock compiler builds, and the programs behave the same (see
 .BR "STOCK COMPATIBILITY" ).
 .PP
 Each input
@@ -262,7 +263,19 @@ selects the conventions of v32c++ and V32DOS sources, today
 .B stock
 (or
 .BR v32cc )
-is the default.
+is the default: v32cc's own conventions (for the stock compiler's dialect, see
+.BR \-\-stock\-mode ).
+.TP
+.B \-\-stock\-mode
+Behave as the stock
+.B compile
+does, as when v32cc is run under that name: its dialect where it differs from C, its data layout,
+.BR \-\-standard ,
+and
+.B \-c
+ignored.
+See
+.BR "STOCK COMPATIBILITY" .
 .TP
 .B \-\-standard
 Write only the assembly syntax that the stock
@@ -1098,44 +1111,93 @@ not the driver.
 works; the link is then run with
 .BR \-\-no\-build\-scripts .
 .SH STOCK COMPATIBILITY
-Programs written for the stock compiler build unchanged, with the stock headers.
-Under its own name, v32cc differs from the stock
-.B compile
-in three ways a build script can notice:
-the assembly is for
-.BR v32as (1)
-unless
-.B \-\-standard
-is given;
-.B \-c
-compiles to an object (the stock compiler accepts and ignores it);
-and the globals start at address 1, unreferenced ones are dropped and
-.B const
-data goes to ROM.
-.PP
-When the program is started as
+Programs written for the stock compiler build unchanged with v32cc in its drop-in mode, and behave as they do with the
+stock tools: run v32cc under the name
 .B compile
 (or
 .BR compile.exe ;
-a link or a copy of the binary under that name), it behaves as the stock tool on all three:
-.B \-\-standard
-is the default (\fB\-\-asm\-syntax=enhanced\fR overrides it),
-.B \-c
-is accepted and ignored, and the globals are laid out as the stock compiler lays them out, from address 0 with
-the unreferenced ones kept (\fB\-\-data\-base 0 \-\-keep\-data\fR; \fB\-\-data\-base\fR overrides it).
-Everything else is v32cc's, so a script can also use any v32cc option.
+a link or a copy of the binary under that name), or give it
+.BR \-\-stock\-mode .
+Under its own name, without
+.BR \-\-stock\-mode ,
+v32cc compiles C, and the projects built on it (v32c++, V32DOS, v32nix) rely on that; nothing below changes it.
 .PP
-Where the two compilers still differ on the stock compiler's own test programs, v32cc follows C: it refuses
-assignment to a non-lvalue such as
-.I "(p += n) = x"
-and comparing structs with
-.BR == ,
-accepts declarators written the C way
-.RI ( "int *p, a[8]" ),
-and only warns (\fB\-Wint\-conversion\fR) where the stock compiler refuses a pointer stored in an integer
-or the reverse.
+The drop-in mode is the stock compiler's command line and output:
+.B \-\-standard
+is the default (\fB\-\-asm\-syntax=enhanced\fR overrides it);
+.B \-c
+is accepted and ignored;
+the globals are laid out from address 0, unreferenced ones kept and
+.B const
+data in RAM (\fB\-\-data\-base 0 \-\-keep\-data\fR; \fB\-\-data\-base\fR overrides it);
+.B embedded
+files are named in the assembly relative to the current directory, where the stock assembler looks for them
+(an explicit \fB\-\-embed\-paths\fR wins).
+And it is the stock compiler's dialect, where that differs from C:
+.TP 3
+\(bu
+a declaration's type prefix belongs to every name:
+.I "Texture* a = NULL, b = NULL;"
+declares two pointers, and
+.I "int[4] a, b;"
+two arrays;
+.TP
+\(bu
+structs and unions compare with
+.B ==
+and
+.B !=
+(word by word);
+.TP
+\(bu
+the result of an assignment is an lvalue, the variable assigned:
+.IR "(B += 17) = x" ;
+.TP
+\(bu
+a global may be initialized with any expression (another global, a function call): those initializers run at
+start-up, before
+.BR main ,
+in declaration order;
+.TP
+\(bu
+.B >>
+is a logical shift for
+.B int
+too, also when folded;
+.TP
+\(bu
+a number with a leading 0 is decimal (\fI010\fR is ten), and the escapes are only
+.BR "\en \er \et \e\e \e' \e\(dq" " and " \exHH ;
+any other escaped character stands for itself, with a warning (\fB\-Wstock\-escape\fR), so
+.I "'\e0'"
+is
+.IR "'0'" ;
+.TP
+\(bu
+float constants are rounded to six decimals, as the stock compiler writes them into its assembly
+(\fI1.0/3\fR is 0.333333);
+.TP
+\(bu
+.I "(int*)0"
+is address 0, not
+.B NULL
+(which stays \-1), and
+.B sizeof
+of a string literal is 1;
+.TP
+\(bu
+include and embedded file names that only differ in case from the file, or that use
+.BR \e ,
+are found as on Windows.
+.PP
+v32cc goes on accepting what the stock compiler refuses (standard C, its own extensions), so a program can grow past the
+stock dialect without leaving the mode.
 .B make realcheck
-in the source tree compares the two on those programs (tests/realcheck.py).
+in the source tree compares the two on the stock compiler's own test programs, and
+.B "make realcheck CORPUS=1"
+on the projects of vircon32/ConsoleSoftware and vircon32/CommunityContent: on 2026-11-25 every one of the 75 programs the
+stock compiler builds also builds in the drop-in mode, and the 69 that run as cartridge programs issue the same GPU and
+SPU commands over 240 frames (tests/realcheck.py).
 .SH ENVIRONMENT
 .TP
 .B V32CC_STAGE_DIR

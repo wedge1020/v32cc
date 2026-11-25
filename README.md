@@ -103,15 +103,18 @@ Kept from the stock compiler: the stock headers, unmodified and on the default p
 data files; the stock calling convention and start-up code; `NULL` is -1 and a pointer is true when it is not `NULL`
 (`--null 0` changes it, `--hosted` uses 0). Every option of the stock `compile` is accepted.
 
-**A drop-in for `compile`.** Linked or copied under the name `compile`, v32cc behaves as the stock tool in the ways a build
-script can notice: stock assembly syntax (`--standard`), the stock data layout (`--data-base 0 --keep-data`), and `-c`
-ignored. Existing build chains then work unchanged ([docs/USAGE.md](docs/USAGE.md), section 7).
+**It replaces the stock compiler.** Run as `compile` (a link or a copy under that name) or with `--stock-mode`, v32cc builds
+what the stock compiler builds, and the programs behave the same: it takes the stock compiler's command line, output and
+dialect where they differ from C (`Texture* a, b` declares two pointers, structs compare with `==`, globals may have
+run-time initializers, `>>` is logical, float constants are rounded as the stock compiler writes them, ...). Existing build
+scripts then work unchanged, and the stock `compile` is no longer needed ([docs/USAGE.md](docs/USAGE.md), section 7, has
+the full table). Under its own name v32cc compiles C, unchanged, for the projects built on it.
 
-`make realcheck` compiles the stock compiler's own test programs with both compilers (it finds a ComputerSoftware checkout
-beside the tree, or clones it) and, with v32sim's `vrun`, runs them: 32 of the 36 programs that both build leave the same
-RAM. The others are listed with their reasons in `tests/realcheck_expect.txt`: invalid C that the stock compiler accepts
-(assigning to `(p += n)`, comparing structs with `==`), `const` globals placed in ROM instead of RAM, function addresses
-stored in RAM, and the C declarator `int *p, a[8]`, which only v32cc takes.
+`make realcheck` checks that against the stock compiler (it finds a ComputerSoftware checkout beside the tree, or clones
+it, and builds the stock tools): the stock compiler's own test programs run identically except one that stores function
+addresses, which differ because the code is laid out differently. `make realcheck CORPUS=1` replays the build scripts of
+vircon32/ConsoleSoftware and vircon32/CommunityContent: all 75 programs the stock compiler builds build in the drop-in mode,
+and the 69 that run as cartridge programs issue exactly the same GPU and SPU commands over 240 frames.
 
 ## What it does
 
@@ -183,7 +186,7 @@ V32_SIM, V32_PACKROM, V32_BIOS ...            # also runs each test as a cartrid
 tests/linkerr.py V32CC WORKDIR                # link diagnostics, ROM definition output
 tools/nixcheck.py --nix DIR --sdk DIR ...     # builds and tests v32nix with v32cc alone (python3 tools/nixcheck.py --help)
 tests/selfhost.py V32CC V32AS VRUN WORKDIR    # the compiler, built by itself, compiles its own sources on the console
-make realcheck [CS=DIR]                       # the stock compiler's own tests through both compilers (finds or clones ComputerSoftware)
+make realcheck [CS=DIR] [CORPUS=1]            # the stock compiler's own tests (and with CORPUS=1 the official and community games) through both compilers
 tests/difftest.py STOCKBIN VRUN V32CC WORKDIR tests/stock/*.c   # your own programs against the stock compiler (needs its `compile`)
 scripts/smoke_test.sh bin/v32cc inc bin/lib   # the release smoke test: the zip layout, every library, separate builds
 ```

@@ -135,19 +135,26 @@ PYTHON  ?= python3
 # Tools  the  tests drive.  Set  these  on the  command  line  or in  the
 # environment:
 #
-#   ASSEMBLE  the stock Vircon32 assembler (`assemble`)
-#   VRUN      v32sim's vrun (a thin wrapper over its v32orun): `make vrun CS=/path/to/ComputerSoftware` builds v32sim's
-#             oracle tools; V32SIM_HOME names the v32sim tree (default: ../v32sim, ../v32sim-project,
-#             ~/.local/lib/v32sim (its `make install`), ~/share/v32sim)
-#   V32AS     a v32as binary: with it the tests also build in the enhanced syntax
+#   ASSEMBLE  the stock Vircon32 assembler: `assemble` on PATH, else v32sim's oracle copy, else the one `make realcheck`
+#             built (build/work/realcheck/stock-bin)
+#   VRUN      v32sim's vrun (a thin wrapper over its v32orun): `make vrun` builds v32sim's oracle tools (from CS, found
+#             as below); V32SIM_HOME names the v32sim tree (default: ../v32sim, ../v32sim.git, ../v32sim-project,
+#             ~/.local/lib/v32sim (its `make install`), ~/share/v32sim); else `vrun` on PATH
+#   V32AS     a v32as binary (../v32as, ../v32as.git, ../v32as-project, else on PATH): with it the tests also build in the
+#             enhanced syntax
+#   CS        a ComputerSoftware checkout (default: ../ComputerSoftware, ../ComputerSoftware.git, else the clone
+#             `make realcheck` made)
 #   WORK      scratch directory for test output
 #
-ASSEMBLE ?= assemble
-V32SIM_HOME ?= $(firstword $(wildcard ../v32sim ../v32sim-project $(HOME)/.local/lib/v32sim $(HOME)/share/v32sim))
-VRUN     ?= $(firstword $(wildcard $(V32SIM_HOME)/tools/oracle/bin/vrun) vrun)
-V32AS    ?= $(firstword $(wildcard ../v32as/bin/v32as))
 WORK     ?= $(BUILD)/work
-CS       ?=
+which     = $(firstword $(foreach d,$(subst :, ,$(PATH)),$(wildcard $(d)/$(1))))
+V32SIM_HOME ?= $(firstword $(wildcard ../v32sim ../v32sim.git ../v32sim-project $(HOME)/.local/lib/v32sim $(HOME)/share/v32sim))
+ASSEMBLE ?= $(firstword $(call which,assemble) $(wildcard $(V32SIM_HOME)/tools/oracle/bin/assemble $(WORK)/realcheck/stock-bin/assemble) assemble)
+VRUN     ?= $(firstword $(wildcard $(V32SIM_HOME)/tools/oracle/bin/vrun) $(call which,vrun) vrun)
+V32AS    ?= $(firstword $(wildcard ../v32as/bin/v32as ../v32as.git/bin/v32as ../v32as-project/bin/v32as) $(call which,v32as))
+CS       ?= $(firstword $(wildcard ../ComputerSoftware/DevelopmentTools ../ComputerSoftware.git/DevelopmentTools \
+                                   $(WORK)/realcheck/ComputerSoftware/DevelopmentTools))
+override CS := $(patsubst %/DevelopmentTools,%,$(CS))
 
 # ---- sources ---------------------------------------------------------------
 
@@ -296,7 +303,7 @@ $(BUILD)/libc/standard/%.v32o: libc/%.c $(V32CC) $(LIBC_HDRS) $(wildcard libc/*.
 vrun:
 	@test -d "$(V32SIM_HOME)" || { echo "make vrun: v32sim not found; set V32SIM_HOME=/path/to/v32sim"; exit 2; }
 	@if test -f "$(V32SIM_HOME)/Makefile"; then \
-	    test -n "$(CS)" || { echo "make vrun: set CS=/path/to/ComputerSoftware"; exit 2; }; \
+	    test -n "$(CS)" || { echo "make vrun: no ComputerSoftware checkout found; set CS=/path/to/ComputerSoftware (or run make realcheck, which clones one)"; exit 2; }; \
 	    $(MAKE) -C "$(V32SIM_HOME)" oracle COMPUTERSOFTWARE="$(abspath $(CS))"; \
 	else \
 	    test -x "$(V32SIM_HOME)/tools/oracle/bin/vrun" || { echo "make vrun: $(V32SIM_HOME) has no Makefile and no tools/oracle/bin/vrun"; exit 2; }; \
@@ -354,13 +361,25 @@ optexec: all
 # self-checking programs: whole-program and separate builds (and enhanced
 # syntax with V32AS)
 #
+# The console tests need the stock assembler and v32sim's vrun; without them (a v32tools tree with no ComputerSoftware
+# checkout, a fresh clone) `make test` runs what needs neither -- make check and the link diagnostics -- says what
+# it skipped and how to get the rest, and succeeds, so a meta build's `make test` is not failed by a missing tool.
+# TEST_STRICT=1 makes the missing tools an error instead.
 test: all
-	@command -v $(ASSEMBLE) >/dev/null 2>&1 || test -x "$(ASSEMBLE)" || \
-	    { echo "make test: stock 'assemble' not found; set ASSEMBLE=/path/to/assemble"; exit 2; }
-	@test -x "$(VRUN)" || { echo "make test: vrun not found at '$(VRUN)'; set VRUN= or run 'make vrun CS=...'"; exit 2; }
-	@mkdir -p $(WORK)/run $(WORK)/linkerr
-	V32_AS="$(V32AS)" $(PYTHON) tests/run.py $(ASSEMBLE) $(VRUN) $(V32CC) $(WORK)/run
-	$(PYTHON) tests/linkerr.py $(V32CC) $(WORK)/linkerr
+	@if { command -v $(ASSEMBLE) >/dev/null 2>&1 || test -x "$(ASSEMBLE)"; } && \
+	    { test -x "$(VRUN)" || command -v "$(VRUN)" >/dev/null 2>&1; }; then \
+	    mkdir -p $(WORK)/run $(WORK)/linkerr && \
+	    echo "V32_AS=\"$(V32AS)\" $(PYTHON) tests/run.py $(ASSEMBLE) $(VRUN) $(V32CC) $(WORK)/run" && \
+	    V32_AS="$(V32AS)" $(PYTHON) tests/run.py $(ASSEMBLE) $(VRUN) $(V32CC) $(WORK)/run && \
+	    $(PYTHON) tests/linkerr.py $(V32CC) $(WORK)/linkerr; \
+	else \
+	    echo "make test: the console tests need the stock 'assemble' (ASSEMBLE='$(ASSEMBLE)') and v32sim's vrun"; \
+	    echo "  (VRUN='$(VRUN)', V32SIM_HOME='$(V32SIM_HOME)'). With a ComputerSoftware checkout: make vrun CS=DIR;"; \
+	    echo "  make realcheck builds the stock assembler.  Running make check and the link diagnostics instead."; \
+	    if [ -n "$(TEST_STRICT)" ]; then exit 2; fi; \
+	    $(MAKE) --no-print-directory check && mkdir -p $(WORK)/linkerr && $(PYTHON) tests/linkerr.py $(V32CC) $(WORK)/linkerr && \
+	    echo "make test: SKIPPED the console tests (see above); make check and the link diagnostics passed"; \
+	fi
 
 # the stages inside the memory of a v32nix process slot (docs/MEMORY.md):
 # v32cpp and  v32cc1 run on  the console with the  heap cut to  a budget.
@@ -400,10 +419,11 @@ card: all
 # differential   tests  against   the  stock   compiler:  make   difftest
 # STOCKBIN=/dir/with/compile
 #
-# REALCHECK_FLAGS=--update records the outcomes as the new expectations; --no-clone refuses to clone
+# REALCHECK_FLAGS=--update records the outcomes as the new expectations; --no-clone refuses to clone; CORPUS=1 also
+# replays the build scripts of vircon32/ConsoleSoftware and CommunityContent (cloned into build/work/realcheck/corpus)
 realcheck: all
 	@mkdir -p $(WORK)/realcheck
-	$(PYTHON) tests/realcheck.py $(if $(CS),--cs "$(CS)") $(if $(wildcard $(VRUN)),--vrun "$(VRUN)") $(REALCHECK_FLAGS) $(V32CC) $(WORK)/realcheck
+	$(PYTHON) tests/realcheck.py $(if $(CS),--cs "$(CS)") $(if $(wildcard $(VRUN)),--vrun "$(VRUN)") $(if $(CORPUS),--corpus) $(REALCHECK_FLAGS) $(V32CC) $(WORK)/realcheck
 
 difftest: all
 	@test -n "$(STOCKBIN)" || { echo "make difftest: set STOCKBIN= to the stock tools' directory"; exit 2; }

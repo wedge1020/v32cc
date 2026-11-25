@@ -237,13 +237,14 @@ static Node *loop_node(NodeKind kind, Token *tok)
 
 static Node *stmt_impl(Token **rest, Token *tok);
 static int stmt_nesting;
+static int block_item;      /* the statement being parsed is an item of a compound statement (see `case` below) */
 
 /* nested statements and blocks: a limit instead of a stack overflow */
 Node *stmt(Token **rest, Token *tok)
 {
     Node *n;
-    if (++stmt_nesting > 1000)
-        fatal_tok(tok, "statements nested too deeply (limit 1000)");
+    if (++stmt_nesting > 8000)          /* (8000 nested blocks took the pre-audit compiler) */
+        fatal_tok(tok, "statements nested too deeply (limit 8000)");
     n = stmt_impl(rest, tok);
     stmt_nesting--;
     return n;
@@ -253,6 +254,8 @@ static Node *stmt_impl(Token **rest, Token *tok)
 {
     Token *start;
     Node *n;
+    int flat = block_item;
+    block_item = 0;
 
     if (tok_equal(tok, "[") && tok_equal(tok->next, "["))
         skip_attributes(&tok, tok);         /* C23 [[attributes]] on a statement: [[fallthrough]]; */
@@ -339,7 +342,13 @@ static Node *stmt_impl(Token **rest, Token *tok)
             n->end_ = n->begin;
         }
         tok = tok_skip(tok, ":");
-        n->lhs = labeled_body(rest, tok);
+        if (flat && (tok_equal(tok, "case") || tok_equal(tok, "default"))) {
+            /* `case 1: case 2: ...` in a block: this label marks an empty statement and the next label is the block's
+             * next item, so a long run of labels (generated code) does not nest one level per label */
+            n->lhs = new_node(ND_BLOCK, tok);
+            *rest = tok;
+        } else
+            n->lhs = labeled_body(rest, tok);
         if (cur_switch) {
             for (c = cur_switch->case_next; c; c = c->case_next) {
                 if (n->begin <= c->end_ && c->begin <= n->end_)
@@ -367,7 +376,11 @@ static Node *stmt_impl(Token **rest, Token *tok)
         }
         n->is_post = 1;                /* marks the default case */
         tok = tok_skip(tok->next, ":");
-        n->lhs = labeled_body(rest, tok);
+        if (flat && (tok_equal(tok, "case") || tok_equal(tok, "default"))) {
+            n->lhs = new_node(ND_BLOCK, tok);
+            *rest = tok;
+        } else
+            n->lhs = labeled_body(rest, tok);
         return n;
     }
 
@@ -529,7 +542,8 @@ Node *compound_stmt(Token **rest, Token *tok)
                 if (tok_equal(tok, "}"))
                     continue;
                 if (!(is_typename(tok) && !tok_equal(tok->next, ":"))) {
-                    cur = cur->next = stmt(&tok, tok);
+                    block_item = 1;
+            cur = cur->next = stmt(&tok, tok);
                     continue;
                 }
             }
@@ -545,6 +559,7 @@ Node *compound_stmt(Token **rest, Token *tok)
             }
             cur = cur->next = declaration(&tok, tok, basety, &attr);
         } else {
+            block_item = 1;
             cur = cur->next = stmt(&tok, tok);
         }
     }

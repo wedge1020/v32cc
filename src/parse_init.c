@@ -627,12 +627,48 @@ static void emit_cell(struct InitData *d, InitCell *c)
     last_cell_hint = c;
 }
 
+/* Does a global's initializer need running (stock dialect)?  It calls a function or reads memory, other than to take an
+ * address: `int b = a;`, `int c = make_color_rgb(1, 2, 3);`.  The stock compiler runs such initializers at start-up. */
+static int needs_runtime(Node *n)
+{
+    if (!n)
+        return 0;
+    switch (n->kind) {
+    case ND_ADDR:
+        return 0;
+    case ND_FUNCALL: case ND_ASSIGN: case ND_OPASSIGN: case ND_DEREF: case ND_MEMBER: case ND_STMT_EXPR:
+        return 1;
+    case ND_VAR:
+        return !n->var->has_cval && n->ty && n->ty->kind != TY_ARRAY && n->ty->kind != TY_FUNC;
+    default:
+        return needs_runtime(n->lhs) || needs_runtime(n->rhs) || needs_runtime(n->cond) || needs_runtime(n->then) ||
+               needs_runtime(n->els);
+    }
+}
+
 static void write_leaf(struct InitData *d, Initializer *init, Type *ty, int off)
 {
     InitCell *c;
     Node *e;
     if (!init->expr)
         return;
+    if (opt_stock_dialect && !is_aggregate(ty) && current_init_obj && needs_runtime(init->expr)) {
+        /* the word stays 0 in the image; the unit's __v32_dyninit stores the value before main (parse_decl.c) */
+        Obj *var = current_init_obj;
+        Token *t = init->expr->tok;
+        Node *lv;
+        if (off == 0 && !is_aggregate(var->ty))
+            lv = new_var_node(var, t);
+        else {
+            Node *a = new_unary(ND_ADDR, new_var_node(var, t), t);
+            a->ty = pointer_to(ty_int);
+            a = new_cast(new_add(a, new_num(off, t), t), pointer_to(ty));
+            lv = new_unary(ND_DEREF, a, t);
+            lv->ty = ty;
+        }
+        add_dyn_init(var, new_unary(ND_EXPR_STMT, new_assign(lv, init->expr, t), t));
+        return;
+    }
     c = xalloc(sizeof(InitCell));
     c->offset = off;
     e = init->expr;

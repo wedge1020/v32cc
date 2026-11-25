@@ -46,7 +46,7 @@ def main():
     else:
         print('FAIL  rom xml\n      ' + r.stderr + r2.stderr + text)
         bad += 1
-    # #title / #version reach the ROM definition through objects and archives; a different #title later is a warning
+    # #title / #version reach the ROM definition through objects and archives; a later, different #title wins, with a warning
     def wrt(n, t):
         q = os.path.join(work, n); open(q, 'w').write(t); return q
     ta = wrt('rt_a.c', '#title "Rom Hint Game"\n#version 3.2\nint f(void);\nvoid main(void){ f(); }\n')
@@ -59,7 +59,7 @@ def main():
     r = subprocess.run([v32cc, '--no-build-scripts', '--rom-xml', rx, os.path.join(work, 'rt_a.v32o'),
                         os.path.join(work, 'rt_b.v32a'), '-o', os.path.join(work, 'rt.asm')], capture_output=True, text=True)
     text = open(rx).read() if ok and r.returncode == 0 else ''
-    if 'title="Rom Hint Game" version="3.2"' in text and '-Wrom-hint' in r.stderr:
+    if 'title="Another" version="3.2"' in text and '-Wrom-hint' in r.stderr:     # the last #title wins
         print('PASS  rom xml: #title / #version through objects')
     else:
         print('FAIL  rom xml: #title / #version through objects\n      ' + r.stderr + text)

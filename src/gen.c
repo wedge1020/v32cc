@@ -292,6 +292,14 @@ static unsigned float_bits(double d)
 {
     float f = (float)d;
     unsigned u;
+    if (opt_stock_dialect && f == f && f - f == 0) {
+        /* The stock compiler writes a float constant as C++ to_string does (printf's %f: six decimals) and its
+         * assembler reads that text back (StaticValue.cpp), so 1.0/3 is 0.333333 and 1e-7 is 0.  The `compile` drop-in
+         * does the same, so programs compute what they compute with the stock tools. */
+        char buf[64];
+        snprintf(buf, sizeof buf, "%f", (double)f);
+        f = strtof(buf, NULL);
+    }
     memcpy(&u, &f, sizeof u);
     return u;
 }
@@ -739,8 +747,8 @@ static void gen_binop_core(NodeKind op, Type *t, int r, Node *rhs)
     case ND_BITXOR: mn = "xor"; break;
     case ND_SHL: mn = "shl"; break;
     case ND_SHR: {
-        /* logical right shift is a negative left shift */
-        int sgn = !uns;
+        /* logical right shift is a negative left shift; the stock compiler's >> is logical for int too (stock dialect) */
+        int sgn = !uns && !opt_stock_dialect;
         if (imm) {
             long long k = iv & 31;
             if (k == 0)
@@ -1327,6 +1335,19 @@ static void gen_expr_core(Node *n, int r)
         return;
 
     case ND_EQ: case ND_NE: case ND_LT: case ND_LE: case ND_GT: case ND_GE:
+        if (is_aggregate(n->lhs->ty)) {
+            /* struct == struct (stock dialect, parse_expr.c): compare the words, as the stock compiler does; cmps
+             * leaves 0 when the blocks are equal */
+            gen_expr(n->lhs, r);
+            check_reg(r + 1, n);
+            gen_expr(n->rhs, r + 1);
+            emit("mov DR, R%d", r);
+            emit("mov SR, R%d", r + 1);
+            emit("mov CR, %d", n->lhs->ty->size);
+            emit("cmps R%d", r);
+            emit("%s R%d", n->kind == ND_EQ ? "bnot" : "cib", r);
+            return;
+        }
         gen_expr(n->lhs, r);
         gen_binop(n->kind, n->lhs->ty, r, n->rhs);
         return;
@@ -2151,6 +2172,14 @@ static int is_plain_ascii(int *d, int n)
 static char *embed_asm_path(Obj *o)
 {
     char *abs, *odir, *rel;
+    if (opt_stock_dialect && opt_embed_paths == 0 && o->embed_resolved) {   /* (an explicit --embed-paths wins) */
+        /* the stock tools open the name from the directory they run in (compile and assemble alike): the file found,
+         * relative to the current directory, with '/' and the real case (Windows spellings resolved; path_case_fold) */
+        char *cwd = path_cwd();
+        abs = path_absolute(o->embed_resolved);
+        rel = cwd ? path_relative_to(path_normalize(cwd), abs) : NULL;
+        return rel ? rel : abs;
+    }
     if (opt_embed_paths == 3 || !o->embed_resolved)
         return o->embed_path;
     abs = path_absolute(o->embed_resolved);
@@ -2533,6 +2562,8 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
     buf_puts(&pre, "; program start section\n");
     if (any_init)
         buf_puts(&pre, "  call __global_scope_initialization\n");
+    for (i = 0; i < im->dyn_inits.len; i++)         /* stock dialect: the initializers that run (parse_decl.c) */
+        buf_printf(&pre, "  call %s\n", ((Obj *)im->dyn_inits.data[i])->label);
     if (img_start_hook)
         buf_printf(&pre, "  call %s\n", img_start_hook->label);
     if (img_exit_hook)

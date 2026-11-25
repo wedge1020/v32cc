@@ -1030,6 +1030,18 @@ static char *fix_slashes(const char *s)
     return r;
 }
 
+/* Does *p name a file?  In the stock dialect also when only the case differs (path_case_fold); *p is then the real name. */
+static int found_as(char **p)
+{
+    char *f;
+    if (file_exists(*p))
+        return 1;
+    if (!opt_stock_dialect || !(f = path_case_fold(*p)))
+        return 0;
+    *p = f;
+    return 1;
+}
+
 static char *search_include(const char *name_in, int quoted, File *from, int *found_in_sys)
 {
     char *name = fix_slashes(name_in);
@@ -1037,21 +1049,21 @@ static char *search_include(const char *name_in, int quoted, File *from, int *fo
     if (found_in_sys)
         *found_in_sys = 0;
     if (name[0] == '/')
-        return file_exists(name) ? path_normalize(name) : NULL;
+        return found_as(&name) ? path_normalize(name) : NULL;
     if (quoted && from) {
         char *dir = path_dir(from->name);
         char *p = path_join(dir, name);
-        if (file_exists(p))
+        if (found_as(&p))
             return path_normalize(p);
     }
     for (i = 0; i < user_paths.len; i++) {
         char *p = path_join((char *)user_paths.data[i], name);
-        if (file_exists(p))
+        if (found_as(&p))
             return path_normalize(p);
     }
     for (i = 0; i < sys_paths.len; i++) {
         char *p = path_join((char *)sys_paths.data[i], name);
-        if (file_exists(p)) {
+        if (found_as(&p)) {
             if (found_in_sys)
                 *found_in_sys = 1;
             return path_normalize(p);
@@ -1069,19 +1081,19 @@ char *cpp_find_data_file(const char *name_in, int quoted, const char *from, Vec 
     int i;
     if (name[0] == '/') {
         vec_push(searched, xstrdup("/"));
-        return file_exists(name) ? path_normalize(name) : NULL;
+        return found_as(&name) ? path_normalize(name) : NULL;
     }
     if (quoted && from) {
         char *dir = path_dir(from);
         char *p = path_join(dir, name);
         vec_push(searched, dir);
-        if (file_exists(p))
+        if (found_as(&p))
             return path_absolute(p);
     }
     for (i = 0; i < user_paths.len; i++) {
         char *p = path_join((char *)user_paths.data[i], name);
         vec_push(searched, user_paths.data[i]);
-        if (file_exists(p))
+        if (found_as(&p))
             return path_absolute(p);
     }
     if (!quoted)
@@ -1089,11 +1101,11 @@ char *cpp_find_data_file(const char *name_in, int quoted, const char *from, Vec 
     for (i = 0; i < sys_paths.len; i++) {
         char *p = path_join((char *)sys_paths.data[i], name);
         vec_push(searched, sys_paths.data[i]);
-        if (file_exists(p))
+        if (found_as(&p))
             return path_absolute(p);
     }
     vec_push(searched, xstrdup("."));
-    return file_exists(name) ? path_absolute(name) : NULL;
+    return found_as(&name) ? path_absolute(name) : NULL;
 }
 
 int cpp_in_system_dir(const char *path)

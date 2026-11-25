@@ -7,30 +7,62 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 
 ## 2026-11-25 (version `20261125-dev`; release preparation)
 
-- **Drop-in for the stock `compile`.** Started under the name `compile` (`compile.exe`; a link or a copy), v32cc writes
-  `--standard` assembly, lays the globals out as the stock compiler does (`--data-base 0 --keep-data`) and accepts and ignores
-  `-c`, which the stock compiler ignores; explicit options still override. Under its own name nothing changes. v32cc(1) has a
-  new STOCK COMPATIBILITY section; docs/USAGE.md section 7 shows the link.
-- **`make realcheck`** (`tests/realcheck.py`, `tests/realcheck_expect.txt`, `tests/shim/SDL.h`): the stock compiler's own
-  test programs through both compilers. Finds ComputerSoftware (`CS=`, `../ComputerSoftware`, `../ComputerSoftware.git`) or
-  clones it, builds the stock `compile` and `assemble` with g++ (no SDL), compiles each test with the stock `compile` and with
-  v32cc run as `compile`, assembles both with the stock `assemble`, and with v32sim's `vrun` compares their RAM. Every
-  outcome is checked against the expectations file (with the reason for each difference): 32 of the 36 programs both build
-  are the same, on the uploaded checkout and on upstream 70ed768. It compiles the tests in place, so `EmbeddedFile` and
-  `IncludeGuard` (skipped by `tests/difftest.py`, which copies files alone) are compared too.
-- **`-Wint-conversion`** (on): a pointer stored in an integer or an integer in a pointer without a cast, in an assignment,
-  an initializer (local or global), an argument or a `return`, now warns; v32cc accepted it silently, C requires a
-  diagnostic and the stock compiler refuses it (found by `make realcheck`: the stock test `Pointers2`). The constant 0 and
-  `_Bool` are exempt. The C library, v32cc's own sources and the tests have no such conversion.
+- **Drop-in for the stock `compile`.** Started under the name `compile` (`compile.exe`; a link or a copy) or with the new
+  `--stock-mode`, v32cc builds what the stock compiler builds and the programs behave the same. Its command line and output:
+  `--standard` assembly, the stock data layout (`--data-base 0 --keep-data`, `const` data in RAM), `-c` accepted and ignored,
+  `embedded` paths relative to the current directory (where the stock assembler opens them); explicit options still
+  override. Its dialect, where it differs from C (`opt_stock_dialect`):
+  - the type prefix of a declaration belongs to every name: `Texture* a = NULL, b = NULL;` declares two pointers (as
+    `int[4] a, b;` declares two arrays) (`list_prefix`, src/parse_decl.c);
+  - struct and union `==` / `!=`, word by word with `cmps`, as the stock compiler emits it (src/gen.c);
+  - an assignment's result is an lvalue, `(B += 17) = x` (the stock test ArrayPositions);
+  - globals with run-time initializers (another global, a function call, inside arrays and structs): each unit's
+    `__v32_dyninit` stores them at start-up, before `main`, in declaration order (src/parse_init.c, parse_decl.c, link.c);
+  - `>>` is logical for `int` too, at run time and when folded;
+  - no octal (`010` is ten) and only the stock escapes (`\n \r \t \\ \' \" \xHH`); any other escaped character is
+    itself, with a warning, `-Wstock-escape` (`'\0'` is `'0'`);
+  - float constants rounded to six decimals, as the stock compiler writes them into its assembly and its assembler reads
+    them back (`1.0/3` is 0.333333);
+  - `(int*)0` is address 0 (not `NULL`, still -1) and `sizeof "abc"` is 1;
+  - include and `embedded` names that differ from the file only in case, or use `\`, are found as on Windows
+    (`path_case_fold`, src/util.c: on case-sensitive hosts only).
+  Under its own name v32cc is unchanged. v32cc(1) STOCK COMPATIBILITY lists all of it; docs/USAGE.md section 7 has a table.
+- **`make realcheck`** (`tests/realcheck.py`, `tests/realcheck_expect.txt`, `tests/shim/SDL.h`, `tests/stockdialect/`):
+  v32cc in its drop-in mode against the stock compiler. Finds ComputerSoftware (`CS=`, `../ComputerSoftware`,
+  `../ComputerSoftware.git`) or clones it, builds the stock `compile` and `assemble` with g++ (no SDL), compiles each of the
+  stock compiler's tests with both, assembles both with the stock `assemble`, and with v32sim's `vrun` compares their RAM:
+  all the same but `FunctionPointersArray` (function addresses differ), on the uploaded checkout and upstream 70ed768. It
+  compiles the tests in place, so `EmbeddedFile` and `IncludeGuard` are compared too, and runs the probes in
+  tests/stockdialect/ (division, shifts, overflow, conversions, float constants, escapes, NULL, structs, switch, ...).
+  `CORPUS=1` also clones vircon32/ConsoleSoftware and vircon32/CommunityContent, builds the stock tiled2vircon, replays every
+  `compile` line of their Make.sh / Make.bat (after their tile-map steps) with both compilers and runs both cartridge
+  programs for 240 frames on v32orun, comparing their GPU and SPU commands: the 75 programs the stock compiler builds all
+  build, and the 69 that run issue the same commands (5 BIOS builds are not run; 8 Windows-authored projects that the stock
+  compiler cannot build on Linux build with v32cc). This is what found the dialect differences above.
+- **`-Wint-conversion`** (off by default; `-Wint-conversion` or `--warn-error=int-conversion` turns it on): a pointer
+  stored in an integer or an integer in a pointer without a cast, in an assignment, an initializer (local or global), an
+  argument or a `return`. C requires a diagnostic and the stock compiler refuses it (the stock test `Pointers2`); off by
+  default so that no existing build (v32c++ output, V32DOS, v32nix) sees a new warning. The constant 0 and `_Bool` are exempt.
 - **`#title` / `#version` are kept in objects** (`title` / `version` lines, docs/OBJECT-FORMAT.md) and archives, and handed
   through `-E` as `#pragma v32cc title "..."`, so a link of separately compiled objects and the staged build write them in the
-  ROM definition (before, the title was the output's name and the version 1.0). The first one seen wins, in a whole-program
-  build too (it used to be the last); a different one later is a warning, `-Wrom-hint`.
+  ROM definition (before, the title was the output's name and the version 1.0). The last one wins, as it always did in a
+  whole-program build; a different one is now a warning, `-Wrom-hint`.
 - **RAM check at the link.** Globals past the console's 4M words of RAM are an error; within 64K words of the top (the stack's
   room) a warning, as is, with the cartridge C library, globals reaching into its heap (from 1M words; call `v32_set_heap`),
   `-Wram-size`. Not with `--data-after-text`, whose addresses are known only at load time.
 - **Numeric options are checked**: `--data-base`, `--null` and `--yield-points=N` refuse a value that is not wholly a number
   (they read garbage as 0).
+- **`make test` finds its tools** (`assemble` on PATH, v32sim's oracle copy, or the one `make realcheck` built; `vrun` from
+  `../v32sim`, `../v32sim.git`, `../v32sim-project` or PATH; `v32as` from `../v32as[.git]` or PATH; `CS` from
+  `../ComputerSoftware[.git]`), and **without them runs `make check` and the link diagnostics**, says what it skipped and
+  succeeds (`TEST_STRICT=1`: an error), so a meta build such as v32tools is not failed by a missing tool.
+- **Objects are the same on every host**: float constants are written in C99 hex by v32cc itself (`hex_float`,
+  src/objfile.c), not with `%a`, which the Windows runtime spells differently (the CI's Windows smoke test caught it).
+- Long runs of `case` labels no longer nest (a label followed by another in a block marks an empty statement), so a switch
+  of 100000 cases compiles; the nesting limits from the audit are raised above what the compiler took before it (5000
+  nested parentheses, 10000 prefix operators, 8000 nested statements), each still short of the host's stack.
+- CI: the smoke steps found the binary with `ls`, which fails a missing name under the runner's `pipefail` (macOS,
+  Windows); they test the file instead.
 - Man pages: `v32as(1)` and `v32asld(1)` in SEE ALSO are marked as the separate v32as project's. README.md and docs/USAGE.md:
   the zip sits beside the other tools (v32tools collection, ExtendedDevTools bundles) without replacing the stock `compile`.
 - Version `20261125-dev`.
@@ -72,7 +104,7 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
   - **Damaged `.v32o` objects** crashed the linker (unchecked fields in `read_object`) or made `--archive` run nearly forever
     (counts trusted past the end of a record); now "record too short" and similar.
   - **No nesting limits**: 10000 nested `(` or `{`, long `if` chains and the like overflowed the stack (which matters more
-    for the compiler running on the console). Now "nested too deeply" (expressions 500, statements 1000, chains 4000).
+    for the compiler running on the console). Now "nested too deeply" (limits raised below: 5000 parentheses, 8000 statements).
   - **`#include` depth** was unbounded: a file that includes itself ate all memory. Limit 200.
   - **Nested declarators** were parsed twice per level, so `int (*(*(*...x)[2])[2])[2]` took time and memory doubling with
     each level; the end of the inner declarator is now found by matching parentheses.
@@ -100,11 +132,11 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
   compiler, releases); new docs/USAGE.md, a task-oriented guide; NOTES.md and docs/DESIGN.md record the re-run of the stock
   compiler's own tests (30 of 34 identical; the four differences are not miscompilations) and the self-hosting test (17 of 17);
   docs/ARENA.md: `tests/c/t_libc_arena.c` passes on the console (all four builds).
-- Verified for this entry, after all of the above: `make check`; `make test` with the stock `assemble`, `v32as` and v32sim's
-  `vrun` (242 passed); `make difftest` (3 of 3); `make selfhost` (17 of 17); `make realcheck` (32 same, every outcome as
-  expected, on the uploaded checkout and upstream 70ed768, with and without a runner); builds with gcc and clang at `-Werror`,
-  CMake, and mingw-w64 and aarch64 cross-compilers; the smoke test of an arm64 build under qemu gives byte-identical outputs;
-  the audit's hostile inputs no longer crash.
+- Verified for this entry, after all of the above: `make check`; `make test` (242 passed, its tools found without
+  arguments); `make difftest` (3 of 3); `make selfhost` (17 of 17); `make realcheck CORPUS=1` (every outcome as expected;
+  corpus: 74 same, 0 failures); builds with gcc and clang at `-Werror`, CMake (ctest, staged install), mingw-w64 and
+  aarch64 cross-compilers; the smoke test's objects are unchanged on Linux by the portable float writer, and an arm64 build
+  under qemu gives byte-identical outputs; the audit's hostile inputs no longer crash.
 
 ## 2026-11-24 (version `20261124-dev`; arena allocator, exploration)
 

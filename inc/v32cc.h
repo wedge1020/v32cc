@@ -123,6 +123,7 @@ extern int error_count;
 extern int warning_count;
 
 void error_at(File *f, int line, int col, const char *fmt, ...);
+void warn_at(File *f, int line, int col, const char *fmt, ...);   /* kind stock-escape */
 void error_tok(Token *t, const char *fmt, ...);
 void warn_kind(Token *t, const char *kind, const char *fmt, ...);   /* a warning of a named kind: see util.c */
 int warn_option(const char *what);          /* the part after -W; 0 if not recognised */
@@ -559,6 +560,7 @@ struct Image {
     Vec rom;                    /* live ROM objects: const data, strings, embedded files */
     Obj *entry;
     Obj *error_handler;
+    Vec dyn_inits;              /* every unit's __v32_dyninit (stock dialect: run-time global initializers), in link order */
     Obj *start_hook;            /* v32_startup(), called before main whatever its parameters are (a main(void) gets no v32_main_args call) */
     Obj *exit_hook;             /* v32_main_exit(status), called with main's value instead of halting */
     long ram_end;               /* first free RAM address after the globals */
@@ -599,6 +601,8 @@ extern int opt_emit_hints;        /* ;@ hints for v32opt (docs/HINTS.md) */
 extern int opt_asm_objects;       /* --asm-objects */
 extern Vec asm_externs;
 extern int opt_yield_loops;       /* --yield-points=loops: entry checks only where a call cycle is possible */
+char *path_case_fold(const char *path);      /* util.c: the file a name means ignoring case (stock dialect) */
+extern int opt_stock_dialect;   /* the stock compiler's dialect where it differs from C (`compile` / --stock-mode; parse_decl.c) */
 extern int opt_embed_paths;     /* --embed-paths=: 0 auto, 1 absolute, 2 relative, 3 name */
 extern long opt_data_base;
 extern int opt_no_crt;

@@ -15,7 +15,9 @@ static Node *new_comma(Node *l, Node *r, Token *tok)
 }
 
 /* right-recursive chains (a, b, c, ... and a ? b : c ? d : ...) are not bounded by unary(): their own limit */
-#define MAX_CHAIN 4000
+#define MAX_NESTING 10000   /* unary() levels: prefix operators (- * ! ~ & casts, sizeof) nested in one another */
+#define MAX_CHAIN 12000     /* expr() / conditional() levels, two per parenthesis: 6000 nested parentheses (the host
+                             * stack holds about 7000; the pre-audit compiler took 4000) */
 static int chain_nesting;
 static Node *expr_impl(Token **rest, Token *tok);
 static Node *conditional_impl(Token **rest, Token *tok);
@@ -398,7 +400,6 @@ static Node *new_cond_neg(Node *e, Token *tok)
 
 /* every level of parentheses, unary operators, casts and sizeof goes through here: a limit turns a runaway
  * nesting (10000 '(' ...) into a diagnostic instead of a stack overflow */
-#define MAX_NESTING 500
 static int expr_nesting;
 
 Node *unary(Token **rest, Token *tok)
@@ -515,6 +516,8 @@ static Node *unary_impl(Token **rest, Token *tok)
             }
             if (e->ty->kind == TY_ARRAY && e->ty->array_len < 0)
                 error_tok(start, "sizeof applied to an incomplete array type");
+            if (opt_stock_dialect && e->kind == ND_VAR && e->var->is_string)
+                return new_num(1, start);   /* the stock compiler takes a string literal as a pointer: sizeof "abc" is 1 */
             return new_num(type_words(e->ty), start);
         }
     }

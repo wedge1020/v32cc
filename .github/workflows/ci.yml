@@ -97,5 +97,5 @@ jobs:
           $MAKE compiler CFLAGS="-O2 -Werror"
       - name: Smoke test against the Linux build
         run: |
-          BIN=$(ls bin/v32cc bin/v32cc.exe 2>/dev/null | head -n 1)
+          if [ -f bin/v32cc.exe ]; then BIN=bin/v32cc.exe; else BIN=bin/v32cc; fi   # (not ls: a missing name fails the step under pipefail)
           SMOKE_REF=reference sh scripts/smoke_test.sh "$BIN" inc bin/lib
