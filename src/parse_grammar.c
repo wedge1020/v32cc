@@ -14,7 +14,33 @@ static Node *new_comma(Node *l, Node *r, Token *tok)
     return n;
 }
 
+/* right-recursive chains (a, b, c, ... and a ? b : c ? d : ...) are not bounded by unary(): their own limit */
+#define MAX_CHAIN 4000
+static int chain_nesting;
+static Node *expr_impl(Token **rest, Token *tok);
+static Node *conditional_impl(Token **rest, Token *tok);
+
 Node *expr(Token **rest, Token *tok)
+{
+    Node *n;
+    if (++chain_nesting > MAX_CHAIN)
+        fatal_tok(tok, "expression too long or nested too deeply (limit %d)", MAX_CHAIN);
+    n = expr_impl(rest, tok);
+    chain_nesting--;
+    return n;
+}
+
+Node *conditional(Token **rest, Token *tok)
+{
+    Node *n;
+    if (++chain_nesting > MAX_CHAIN)
+        fatal_tok(tok, "expression too long or nested too deeply (limit %d)", MAX_CHAIN);
+    n = conditional_impl(rest, tok);
+    chain_nesting--;
+    return n;
+}
+
+static Node *expr_impl(Token **rest, Token *tok)
 {
     Node *n = assign(&tok, tok);
     if (tok_equal(tok, ",")) {
@@ -53,7 +79,7 @@ Node *assign(Token **rest, Token *tok)
     return n;
 }
 
-Node *conditional(Token **rest, Token *tok)
+static Node *conditional_impl(Token **rest, Token *tok)
 {
     Node *c = NULL;
     Node *logor(Token **, Token *);
@@ -370,9 +396,19 @@ static Node *new_cond_neg(Node *e, Token *tok)
     return n;
 }
 
+/* every level of parentheses, unary operators, casts and sizeof goes through here: a limit turns a runaway
+ * nesting (10000 '(' ...) into a diagnostic instead of a stack overflow */
+#define MAX_NESTING 500
+static int expr_nesting;
+
 Node *unary(Token **rest, Token *tok)
 {
-    return unary_impl(rest, tok);
+    Node *n;
+    if (++expr_nesting > MAX_NESTING)
+        fatal_tok(tok, "expression nested too deeply (limit %d)", MAX_NESTING);
+    n = unary_impl(rest, tok);
+    expr_nesting--;
+    return n;
 }
 
 static Node *unary_impl(Token **rest, Token *tok)
@@ -391,6 +427,12 @@ static Node *unary_impl(Token **rest, Token *tok)
     }
     if (tok_equal(tok, "-"))
         return new_cond_neg(cast_expr(rest, tok->next), start);
+    if (tok_equal(tok, "&&") && tok->next->kind == TK_IDENT) {
+        /* GNU labels as values: say so, rather than "expected an expression" (goto * says the same in parse_stmt.c) */
+        error_tok(tok, "label addresses (&&%.*s, computed goto) are not supported", tok->next->len, tok->next->loc);
+        *rest = tok->next->next;
+        return new_num(0, tok);
+    }
     if (tok_equal(tok, "&")) {
         Node *e = cast_expr(rest, tok->next);
         Node *n;

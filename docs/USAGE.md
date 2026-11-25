@@ -1,0 +1,624 @@
+# Using v32cc: from a `.c` file to a cartridge
+
+This page is a walk through the everyday jobs: installing the compiler, building a first cartridge, splitting a
+project into several files, describing the cartridge from the source, using the C library, debugging and optimizing,
+and moving a program over from the stock `compile`. It assumes you know C and the stock toolchain
+(`compile` -> `assemble` -> `packrom`). Every command here was run; the output shown is real.
+
+The details live elsewhere: the full option list is `v32cc --help` and [`man v32cc`](../man/man1/v32cc.1);
+the dialect and its deviations from ISO C are in [CONFORMANCE.md](CONFORMANCE.md); the C library is
+[`man v32cc-libc`](../man/man3/v32cc-libc.3) and [`inc/hosted/README.md`](../inc/hosted/README.md).
+
+---
+
+## 1. Installing
+
+### From a release zip
+
+Unpack the zip into the Vircon32 tools folder, so that you get:
+
+```
+v32tools/
+    v32cc            (v32cc.exe on Windows)
+    include/v32cc/   the headers: stock Vircon32 (vircon32/), freestanding, and the C library's (hosted/)
+    library/v32cc/   libc.v32a  libc-std.v32a  libc-v32nix.v32a  libc-v32nix-std.v32a
+    docs/v32cc/      this guide, the design notes, the man pages
+```
+
+Put `v32tools` on your `PATH` (or call `v32cc` by its path) and check:
+
+```bash
+v32cc --version
+```
+
+The compiler needs no environment variable and no option to find its headers and library: it looks beside its own executable
+(after following symbolic links). Moving the whole folder is fine.
+
+### How the compiler finds its files
+
+Relative to the directory `<dir>` that holds the executable, then the locations compiled in at build time
+(`V32CC_INCDIR`, `V32CC_LIBDIR`; the default build uses `/usr/local/Vircon32/v32tools/include/v32cc` and `.../library/v32cc`):
+
+| Looked for | in, in this order |
+|---|---|
+| headers | `<dir>/inc`, `<dir>/../inc`, compiled-in include dir, `<dir>/../Vircon32/v32tools/include/v32cc`, `<dir>/include/v32cc` |
+| the same, with `--hosted` | each of those followed by `/hosted` |
+| the same, unless `--freestanding` | each of those followed by `/vircon32` (the stock headers) |
+| library archives (`--hosted`) | `<dir>/lib`, `<dir>/../lib`, compiled-in library dir, `<dir>/../Vircon32/v32tools/library/v32cc`, `<dir>/library/v32cc` |
+
+So these all work, and they are the layouts the build produces:
+
+| Layout | Compiler | Headers | Library |
+|---|---|---|---|
+| in the source tree (`make`) | `bin/v32cc` | `inc/` | `bin/lib/` |
+| `make install` | `~/.local/lib/v32cc/bin/v32cc`, linked from `~/bin/v32cc` | `~/.local/lib/v32cc/inc/` | `~/.local/lib/v32cc/bin/lib/` |
+| `make sysinstall`, `cmake --install` (Unix) | `/usr/local/bin/v32cc` | `/usr/local/Vircon32/v32tools/include/v32cc/` | `/usr/local/Vircon32/v32tools/library/v32cc/` |
+| release zip, Windows CMake install | `v32tools/v32cc[.exe]` | `v32tools/include/v32cc/` | `v32tools/library/v32cc/` |
+
+`-I dir` adds to the front of the header path; `--nostdinc` removes all of it.
+The stock Vircon32 headers (`video.h`, `input.h`, ...) are in the `vircon32/` subfolder and are on the path by default, so
+`#include "video.h"` works as it does with the stock compiler. `v32cc -v` and `-MD` (section 3) show what was actually read.
+
+### From source
+
+You need a C99 compiler and `make`; nothing else (the lexer and parser are hand-written; Python 3 only for the tests).
+
+```bash
+make                 # bin/v32cc, and the C library: bin/lib/libc.v32a, libc-std.v32a, libc-v32nix.v32a, libc-v32nix-std.v32a
+make check           # the cheap self-test (needs python3, no console)
+make install         # into ~/.local/lib/v32cc, a link in ~/bin, man pages in ~/.local/share/man
+make sysinstall      # system-wide, may need sudo: /usr/local/bin, /usr/local/Vircon32/v32tools/..., docs and man pages
+```
+
+`make sysinstall PREFIX=/opt` (or `VROOT=`, `MANDIR=`, `DESTDIR=`) changes the places; the header and library directories are compiled into the
+binary as a fallback, so the Makefile rebuilds it when they change. A clean `make` takes a few seconds.
+
+With CMake (the same layout; Windows installs under `v32tools/` as in the zip):
+
+```bash
+cmake -S . -B build-cmake            # MSYS2/MinGW: add -G "MSYS Makefiles"; not in ./build, which the Makefile owns
+cmake --build build-cmake
+cmake --install build-cmake          # --prefix DIR or -DCMAKE_INSTALL_PREFIX=DIR to choose where
+```
+
+The man pages are installed with either; read one from the tree with `man -l man/man1/v32cc.1`.
+
+### What else you need
+
+`v32cc` writes assembly, so you need an assembler: **`v32as`** (default; understands everything `v32cc` writes) or the stock `assemble`
+(then add `--standard`). To make a cartridge you need `packrom`, and for pictures and sounds `png2vircon` and `wav2vircon`, all from
+the stock Vircon32 tools. Optional: `v32opt` (optimizer, section 6) and `v32sim` (debugger, section 6).
+
+---
+
+## 2. A first program
+
+`hello.c`, with the stock headers:
+
+```c
+// hello.c -- Hello, Vircon32
+#include "video.h"
+#include "time.h"
+
+int main( void )
+{
+    while( 1 )
+    {
+        clear_screen( color_black );
+        print_at( 100, 100, "Hello from v32cc!" );
+        end_frame();
+    }
+    return 0;
+}
+```
+
+### With v32as
+
+```bash
+v32cc hello.c -o hello.asm --rom-xml hello.xml --no-build-scripts
+v32as hello.asm                       # -> hello.vbin
+packrom hello.xml -o hello.v32        # -> the cartridge
+```
+
+`--rom-xml` writes the ROM definition that `packrom` reads. You could write it by hand, but `packrom` insists on `<textures>` and `<sounds>`
+elements, even empty ones, and `v32cc` writes them:
+
+```xml
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<rom-definition version="1.0">
+    <rom type="cartridge" title="hello" version="1.0" />
+    <binary path="hello.vbin" />
+    <textures>
+    </textures>
+    <sounds>
+    </sounds>
+</rom-definition>
+```
+
+Without `--no-build-scripts`, `--rom-xml` also writes `Make.sh` and `Make.bat` next to the source and a second definition, `helloOpt.xml`
+(section 4). I left them out to keep the example small.
+
+### With the stock assembler
+
+The stock `assemble` reads only the stock syntax, so ask for it:
+
+```bash
+v32cc --standard hello.c -o hello.asm --rom-xml hello.xml --no-build-scripts
+assemble hello.asm                    # -> hello.vbin
+packrom hello.xml -o hello.v32
+```
+
+The default ("enhanced") and `--standard` output assemble to the identical program: the two `hello.vbin` (728 bytes) and the two `hello.v32` (856 bytes)
+compared equal. `--asm-syntax=enhanced` and `--asm-syntax=standard` are the long forms.
+
+### Running it
+
+Load `hello.v32` in any Vircon32 emulator. To check from a script, v32sim's headless runner works on the same files:
+
+```bash
+v32orun --bios StandardBios.v32 --cart hello.v32 -f 700 -g | grep 'pt=(100,100)' | head -1
+# F250 GPU DrawRegion tex=-1 reg=72 pt=(100,100) ... SCREEN=(100.00,100.00 10.00x20.00)
+```
+
+(`reg=72` is `H`; the BIOS start-up screen runs for the first 250 frames.)
+
+Other options to know on day one: `-o` names the output (default: the first input with `.asm`; `-o -` is standard output);
+`-b` builds a BIOS instead of a cartridge (you must define `error_handler()`); `-E` only preprocesses; `-v` names each input as it is compiled;
+`--stats` prints sizes and memory use; `--help` lists everything.
+
+### Warnings
+
+```bash
+v32cc -Wall w.c -o w.asm
+```
+```
+w.c:6:16: warning: 'x' is used uninitialized [-Wuninitialized]
+w.c:3:9: warning: unused variable 'unused' [-Wunused-variable]
+w.c:1:5: warning: control reaches the end of non-void function 'f' [-Wmissing-return]
+w.c:8:25: warning: 'long long' is a 32-bit word on Vircon32 [-Wlong-long]
+```
+
+Each warning has a kind: `-Wkind` / `-Wno-kind` switch it, `--warn-error` (all) or `--warn-error=kind,-kind` make some of them errors, `-w` silences all,
+`--list-warnings` lists the kinds and which are off by default. `-Wall` and `-Wextra` are the same and turn on the four lint kinds above.
+
+---
+
+## 3. Projects with several files
+
+### Objects, archives, linking
+
+`-c` compiles each source to an object (`.v32o`) without linking; the linker is `v32cc` itself, which takes sources, objects and archives
+(`.v32a`) in any mix, recognised by content:
+
+```bash
+v32cc -c main.c                                  # -> main.v32o
+v32cc -c util.c                                  # -> util.v32o
+v32cc --archive -o libutil.v32a util.v32o        # pack objects into an archive
+v32cc main.v32o libutil.v32a -o prog.asm         # link: -> prog.asm
+v32as prog.asm
+```
+
+The link keeps only what can be reached from `main` (or the function named by `-e`). `--archive` first cuts each object into the pieces that
+can be linked alone, so a program that calls one function of a library gets that function and what it needs. Members of an archive are
+pulled in only when they define something that is needed. To keep something nobody calls, use `-k name` (or `-k 'PREFIX*'`, quoted) or
+`__attribute__((used))`, and see what survived with `--print-kept`:
+
+```bash
+v32cc main.c util.c -k 'util_*' --print-kept -o prog.asm
+```
+```
+# v32cc symbols v1: kind,name,address,words,cfile,cline
+F,end_frame,@__function_end_frame,0,.../inc/vircon32/time.h,174
+F,clear_screen,@__function_clear_screen,0,.../inc/vircon32/video.h,453
+F,main,@__function_main,0,main.c,4
+F,util_a,@__function_util_a,0,util.c,1
+F,util_b,@__function_util_b,0,util.c,2
+F,util_unused_c,@__function_util_unused_c,0,util.c,3
+# rodata-words 0
+```
+
+`--keep-data` keeps all global variables, `--allow-undefined` lets the link finish with a call to a label that the assembler step must supply.
+
+Rules to remember:
+
+* Options that affect parsing and code generation (`-I -D -U --hosted --freestanding --null --standard -g --yield-points -O --emit-hints`)
+  belong to the `-c` step; link options (`-b -e -k --data-base --keep-data --allow-undefined`) belong to the link.
+  `--hosted` is given again at the link, which is where the library is added. `-g` and `--emit-hints` go to both steps.
+* An object records the assembly syntax it was compiled for: an enhanced object cannot be linked into a `--standard` program.
+  Objects are tied to the compiler version that wrote them; rebuild after upgrading.
+* Files named by `embedded` and `#embed` are read at link time from the path recorded when the object was compiled: keep the working
+  directory, or use `--embed-paths=absolute`.
+* `#title` and `#version` are **not** stored in objects. See section 4.
+* The same headers should be seen by every file; `#texture` / `#sound` numbering is per translation unit with `-c`.
+
+### Dependency files
+
+`-MD` writes a Make rule next to the output (`main.v32o` gives `main.d`), listing the source and every header read, and
+`-MMD` leaves out the compiler's own headers (the stock ones), which is what you usually want:
+
+```bash
+v32cc -c -MMD src/player.c -o obj/player.v32o
+cat obj/player.d
+# obj/player.v32o: src/player.c src/game.h src/player.h
+```
+
+`-MF file` names the dependency file (needed when reading standard input) and `-MT target` the target in it. At the link, `-MD` writes
+`prog.d` for `prog.asm`, naming the objects and archives given at the link as well.
+
+### A small Makefile
+
+This builds the project in `src/` (`main.c`, `player.c`, headers, a texture and a sound) through separate objects. It was run with `png2vircon` and
+`wav2vircon` standing in as stubs; with the real tools the last step makes the cartridge.
+
+```make
+V32CC = v32cc
+V32AS = v32as
+NAME  = game
+
+MAIN  = src/main.c
+OTHER = $(filter-out $(MAIN),$(wildcard src/*.c))
+OBJ   = $(OTHER:src/%.c=obj/%.v32o)
+
+all: $(NAME).v32
+
+$(NAME).v32: $(NAME).xml $(NAME).vbin ship.vtex beep.vsnd
+	packrom $(NAME).xml -o $@
+
+# The link compiles main.c itself: #title and #version are not stored in .v32o files,
+# so the translation unit that is compiled at the link is the one that sets them.
+$(NAME).asm: $(MAIN) $(OBJ)
+	$(V32CC) -MMD $(MAIN) $(OBJ) -o $@ --rom-xml $(NAME).xml --no-build-scripts
+
+$(NAME).xml: $(NAME).asm ;
+
+$(NAME).vbin: $(NAME).asm
+	$(V32AS) $<
+
+obj/%.v32o: src/%.c
+	@mkdir -p obj
+	$(V32CC) -c -MMD $< -o $@
+
+ship.vtex: src/gfx/ship.png
+	png2vircon $< -o $@
+beep.vsnd: src/sfx/beep.wav
+	wav2vircon $< -o $@
+
+clean:
+	rm -rf obj $(NAME).asm $(NAME).xml $(NAME).vbin $(NAME).v32 $(NAME).d *.vtex *.vsnd
+
+-include $(OBJ:.v32o=.d) $(NAME).d
+.PHONY: all clean
+```
+
+`make` then prints:
+
+```
+v32cc -c -MMD src/player.c -o obj/player.v32o
+v32cc -MMD src/main.c obj/player.v32o -o game.asm --rom-xml game.xml --no-build-scripts
+v32as game.asm
+png2vircon src/gfx/ship.png -o ship.vtex
+wav2vircon src/sfx/beep.wav -o beep.vsnd
+packrom game.xml -o game.v32
+```
+
+Touching `src/game.h` rebuilds both files; touching `src/player.c` rebuilds `player.v32o` and relinks.
+
+If you prefer not to write the Makefile, `--build-scripts=make` writes one for you (section 4).
+
+---
+
+## 4. Describing the cartridge in the source
+
+The stock tools want a hand-written XML for each cartridge. `v32cc` reads four directives (they are v32c++'s, not the stock
+compiler's) and writes the XML, and the scripts that build the cartridge, itself:
+
+| Directive | Meaning |
+|---|---|
+| `#title "text"` | Cartridge title; at most 63 characters are kept. The last one seen wins. Default: the output file's name without extension. |
+| `#version text` | Cartridge version, written as it is (`1.2`, `3`). Default `1.0`. |
+| `#texture NAME "path/image.png"` | Adds a texture. `NAME` becomes a macro for its index (0, 1, 2, ... in order of appearance; the same file again keeps its index). |
+| `#sound NAME "path/sound.wav"` | The same for a sound. |
+
+Put them in one header that every unit includes. `src/game.h`:
+
+```c
+// game.h -- cartridge hints, in one header every unit includes
+#title   "Space Shooter"
+#version 1.2
+#texture TEX_SHIP "gfx/ship.png"
+#sound   SND_BEEP "sfx/beep.wav"
+```
+
+and `src/game.c`:
+
+```c
+#include "video.h"
+#include "time.h"
+#include "audio.h"
+#include "game.h"
+
+int main( void )
+{
+    select_texture( TEX_SHIP );
+    define_region_topleft( 0, 0, 15, 15 );
+    select_region( 0 );
+    select_sound( SND_BEEP );
+    while( 1 )
+    {
+        clear_screen( color_black );
+        draw_region_at( 312, 172 );
+        end_frame();
+    }
+}
+```
+
+Paths in the directives are searched relative to the including file, then the `-I` directories.
+
+### The ROM definition: `--rom-xml`
+
+```bash
+cd src
+v32cc game.c -o ../game.asm --rom-xml ../game.xml -v
+```
+```
+compiling game.c
+wrote build scripts (sh,bat) to /.../src
+```
+
+writes `../game.asm`, `../game.xml`, `../gameOpt.xml`, and `Make.sh` / `Make.bat` in `src/`. `game.xml`:
+
+```xml
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<rom-definition version="1.0">
+    <rom type="cartridge" title="Space Shooter" version="1.2" />
+    <binary path="game.vbin" />
+    <textures>
+        <texture path="ship.vtex" />
+    </textures>
+    <sounds>
+        <sound path="beep.vsnd" />
+    </sounds>
+</rom-definition>
+```
+
+As `packrom` reads every path relative to the XML file, `v32cc` names the converted files (`.vtex`, `.vsnd`) next to the definition, by
+base name (a name that clashes gets `_2`, `_3`, ...). `gameOpt.xml` is the same cartridge for the optimized build (section 6): binary
+`gameOpt.vbin`, title `Space Shooter [optimized]`. `-b` makes `type="bios"`.
+
+**`--rom-xml-ext`** names the converted resources by the source's own path with only the extension changed (`gfx/ship.png` becomes `gfx/ship.vtex`),
+so a Makefile pattern rule `%.vtex: %.png` can do the conversion in place. Put the XML next to the sources then, because the paths are relative to it:
+
+```
+$ v32cc src/game.c -o game2.asm --rom-xml game2.xml --rom-xml-ext --no-build-scripts
+    <texture path="gfx/ship.vtex" />
+    <sound path="sfx/beep.vsnd" />
+```
+
+**With separate compilation** the `#texture` and `#sound` lists travel in the objects, but `#title` and `#version` do not: a link that sees only `.v32o` files
+writes `title="game" version="1.0"` (name of the output; default version). Compile the source that has the directives in the link command, as in the Makefile of section 3.
+
+### Build scripts: `--build-scripts`
+
+Whenever `--rom-xml` is given, `v32cc` also writes `Make.sh` and `Make.bat` (the default `--build-scripts=sh,bat`), next to the first source, or in its parent when
+the source is in a `src/` folder and the output in a sibling such as `obj/`. Run them from their own directory. `--build-scripts=sh,bat,make` adds a `Makefile`; `--build-scripts`
+alone also works without `--rom-xml` (the definition is then `output.xml`). `--no-build-scripts` never writes them (use it when your own Makefile is the build),
+`--build-script-dir=DIR` puts them in an existing directory, and `--assembler=CMD` (or the environment variable `V32CC_ASSEMBLER`) names the assembler they use; the default is `v32as`.
+
+`src/Make.sh` of the example (shortened):
+
+```bash
+need_tool v32cc; need_tool v32as; need_tool packrom; need_tool wav2vircon; need_tool png2vircon
+HAVE_OPT=0; command -v v32opt >/dev/null 2>&1 && HAVE_OPT=1     # the optimizer is optional
+v32cc game.c -o ../game.asm --rom-xml ../game.xml --no-build-scripts || abort_build
+[ "$HAVE_OPT" = 1 ] && v32opt -O3 ../game.asm -o ../gameOpt.asm
+v32as -c ../game.asm -o ../game.vbin || abort_build
+wav2vircon sfx/beep.wav -o ../beep.vsnd || abort_build
+png2vircon gfx/ship.png -o ../ship.vtex || abort_build
+packrom ../game.xml -o bin/game.v32 || abort_build            # and bin/gameOpt.v32 with v32opt
+```
+
+A script that already exists and does not carry the line "Generated by v32cc" is never overwritten (warning kind `build-script`); one whose text would not change is left alone.
+The script runs the compiler again with `--no-build-scripts`, so it does not rewrite itself.
+
+---
+
+## 5. The C library
+
+Programs for the console use the stock headers, which are small and word-oriented. If you want ISO C (`printf`, `malloc`, `strtod`, `qsort`, `setjmp`, ...):
+
+```bash
+v32cc --hosted hello.c -o hello.asm
+```
+
+`--hosted` searches the library's headers before the stock ones (where both have a `string.h`, `math.h` or `time.h`, the library's wins; `video.h`, `input.h` and the other console
+headers stay available, and the library's `time.h` still declares `end_frame()`), sets `NULL` to 0 (unless you give `--null`), links `libc.v32a` (`libc-std.v32a` with `--standard`),
+and makes returning from `main` call `exit`. Give it again at the link of separately compiled objects. Dead-code removal still applies, so you pay only for what you use.
+
+The console has no terminal and no file system, so output goes through a hook. A program that just wants to print connects the library's 80x24 text terminal first:
+
+```c
+#include <stdio.h>
+#include <v32term.h>
+
+int main( void )
+{
+    v32_stdio_terminal();               /* stdout/stderr/stdin go to the 80x24 text screen */
+    printf( "Hello, %s! 6 * 7 = %d, pi = %.3f\n", "v32cc", 6 * 7, 3.14159 );
+    return 0;
+}
+```
+
+```bash
+v32cc --hosted hello.c -o hello.asm --rom-xml hello.xml --no-build-scripts
+v32as hello.asm && packrom hello.xml -o hello.v32
+```
+
+Run, the screen shows `Hello, v32cc! 6 * 7 = 42, pi = 3.142` and, below it, `[Press START]` (when `main` returns with the terminal in use, the exit prompt waits for START and restarts the
+cartridge; set `v32_exit_prompt = NULL` to skip it). With `--standard` and `assemble` the program is identical (43,704 bytes in both). Size: this one is large because `printf`'s exact float
+conversion and the terminal font come with it; the stock hello of section 2 is 728 bytes.
+
+What is there (see [inc/hosted/README.md](../inc/hosted/README.md) and [CONFORMANCE.md](CONFORMANCE.md)):
+
+| Area | Notes |
+|---|---|
+| `string.h ctype.h stdlib.h stdio.h math.h time.h setjmp.h errno.h assert.h inttypes.h locale.h signal.h` | memory files for `fopen`; `stdout`/`stdin` through hooks; `printf`/`scanf` with floats; `malloc` over a RAM region; `qsort`, `strtod`; math from the console's instructions |
+| `<v32term.h>` | the terminal, the gamepad and an on-screen keyboard ([`man v32term`](../man/man3/v32term.3)) |
+| `<curses.h>` | classic curses on the terminal, or on a tty under v32nix ([`man v32-curses`](../man/man3/v32-curses.3)) |
+| `<v32card.h>` | files on the memory card behind `fopen` ([`man v32card`](../man/man3/v32card.3)) |
+| POSIX layer | `unistd.h`, `fcntl.h`, `pthread.h`, ... for programs under an operating system; system calls go through the kernel's gate when there is one ([POSIX.md](POSIX.md)) |
+| `<v32arena.h>` | an experimental arena allocator ([ARENA.md](ARENA.md)) |
+| not there | `complex.h`, `tgmath.h`, `threads.h`, wide-character I/O, real 64-bit `long long` and `double` |
+
+For a program that runs under the **v32nix** kernel, use the other flavour of the library: `--hosted-libc=v32nix` (the same library without the terminal, with
+curses writing escape sequences to a tty). It is `--hosted` plus `libc-v32nix.v32a`; there is no run-time switch.
+
+`--freestanding` leaves out the stock headers, and `--nostdinc` all the compiler's own; with them you supply your own headers with `-I`.
+
+The library's own man pages: [`v32cc-libc(3)`](../man/man3/v32cc-libc.3) is the entry point, with `v32-stdio`, `v32-main`, `v32-heap`, `v32-yield`, `v32-arena`, `v32term`,
+`v32-curses`, `v32card`; and one `vircon32-*(3)` page for each stock header (`vircon32-video`, `vircon32-audio`, ...). In the tree, read one with `man -l man/man3/v32cc-libc.3`.
+
+---
+
+## 6. Debugging and optimizing
+
+### Debugging: `-g`
+
+```bash
+v32cc -g hello.c -o hello.asm --rom-xml hello.xml --no-build-scripts
+v32as -g hello.asm
+```
+
+`-g` makes `v32cc` write comment markers into the assembly (`;@src FILE:LINE` before each statement, `;@var` for parameters, locals and globals, `;@scope` for blocks), and, next to the output:
+
+| File | What |
+|---|---|
+| `hello.asm.debug` | `asmfile,asmline,cfile,cline[,function]`, one line per statement: `hello.asm,173,hello.c,5,main` |
+| `hello.asm.sym` | the symbols (functions `F`, variables `V`, read-only data `R`) in the format of `--print-kept` |
+
+Then `v32as -g` reads the markers directly and writes the files that the debugger uses, next to `hello.vbin`: `hello.vbin.debug` (address, file, line, function),
+`hello.vbin.vars` (the locals as address ranges, e.g. `var,0x20000005,0x2000000B,texture_id,BP+2,int,...`) and `hello.vbin.sym`. The instructions are exactly those of a build
+without `-g`. The older way, `v32as -g --map hello.asm.debug hello.asm`, uses the `.debug` side file instead.
+
+With separate compilation give `-g` to the compile and to the link (a link without it removes the markers). Not with `-o -`. The marker format is in [DEBUG.md](DEBUG.md).
+
+In **v32sim**, put the cartridge and its `.vbin.debug` / `.vbin.vars` / `.vbin.sym` files together; they are found next to the cartridge, and with source mode on (`-L C`, or
+`set mode = C`) `step` and `next` go by C line, `break FILE:LINE` and `list` work, and `locals` shows the variables of the selected frame. See v32sim's own README
+("Source-Level Debugging"); I did not run v32sim for this page.
+
+Note that the stock headers' functions are compiled with your program, so a `step` into `clear_screen` shows lines of `video.h`; a statement that comes from a macro maps to the line of the macro's use.
+
+### Optimizing: `-O1` and `--emit-hints`
+
+**`v32cc` does not optimize.** `-O0`, `-O1`, `-O2`, `-O3` generate exactly the same code. The optimizer is a separate program, `v32opt`, which reads the assembly; `v32cc` helps it
+by writing what it knows about its own output as comments that start with `;@`:
+
+```c
+static inline int sq( int x ) { return x * x; }
+
+int sum_squares( int* v, int n )
+{
+    int total = 0;
+    #pragma unroll 4
+    for( int i = 0; i < n; i++ )
+        total += sq( v[i] );
+    return total;
+}
+
+int main( void )
+{
+    int data[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+    return sum_squares( data, 8 );
+}
+```
+
+```bash
+v32cc -O1 h.c -o h.asm            # same as --emit-hints; --no-emit-hints overrides -O
+grep '^;@' h.asm
+```
+
+```
+;@hints 1 abi=caller-save
+;@fn __function_sq_s0 inline leaf escapes=none
+;@fn __function_sum_squares escapes=none
+;@loop unroll=4
+;@fn __function_main escapes=-8..-1
+```
+
+The comments say which functions are leaves, which frame words have their address taken (`escapes=`), which accesses are volatile (`;@v`), and what you asked of the optimizer in the source.
+They do not change the program. `v32opt` itself is a separate tool: the generated `Make.sh` calls `v32opt -O3 game.asm -o gameOpt.asm` and builds a second, optimized cartridge when
+`v32opt` is on the `PATH`.
+
+What you can ask for in the source:
+
+| In the source | Effect on the hints |
+|---|---|
+| `inline` (keyword), `__attribute__((always_inline))` | the function is a candidate for inlining (`always_inline` whatever its length, up to a limit) |
+| `__attribute__((noinline))` | never inlined |
+| `__attribute__((hot))` / `((cold))` | like `inline` for the inliner and hot loops / not inlined, loops not unrolled |
+| `#pragma unroll N`, `#pragma GCC unroll N`, `#pragma unroll`, `#pragma nounroll` | on the next `for` / `while` / `do`: `;@loop unroll=N`, `unroll=full`, `nounroll` |
+| `#pragma v32cc loop hot unroll 8` | both words in one pragma |
+
+With separate compilation give the option to both steps (`v32cc -c -O1 a.c`, then `v32cc -O1 a.v32o -o prog.asm`): the function lines are written by the compile, the header by the link.
+Everything is in [HINTS.md](HINTS.md).
+
+---
+
+## 7. Porting from the stock compiler
+
+### What carries over unchanged
+
+* The stock headers (`video.h`, `audio.h`, `input.h`, `time.h`, `math.h`, `string.h`, `memcard.h`, `misc.h`), shipped unmodified in `vircon32/` and on the default path.
+* The stock calling convention and start-up code; hand-written `asm { "..." }` blocks, with `{x}` for a variable and `{&x}` for the label of a global or function.
+* `embedded` data files, and the stock declarator syntax (`int[40] table;`).
+* `NULL` is **-1**, and a pointer is true when it is not `NULL`, as in the stock compiler. `--null 0` changes it.
+* Program behaviour: a stock program's `hello.c` (with `void main`) compiled by `compile` + `assemble` and by `v32cc --standard` + `assemble` drew exactly the same
+  GPU commands over 400 frames. The assembly is not byte-identical (996 against 772 bytes): the stock compiler keeps every global, even an unused one, and some header functions nothing calls; `v32cc` links the whole program and drops both.
+* The command line: `-o`, `-b`, `-v`, `-w`, `-g` mean what they mean for `compile`. `-s`, `-S` and `--debugmode` are accepted and ignored.
+
+### What can bite
+
+| Stock | v32cc | What to do |
+|---|---|---|
+| `-c`, `-O1`..`-O3`, `-Wall` are accepted and ignored | `-c` means **compile only, write a `.v32o`** (no `.asm`); `-O1` and up write hints (comments); `-Wall` switches on warnings | remove `-c` from scripts written for `compile`; the rest is harmless |
+| the stock `assemble` | reads only `--standard` output; `v32as` reads both | pass `--standard` when you keep `assemble` |
+| `main` must not return a value (`error: in this compiler, function "main" cannot return any value`) | accepts `int main`, so a program that builds with `v32cc` may not build with `compile` | keep `void main` if you still build with both |
+| every global is kept, RAM starts at 0 | dead functions and unused globals are removed; globals start at RAM address 1 (`--data-base`), so address 0 stays the null pointer | `--keep-data` keeps the globals; `--data-base 0` gives the stock layout. `tests/difftest.py` compiles with `--standard --keep-data --data-base 0` |
+| `char`, `short` and `long` are read as `int`: one word, no wrapping | plain `char` is a whole word that does not wrap, but `short`, `unsigned short`, `signed char`, `unsigned char` and `int8_t`..`uint16_t` wrap at 16 / 8 bits (still one word each) | check code that stores values in `short`; see below |
+| uninitialised globals are zero, which is not `NULL` | same | initialise your pointers (`int* p = NULL;`), as stock programs must |
+| no `#texture`, `#sound`, `#title`, `#version`; a hand-written XML | the directives (section 4) | optional; stock programs ignore them |
+| the stock preprocessor: `#include`, `#define`, `#undef`, conditionals, `#error`, `#warning` | all of those, plus `#pragma`, `#embed`, `__has_include`, ... | nothing to do |
+
+Programs from v32c++ / V32DOS use the convention `NULL == 0`: `--target-compat=v32cxx` (or `--null 0`) selects it. Use `--null 0` only for code that is written for it, and the same
+value for every file of a program: the stock headers themselves (`misc.h`'s `malloc`) are written for -1. `--hosted` implies 0 for you.
+
+The compiler's own check against the stock one is `tests/difftest.py`: it compiles each program with `compile` and with `v32cc --standard --keep-data --data-base 0`, runs both on `vrun`
+and compares RAM.
+
+```bash
+python3 tests/difftest.py STOCKBIN VRUN V32CC WORKDIR tests/stock/*.c     # STOCKBIN: the folder with the stock compile and assemble
+```
+
+The last recorded result against the stock compiler's own test suite is 30 of 34 programs identical, with 4 known differences; it was not re-run for this release. `make difftest STOCKBIN=...` runs it.
+
+---
+
+## 8. Known limits
+
+* **Everything is a 32-bit word.** `sizeof(char) == sizeof(short) == sizeof(int) == sizeof(long) == sizeof(long long) == sizeof(double) == 1`, and so is every pointer; `sizeof` counts words,
+  a pointer difference is a word difference, `CHAR_BIT` is 32. Strings are arrays of words (hence `int*` in the stock headers). Bytes of a file format or a network packet must be packed and unpacked by hand.
+* **`long long` is 32 bits** (warning kind `long-long`); `int64_t`, `uint64_t`, `intmax_t` are silent 32-bit typedefs. `double` and `long double` are the same 32-bit float as `float`
+  (`DBL_DIG` is 6).
+* **Narrow types:** plain `char` never wraps; `short`, `signed char`, `unsigned char` and the 8/16-bit fixed-width types wrap (`short s = 70000` gives 4464) but take a whole word. `limits.h` still gives
+  `SHRT_MAX`, `UCHAR_MAX` and friends the values of a 32-bit type: the header and the compiler disagree ([CONFORMANCE.md](CONFORMANCE.md) lists this as a decision before release).
+* **Bit-field widths are not enforced** (warning kind `bitfield`). RAM is assumed to be zero at start-up. Division by zero traps on the CPU.
+* **Not supported:** variable-length arrays, `_Complex`, `_BitInt`, computed `goto`, file-scope `asm`, GNU extended `asm`, `alloca`, `#include_next`, `<threads.h>`. `_Alignas` is parsed and ignored. Unknown `#embed`
+  parameters and unknown `__atomic_*` builtins are errors.
+* **Dialect:** `__STDC_VERSION__` is `199901L` and there is no `-std=` option; `true`, `false` and `bool` are always defined. v32cc does not claim conformance to any ISO C edition
+  ([CONFORMANCE.md](CONFORMANCE.md) says exactly where it deviates).
+* **Objects:** tied to the compiler version; an enhanced-syntax object cannot be linked into a `--standard` program; `#title` and `#version` are not stored in them; embedded files are read at link time from the
+  recorded path.
+* **The staged build** (`v32cpp`, `v32cc1`, `v32ld`, `v32cc-driver`; [STAGES.md](STAGES.md)) gives the same objects and assembly, but the driver refuses `--build-scripts`, passes `-O...` options to every stage
+  (so `-Os` is rejected by the first stage), and needs a POSIX host. These programs are built by `make stages` and `make driver` and are not part of a release install.
+* **Threads** in the library have been checked only against a fake kernel; `strtok`, `localtime`, `rand` and `getenv` keep unprotected static state. The library itself is compiled without `--yield-points`.
+
+More in [`NOTES.md`](../NOTES.md) (status and to-do list), [`CHANGES.md`](../CHANGES.md) (history), and the design notes: [DESIGN.md](DESIGN.md), [OBJECT-FORMAT.md](OBJECT-FORMAT.md), [TOOLS.md](TOOLS.md), [MEMORY.md](MEMORY.md).

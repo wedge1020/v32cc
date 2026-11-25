@@ -253,7 +253,8 @@ Type *func_type(Type *ret)
 
 Type *array_of(Type *base, int len)
 {
-    Type *t = new_type(TY_ARRAY, len < 0 ? 0 : base->size * len);
+    long long words = len < 0 ? 0 : (long long)base->size * len;     /* saturate: int overflow is undefined */
+    Type *t = new_type(TY_ARRAY, words > 0x7fffffffLL ? 0x7fffffff : (int)words);
     t->base = base;
     t->array_len = len;
     return t;

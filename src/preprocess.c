@@ -105,8 +105,15 @@ static int is_hash(Token *t)
     return t->at_bol && t->kind == TK_PUNCT && t->len == 1 && t->loc[0] == '#';
 }
 
+static int line_has_params;             /* #embed: what follows the file name is its parameters, not extra tokens */
+
 static Token *skip_line(Token *tok)
 {
+    if (line_has_params) {
+        while (!tok->at_bol && tok->kind != TK_EOF)
+            tok = tok->next;
+        return tok;
+    }
     if (tok->at_bol)
         return tok;
     warn_kind(tok, "extra-token", "extra token");
@@ -1125,6 +1132,8 @@ static char *read_include_filename(Token **rest, Token *tok, int *is_quoted)
 {
     if (tok->kind == TK_STR) {
         /* raw text between the quotes: no escape processing */
+        if (tok->len < 2)                       /* unterminated: `#include "` */
+            fatal_tok(tok, "expected a filename");
         *is_quoted = 1;
         *rest = skip_line(tok->next);
         return xstrndup(tok->loc + 1, tok->len - 2);
@@ -1214,6 +1223,14 @@ static char *one_spelling(char *norm)
     return norm;
 }
 
+/* a file that includes itself (directly or through others) must end in an error, not in memory exhaustion */
+static void set_include_nesting(File *f, Token *filename_tok)
+{
+    f->inc_nesting = filename_tok && filename_tok->file ? filename_tok->file->inc_nesting + 1 : 1;
+    if (f->inc_nesting > 200)
+        fatal_tok(filename_tok, "#include nested too deeply (200 levels)");
+}
+
 static Token *include_file(Token *tok, const char *path, Token *filename_tok)
 {
     Token *tok2;
@@ -1231,6 +1248,7 @@ static Token *include_file(Token *tok, const char *path, Token *filename_tok)
     if (!tok2)
         fatal_tok(filename_tok, "cannot open include file \"%s\"", path);
     f->is_header = 1;
+    set_include_nesting(f, filename_tok);
     guard = detect_include_guard(tok2);
     if (guard)
         map_put(&include_guards, norm, guard);
@@ -1367,6 +1385,7 @@ static void stream_include(const char *path, Token *filename_tok)
         fatal_tok(filename_tok, "cannot open include file \"%s\"", path);
     f = open_source(norm, contents);
     f->is_header = 1;
+    set_include_nesting(f, filename_tok);
     s = xalloc(sizeof(Src));
     s->lx = lexer_new(f);
     s->path = norm;
@@ -1553,7 +1572,10 @@ static Token *preprocess_run(Token *tok, Stream *st)
         }
 
         if (tok_equal(tok, "ifdef")) {
-            int defined = find_macro(tok->next) != NULL;
+            int defined;
+            if (tok->next->kind != TK_IDENT || tok->next->at_bol)
+                fatal_tok(tok, "macro name missing after #ifdef");
+            defined = find_macro(tok->next) != NULL;
             push_cond(tok, defined);
             tok = skip_line(tok->next->next);
             if (!defined)
@@ -1562,7 +1584,10 @@ static Token *preprocess_run(Token *tok, Stream *st)
         }
 
         if (tok_equal(tok, "ifndef")) {
-            int defined = find_macro(tok->next) != NULL;
+            int defined;
+            if (tok->next->kind != TK_IDENT || tok->next->at_bol)
+                fatal_tok(tok, "macro name missing after #ifndef");
+            defined = find_macro(tok->next) != NULL;
             push_cond(tok, !defined);
             tok = skip_line(tok->next->next);
             if (defined)
@@ -1669,7 +1694,10 @@ static Token *preprocess_run(Token *tok, Stream *st)
              * comma-separated integers, one per element (a char is a word here) */
             int is_quoted;
             Token *fn = tok->next, *pt = fn;
-            char *name = read_include_filename(&tok, fn, &is_quoted);   /* tok: the next line */
+            char *name;
+            line_has_params = 1;
+            name = read_include_filename(&tok, fn, &is_quoted);         /* tok: the next line */
+            line_has_params = 0;
             Vec searched;
             char *path;
             long limit = -1, n = 0;

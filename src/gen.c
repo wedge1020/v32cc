@@ -164,11 +164,18 @@ static const char *vt(int vol)
 
 static void emit(const char *fmt, ...)
 {
-    char tmp[2048];
-    va_list ap;
+    char small[2048], *tmp = small;
+    va_list ap, ap2;
+    int need;
     va_start(ap, fmt);
-    vsnprintf(tmp, sizeof tmp, fmt, ap);
+    va_copy(ap2, ap);
+    need = vsnprintf(small, sizeof small, fmt, ap);
     va_end(ap);
+    if (need >= (int)sizeof small) {            /* a very long name: do not cut the line off */
+        tmp = xalloc((size_t)need + 1);
+        vsnprintf(tmp, (size_t)need + 1, fmt, ap2);
+    }
+    va_end(ap2);
     if (opt_emit_hints)
         note_insn(tmp);
     buf_puts(out, "  ");
@@ -331,7 +338,7 @@ typedef struct {
     int vol;                    /* the access is to a volatile lvalue (hint ;@v) */
 } Mem;
 
-static void mem_str(Mem *m, char *buf)
+static char *mem_str(Mem *m, char *buf)
 {
     switch (m->kind) {
     case M_BP:
@@ -341,8 +348,7 @@ static void mem_str(Mem *m, char *buf)
             sprintf(buf, "BP%+ld", m->off);
         break;
     case M_GLOBAL:
-        strcpy(buf, mark('M', m->obj, m->off));
-        break;
+        return mark('M', m->obj, m->off);       /* may be longer than any fixed buffer */
     case M_REG:
         if (m->off == 0)
             sprintf(buf, "R%d", m->reg);
@@ -350,6 +356,7 @@ static void mem_str(Mem *m, char *buf)
             sprintf(buf, "R%d%+ld", m->reg, m->off);
         break;
     }
+    return buf;
 }
 
 static void mem_add(Mem *m, long k)
@@ -359,22 +366,20 @@ static void mem_add(Mem *m, long k)
 
 static void load(int r, Mem *m)
 {
-    char s[512];
-    mem_str(m, s);
-    emit("mov R%d, [%s]%s", r, s, vt(m->vol));
+    char b[48];
+    emit("mov R%d, [%s]%s", r, mem_str(m, b), vt(m->vol));
 }
 
 static void store(Mem *m, int r)
 {
-    char s[512];
-    mem_str(m, s);
-    emit("mov [%s], R%d%s", s, r, vt(m->vol));
+    char b[48];
+    emit("mov [%s], R%d%s", mem_str(m, b), r, vt(m->vol));
 }
 
 /* address of the memory described by m, into register r */
 static void mem_addr(Mem *m, int r)
 {
-    char s[512];
+    char s[48];
     switch (m->kind) {
     case M_BP:
         mem_str(m, s);
@@ -2015,31 +2020,30 @@ static unsigned cell_bits(InitCell *c)
     return (unsigned)c->ival;
 }
 
-static void ref_operand(InitCell *c, char *buf)
+static char *ref_operand(InitCell *c)
 {
     Obj *t = obj_canon(c->ref);
     if (!t->label)
         fatal("internal error: initializer refers to unlinked object '%s'", t->name);
     if (opt_pic_data && !obj_in_rom(t) && !t->is_function)
-        strcpy(buf, ram_operand(t, 0));
-    else
-        strcpy(buf, t->label);
+        return ram_operand(t, 0);
+    return t->label;
 }
 
 /* The operand that holds the address a cell refers to, plus its addend.  A RAM target has a known
  * address; a label with an addend needs v32as's `label+N` (enhanced syntax), else a runtime iadd. */
-static int ref_with_addend(InitCell *c, char *buf)
+static int ref_with_addend(InitCell *c, char **buf)
 {
     Obj *t = obj_canon(c->ref);
-    ref_operand(c, buf);
+    *buf = ref_operand(c);
     if (!c->addend)
         return 0;
     if (!obj_in_rom(t) && !t->is_function) {
-        strcpy(buf, ram_operand(t, c->addend));
+        *buf = ram_operand(t, c->addend);
         return 0;
     }
     if (!opt_asm_standard) {
-        sprintf(buf + strlen(buf), "%+d", c->addend);
+        *buf = xformat("%s%+d", *buf, c->addend);
         return 0;
     }
     return 1;
@@ -2102,8 +2106,8 @@ static void gen_global_init(Obj *o, Buf *text)
         emit("movs");
         for (c = d->cells; c; c = c->next) {
             if (c->kind == IC_REF) {
-                char t[96];
-                int add = ref_with_addend(c, t);
+                char *t;
+                int add = ref_with_addend(c, &t);
                 emit("mov R0, %s", t);
                 if (add)
                     emit("iadd R0, %d", c->addend);
@@ -2114,8 +2118,8 @@ static void gen_global_init(Obj *o, Buf *text)
     }
     for (c = d->cells; c; c = c->next) {
         if (c->kind == IC_REF) {
-            char t[96];
-            int add = ref_with_addend(c, t);
+            char *t;
+            int add = ref_with_addend(c, &t);
             emit("mov R0, %s", t);
             if (add)
                 emit("iadd R0, %d", c->addend);

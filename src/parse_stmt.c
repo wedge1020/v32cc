@@ -235,7 +235,21 @@ static Node *loop_node(NodeKind kind, Token *tok)
     return n;
 }
 
+static Node *stmt_impl(Token **rest, Token *tok);
+static int stmt_nesting;
+
+/* nested statements and blocks: a limit instead of a stack overflow */
 Node *stmt(Token **rest, Token *tok)
+{
+    Node *n;
+    if (++stmt_nesting > 1000)
+        fatal_tok(tok, "statements nested too deeply (limit 1000)");
+    n = stmt_impl(rest, tok);
+    stmt_nesting--;
+    return n;
+}
+
+static Node *stmt_impl(Token **rest, Token *tok)
 {
     Token *start;
     Node *n;

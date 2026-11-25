@@ -134,7 +134,8 @@ static int count_array_init_elements(Token *tok, Type *ty)
                 tok = tok->next;
         }
         initializer2(&tok, tok, dummy);
-        i++;
+        if (i < 0x7fffffff)                     /* [2147483647] = ... : do not overflow */
+            i++;
         if (i > max)
             max = i;
     }

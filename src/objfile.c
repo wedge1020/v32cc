@@ -195,6 +195,15 @@ static char *field(char **s)
     return f;
 }
 
+/* a field that the record must have: a truncated or damaged object is an error, not a null pointer */
+static char *field_req(Rd *rd, char **s)
+{
+    char *f = field(s);
+    if (!f)
+        bad(rd, "record too short");
+    return f;
+}
+
 typedef struct {
     Obj *o;
     Vec refkeys;                /* char* */
@@ -276,7 +285,7 @@ Program *read_object(char *data, const char *name)
         }
         pd = arena_alloc(&obj_scratch, sizeof(Pending));
         if (!strcmp(cmd, "str")) {
-            char *key = field(&line);
+            char *key = field_req(&rd, &line);
             int len = atoi(line ? line : "0"), j;
             char *nums, *tok;
             o = new_object(key, 0);
@@ -301,7 +310,7 @@ Program *read_object(char *data, const char *name)
             pd->o = o;
         } else if (!strcmp(cmd, "func") || !strcmp(cmd, "var")) {
             int is_func = cmd[0] == 'f';
-            char *key = field(&line), *flags = field(&line), *f;
+            char *key = field_req(&rd, &line), *flags = field_req(&rd, &line), *f;
             int size = 0, nrefs, nbytes = 0, hasinit = 0, ncells = 0, has_dbgtype = 0;
             o = new_object(key, is_func);
             for (f = flags; *f; f++) {
@@ -320,14 +329,14 @@ Program *read_object(char *data, const char *name)
                 }
             }
             if (!is_func)
-                size = atoi(field(&line));
-            o->line = atoi(field(&line));
-            nrefs = atoi(field(&line));
+                size = atoi(field_req(&rd, &line));
+            o->line = atoi(field_req(&rd, &line));
+            nrefs = atoi(field_req(&rd, &line));
             if (is_func)
-                nbytes = atoi(field(&line));
+                nbytes = atoi(field_req(&rd, &line));
             else {
-                hasinit = atoi(field(&line));
-                ncells = atoi(field(&line));
+                hasinit = atoi(field_req(&rd, &line));
+                ncells = atoi(field_req(&rd, &line));
             }
             o->src_file = line && line[0] ? xstrdup(line) : NULL;
             o->is_definition = 1;
@@ -367,19 +376,21 @@ Program *read_object(char *data, const char *name)
                         char *cl = rd_line(&rd), *kind, *offs;
                         if (!cl)
                             bad(&rd, "initializer cells");
-                        kind = field(&cl);
-                        offs = field(&cl);
+                        kind = field_req(&rd, &cl);
+                        offs = field_req(&rd, &cl);
                         cell = xalloc(sizeof(InitCell));
                         cell->offset = atoi(offs);
                         if (kind[0] == 'i') {
                             cell->kind = IC_INT;
-                            cell->ival = strtoll(cl, NULL, 10);
+                            cell->ival = strtoll(cl ? cl : "0", NULL, 10);
                         } else if (kind[0] == 'f') {
                             cell->kind = IC_FLOAT;
-                            cell->fval = strtod(cl, NULL);
+                            cell->fval = strtod(cl ? cl : "0", NULL);
                         } else {
                             cell->kind = IC_REF;
-                            cell->addend = atoi(field(&cl));
+                            cell->addend = atoi(field_req(&rd, &cl));
+                            if (!cl)
+                                bad(&rd, "record too short");
                             s_vec_push(&pd->cellkeys, cl);
                         }
                         s_vec_push(&pd->cells, cell);
@@ -572,7 +583,7 @@ int split_object(const char *obj, const char *name, Vec *out)
             if (strchr(flags, 'k'))
                 keep = 1;
             p = sr_eol(p);
-            for (k = 0; k < nrefs; k++) {
+            for (k = 0; k < nrefs && *p; k++) {            /* *p: a damaged count must not run past the end */
                 vec_push(&x->refs, sr_field(p, 1));
                 p = sr_eol(p);
             }
@@ -588,13 +599,13 @@ int split_object(const char *obj, const char *name, Vec *out)
             if (strchr(flags, 'k'))
                 keep = 1;
             p = sr_eol(p);
-            for (k = 0; k < nrefs; k++) {
+            for (k = 0; k < nrefs && *p; k++) {            /* *p: a damaged count must not run past the end */
                 vec_push(&x->refs, sr_field(p, 1));
                 p = sr_eol(p);
             }
             if (hasinit) {
                 p = sr_eol(p);                  /* size */
-                for (k = 0; k < ncells; k++) {
+                for (k = 0; k < ncells && *p; k++) {
                     if (!strncmp(p, "r ", 2))
                         vec_push(&x->refs, sr_field(p, 3));
                     p = sr_eol(p);
@@ -782,7 +793,7 @@ static char *idx_line(FILE *fp, char *buf, int cap, const char *path)
 
 ArchiveIndex *archive_open_index(const char *path)
 {
-    FILE *fp = fopen(path, "r");
+    FILE *fp = fopen(path, "rb");
     char line[1024], *e, *name;
     ArchiveIndex *ai;
     int i, nsym, m;
@@ -828,7 +839,7 @@ ArchiveIndex *archive_open_index(const char *path)
 
 char *archive_read_member(ArchiveIndex *ai, int m)
 {
-    FILE *fp = fopen(ai->path, "r");
+    FILE *fp = fopen(ai->path, "rb");
     char *d;
     if (!fp)
         fatal("cannot open archive \"%s\"", ai->path);

@@ -765,6 +765,8 @@ char *read_file(const char *path)
             size = ftell(fp);
             if (fseek(fp, 0, SEEK_SET) != 0)
                 size = -1;
+            if (size > 0x7ffffff0L)             /* a directory: ftell gives LONG_MAX */
+                size = -1;
         }
         if (size >= 0) {
             char *d = xalloc((size_t)size + 1);
@@ -786,6 +788,11 @@ char *read_file(const char *path)
         memcpy(b.data + b.len, tmp, n);
         b.len += (int)n;
         b.data[b.len] = 0;
+    }
+    if (ferror(fp)) {                           /* e.g. a directory: reading it fails */
+        if (fp != stdin)
+            fclose(fp);
+        return NULL;
     }
     if (fp != stdin)
         fclose(fp);

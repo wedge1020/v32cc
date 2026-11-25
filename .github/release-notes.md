@@ -1,0 +1,44 @@
+**v32cc** is a C compiler for [Vircon32](https://www.vircon32.com), written in C. It takes the place of the stock `compile` tool: C goes in, Vircon32 assembly comes out, and you finish the build with the usual tools (`v32as` or the stock `assemble`, then `packrom`). Programs written for the stock compiler build unchanged, with the stock headers.
+
+## What's different from the stock C compiler
+
+- **Normal C.** Much more of standard C than the stock dialect: `static`, `unsigned`, `volatile` and `inline`, the `?:` operator, full `#if` / `#elif` expressions, variadic functions, structs and unions passed and returned by value, designated initializers, compound literals, `_Static_assert`, `<stdatomic.h>`, and useful GNU extensions (statement expressions, `__attribute__`, range designators). `docs/CONFORMANCE.md` lists what is covered from C89 to C23 and what isn't.
+- **Multiple source files.** Compile a whole project in one command (`v32cc a.c b.c -o game.asm`), or compile each file to a `.v32o` object (`-c`), pack objects into `.v32a` libraries (`--archive`) and link them later, with `make`-style dependency files (`-MD`). The linker drops unused code and reports undefined or duplicate symbols with their file and line.
+- **Cartridge hints in the source.** `#title`, `#version`, `#texture` and `#sound` lines in your C source let v32cc write the cartridge's ROM definition for `packrom` (`--rom-xml`), plus ready-to-run `Make.sh` / `Make.bat` / Makefile build scripts that convert the images and sounds and pack the cartridge (`--build-scripts`).
+- **Hints for the optimizer.** v32cc's code is straightforward on purpose; with `-O1` and up it annotates its assembly with what it knows (calling convention, which locals have their address taken, volatile accesses) so the separate `v32opt` optimizer can work safely. Your source can ask for more: `#pragma unroll`, `inline`, and `__attribute__((always_inline, hot, cold))`.
+- **A C library.** `--hosted` links a real C library built for the console: `stdio` (with exact float `printf` and `scanf`), `stdlib` and `malloc`, `string`, `math`, `time`, `setjmp`, `assert`, `errno`, plus an on-screen text terminal, curses, and files on the memory card. A second flavour (`--hosted-libc=v32nix`) runs programs under the v32nix operating system, with a POSIX layer and threads.
+- **Both assemblers.** By default v32cc writes assembly for `v32as` (local labels, `label+N` operands); `--standard` writes only what the stock `assemble` reads. Both give the same program.
+- **Debugging and diagnostics.** `-g` writes the line and variable information that `v32as` and the `v32sim` debugger use to step through C source. Warnings have named kinds you can switch on, off, or into errors one by one (`-Wkind`, `--warn-error=kind`, `--list-warnings`).
+- **Self-hosting.** v32cc compiled by v32cc runs on the console and compiles its own sources to the same objects as the host build.
+
+Still the same as the stock compiler: every type is one 32-bit word (`sizeof(char) == sizeof(int) == 1`, `long long` is 32 bits), `NULL` is -1 by default (`--null 0` changes it; `--hosted` uses 0), `asm { ... }` blocks and `embedded` data files work as they do there. The README and `NOTES.md` list the known limits.
+
+## Downloads
+
+Pick the zip for your system: `v32cc-@VERSION@-<os>-<arch>.zip`.
+
+| System | Architectures |
+| --- | --- |
+| Windows | x86_64, arm64 |
+| macOS | x86_64 (Intel), arm64 (Apple silicon) |
+| Linux | x86_64, arm64, armv7 and armv8 (Raspberry Pi) |
+| OpenBSD, Haiku | included when their (optional) builds succeeded |
+
+Each zip unpacks straight into your `v32tools` folder (`/usr/local/Vircon32/v32tools`, or `C:\Program Files\Vircon32\v32tools` on Windows) and holds `v32cc`, its headers (`include/v32cc/`), the C libraries (`library/v32cc/`), the documentation and the manual pages (`docs/v32cc/`). v32cc finds its headers and libraries next to itself, so it works wherever you unpack it. Check a download against `SHA256SUMS.txt`. You also need an assembler (`v32as`, or the stock `assemble` with `--standard`) and the Vircon32 DevTools (`packrom`, `png2vircon`, `wav2vircon`) on your `PATH` to make cartridges.
+
+## Quick start
+
+```sh
+v32cc game.c -o game.asm                      # one step, like the stock compile
+v32as game.asm                                # -> game.vbin
+
+v32cc --standard game.c -o game.asm           # or for the stock assembler
+assemble game.asm -o game.vbin
+
+v32cc -c player.c; v32cc -c level.c           # separate compilation
+v32cc player.v32o level.v32o -o game.asm
+
+v32cc game.c -o game.asm --rom-xml game.xml   # with #title / #texture lines: the ROM definition and Make.sh / Make.bat
+```
+
+See the [README](https://github.com/wedge1020/v32cc#readme) and `docs/USAGE.md` for the full guide, and `man v32cc` for every option. Bug reports and feature requests are welcome in the issues.

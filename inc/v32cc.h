@@ -19,7 +19,8 @@
 #include <stdarg.h>
 
 /* hosts with realpath(): the same file reached by two spellings (symlinks, "..") is recognised as one (VC-10, VC-11) */
-#if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
+#if defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || \
+    defined(__HAIKU__)
 #define V32CC_HAVE_REALPATH 1
 #endif
 
@@ -159,6 +160,7 @@ struct File {
     char *contents;
     int file_no;
     int is_header;      /* came from #include */
+    int inc_nesting;    /* #include depth: 0 for the main file */
     int once;           /* #pragma once seen */
 };
 

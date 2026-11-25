@@ -1,9 +1,9 @@
 # Arena allocation: `<v32arena.h>` (experimental)
 
-Status: **exploration**, 20261124-dev. The header, its copy in the hosted C library (`libc/arena.c`) and `v32-arena(3)` exist;
-nothing else in v32cc uses them, and the API may change before a release. Nothing here has been run on the console yet (no
-`vrun` was at hand); the allocator was checked on the host (gcc, ASan/UBSan, a random stress against a shadow model) and compiles
-warning-free with v32cc both bare and `--hosted`.
+Status: **experimental**. The header, its copy in the hosted C library (`libc/arena.c`) and `v32-arena(3)` exist; nothing
+else in v32cc uses them, and the API may still change. The allocator was checked on the host (gcc, ASan/UBSan, a random stress
+against a shadow model), and since 2026-11-25 `tests/c/t_libc_arena.c` (193 checks) passes on the console under `vrun`,
+whole-program and separately compiled, in both assembly syntaxes.
 
 ## Why
 
@@ -81,4 +81,3 @@ ever do). The two collisions below are kept as they were found:
    heap and `v32_heap_info` would need arena counterparts.
 4. **Compatibility with the stock compiler.** Not tried; the header uses typedef'd structs returned by value and a function
    pointer in a struct.
-5. **Console tests.** `tests/c/t_libc_arena.c` still has to be run with `tests/run.py` under `vrun`, both syntaxes, whole and separate builds.

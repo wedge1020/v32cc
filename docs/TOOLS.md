@@ -29,10 +29,10 @@ Delivered by the v32as changes of 2026-10 (and used by v32cc):
 - **`-g --map FILE` (was item 5).** `v32cc -g` writes `FILE.asm.debug` (`asmfile,asmline,cfile,cline[,function]`);
   `v32as -g --map FILE.asm.debug FILE.asm` then writes the address -> C file/line debug file that v32sim's C overlay reads
   (checked: `0x20000046,check.h,7,__check`).
-- **Objects and `v32ld` (was item 2).** `v32as -C`, `global`/`extern`, `v32ld`. `v32cc` keeps its own object format
+- **Objects and `v32asld` (was item 2).** `v32as -C`, `global`/`extern`, `v32asld`. `v32cc` keeps its own object format
   (`OBJECT-FORMAT.md`: it carries what the C link needs, such as dead-code removal and ROM/RAM layout, which come before
   assembly); the assembler's objects are the way to add hand-written assembly modules. `v32cc --asm-objects` writes
-  `global`/`extern` for its functions so that `v32as -C`/`v32ld` can link them with such modules (see VC-5 below).
+  `global`/`extern` for its functions so that `v32as -C`/`v32asld` can link them with such modules (see VC-5 below).
 
 Still open:
 

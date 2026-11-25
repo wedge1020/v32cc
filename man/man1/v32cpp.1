@@ -157,7 +157,7 @@ Print each input as it is processed.
 .B \-\-stats
 Print memory use at exit, on standard error.
 .TP
-.B \-w, \-W\fIkind\fR, \-Wno\-\fIkind\fR, \-Werror, \-\-warn\-error[=\fIlist\fR], \-\-list\-warnings
+.B \-w, \-W\fIkind\fR, \-Wno\-\fIkind\fR, \-Wall, \-Wextra, \-Werror, \-Werror=\fIkind\fR, \-\-warn\-error[=\fIlist\fR], \-\-list\-warnings
 Warning control, as for
 .BR v32cc (1).
 .TP
@@ -172,7 +172,12 @@ The options
 .B \-S
 and
 .B \-\-debugmode
-are accepted and have no effect on the preprocessor.
+are accepted and have no effect on the preprocessor, and so are
+.BR \-pthread ,
+.BR \-lpthread ,
+.B \-lm
+and
+.BR \-lc .
 .SH FILES
 The include search order is the one described under FILES in
 .BR v32cc (1).

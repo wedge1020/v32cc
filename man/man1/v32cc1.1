@@ -107,6 +107,12 @@ business.
 .TP
 .B \-\-nostdinc
 Do not search the compiler's own include directories (for data files).
+.TP
+.B \-\-freestanding
+Do not search the stock Vircon32 header directory (for data files, as
+.BR \-\-nostdinc ).
+Give the same option to
+.BR v32cpp (1).
 .SS Debugging, hints, scheduler
 .TP
 .B \-g
@@ -151,7 +157,7 @@ Both are properties of the whole program and matter when the program is linked;
 they are accepted here.
 .SS General
 .TP
-.B \-w, \-W\fIkind\fR, \-Wno\-\fIkind\fR, \-Wall, \-Wextra, \-Werror, \-\-warn\-error[=\fIlist\fR], \-\-list\-warnings
+.B \-w, \-W\fIkind\fR, \-Wno\-\fIkind\fR, \-Wall, \-Wextra, \-Werror, \-Werror=\fIkind\fR, \-\-warn\-error[=\fIlist\fR], \-\-list\-warnings
 Warning control, as for
 .BR v32cc (1).
 .TP
@@ -168,7 +174,12 @@ Print the usage or the version and exit.
 .B \-S
 and
 .B \-\-debugmode
-are accepted and ignored.
+are accepted and ignored, and so are
+.BR \-pthread ,
+.BR \-lpthread ,
+.B \-lm
+and
+.BR \-lc .
 .SH EXIT STATUS
 0 on success, 1 if an error was reported.
 No object is left behind when code generation fails.

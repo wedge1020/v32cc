@@ -533,9 +533,9 @@ VDATE ?= $(shell date +%Y-%m-%d)
 version:
 	@sed -i.bak 's/^\(#define V32CC_VERSION \)"[^"]*"/\1"$(V)"/' inc/v32cc.h
 	@sed -i.bak '1s/^\(\.TH [^"]*\)"[^"]*" "v32cc [^"]*"/\1"$(VDATE)" "v32cc $(V)"/' $(MANPAGES)
-	@sed -i.bak '/`v32cc --version` prints/s/[0-9]\{8\}-dev/$(V)/' README.md
-	@sed -i.bak '/The version string is/s/[0-9]\{8\}-dev/$(V)/' NOTES.md
-	@sed -i.bak '/V32CC_VERSION. in .inc\/v32cc.h.) is/s/[0-9]\{8\}-dev/$(V)/' CHANGES.md
+	@sed -i.bak '/`v32cc --version` prints/s/prints `[^`]*`/prints `$(V)`/' README.md
+	@sed -i.bak '/The version string is/s/is `[^`]*`/is `$(V)`/' NOTES.md
+	@sed -i.bak '/V32CC_VERSION. in .inc\/v32cc.h.) is/s/) is `[^`]*`/) is `$(V)`/' CHANGES.md
 	@rm -f inc/v32cc.h.bak $(addsuffix .bak,$(MANPAGES)) README.md.bak NOTES.md.bak CHANGES.md.bak
 	@echo $(V)
 

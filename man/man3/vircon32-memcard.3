@@ -108,8 +108,14 @@ see the note on a size of 0 in
 .SH NOTES
 These headers are from the Vircon32 project.
 They are installed unmodified in the
-.I inc/vircon32
-directory of the v32cc installation, which is on the default include path, so
+.I vircon32
+subdirectory of the compiler's include directory
+.RI ( inc/vircon32
+in the source tree,
+.I include/v32cc/vircon32
+under
+.IR v32tools ),
+which is on the default include path, so
 .B #include <memcard.h>
 needs no option, and a program written for the stock Vircon32
 .B compile

@@ -390,10 +390,14 @@ static char *read_linemarker(char *p, int *line_out, char **name_out, int *flag_
         q++;
     if (*q != '"')
         return NULL;
-    for (q++; *q && *q != '"' && *q != '\n'; q++) {
-        if (*q == '\\' && q[1] && q[1] != '\n')
-            q++;
-        buf_putc(&b, *q);
+    {
+        Arena *sv = perm_enter();       /* b outlives the line: a name over 256 characters must grow it permanently too */
+        for (q++; *q && *q != '"' && *q != '\n'; q++) {
+            if (*q == '\\' && q[1] && q[1] != '\n')
+                q++;
+            buf_putc(&b, *q);
+        }
+        perm_leave(sv);
     }
     if (*q != '"')
         return NULL;

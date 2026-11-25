@@ -1,0 +1,452 @@
+name: Generate Global Binaries
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Purpose of this build run'
+        type: choice
+        required: true
+        default: 'test'
+        options:
+          - 'test'
+          - 'release'
+      publish_release:
+        description: 'Release runs only: publish the GitHub release at once, instead of leaving it as a draft to review'
+        type: boolean
+        required: false
+        default: false
+
+# Read-only by default; only the release job below can write (create the
+# release and attach the zips).
+permissions:
+  contents: read
+
+# =========================================================================
+# CHANGE THIS SINGLE VARIABLE TO DEPLOY THIS WORKFLOW TO ANOTHER REPOSITORY
+# =========================================================================
+env:
+  PROJECT_NAME: v32cc
+
+jobs:
+  # Reads the version once, for every build job and the release, from the
+  # one place it is written: '#define V32CC_VERSION "..."' in inc/v32cc.h
+  # (the line itself is parsed, anchored, as the Makefile does). It also
+  # checks that `make version` has stamped that version into every man
+  # page (.TH line), README.md, NOTES.md and CHANGES.md: a mismatch is a
+  # warning on test builds and an error on release builds.
+  version:
+    name: Read Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.parse.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Parse and Check Version
+        id: parse
+        shell: bash
+        run: |
+          HEADER_FILE="inc/${{ env.PROJECT_NAME }}.h"
+          VERSION=$(sed -n 's/^#define[[:space:]]*V32CC_VERSION[[:space:]]*"\(.*\)".*/\1/p' "$HEADER_FILE" | head -n 1)
+          if [ -z "$VERSION" ]; then
+            echo "::error file=$HEADER_FILE::could not read V32CC_VERSION from $HEADER_FILE"
+            exit 1
+          fi
+          case "$VERSION" in
+            *[!A-Za-z0-9._+-]*)
+              echo "::error file=$HEADER_FILE::V32CC_VERSION '$VERSION' has characters unsafe for file names and tags"
+              exit 1 ;;
+          esac
+          echo "Version: $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          if [ "${{ inputs.build_type }}" = "release" ]; then LEVEL=error; else LEVEL=warning; fi
+          STALE=0
+          for page in man/man1/*.1 man/man3/*.3; do
+            [ -f "$page" ] || continue
+            if ! head -n 1 "$page" | grep -q "^\.TH .*\"${{ env.PROJECT_NAME }} $VERSION\""; then
+              echo "::$LEVEL file=$page::$page is not stamped with $VERSION (run 'make version V=$VERSION')"
+              STALE=1
+            fi
+          done
+          for doc in README.md NOTES.md CHANGES.md; do
+            if ! grep -q "\`$VERSION\`" "$doc"; then
+              echo "::$LEVEL file=$doc::$doc does not name $VERSION (run 'make version V=$VERSION')"
+              STALE=1
+            fi
+          done
+          if [ "$STALE" = 1 ] && [ "$LEVEL" = error ]; then exit 1; fi
+
+      # A release run needs the release text; stop here, before the build
+      # matrix starts, rather than when the release job looks for it.
+      - name: Check the Release Text
+        if: inputs.build_type == 'release'
+        shell: bash
+        run: |
+          [ -f .github/release-notes.md ] || { echo "::error file=.github/release-notes.md::the release text is missing (is it committed?)"; exit 1; }
+
+  # The C library is Vircon32 code, compiled by v32cc itself: the same
+  # four archives serve every host, and a cross-compiled v32cc (arm64 on an
+  # x86_64 runner) could not run to build them. So they are built once,
+  # here, after `make check` passes, and handed to every build job. The
+  # smoke test's outputs from this build are the reference every other
+  # platform's must match byte for byte.
+  libc:
+    name: C Library and Self-Test (linux-x86_64)
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build the Compiler and the C Library
+        run: make -j"$(nproc)" CC=gcc
+
+      - name: Self-Test (make check)
+        run: make check
+
+      - name: Smoke Test and Reference Outputs
+        run: SMOKE_OUT=reference sh scripts/smoke_test.sh bin/${{ env.PROJECT_NAME }} inc bin/lib "$VERSION"
+
+      - name: Upload the C Library
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PROJECT_NAME }}-libc
+          path: bin/lib/*.v32a
+          retention-days: 2
+
+      - name: Upload the Reference Outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PROJECT_NAME }}-smoke-reference
+          path: reference/
+          retention-days: 2
+
+  build:
+    name: Build (${{ matrix.os }}-${{ matrix.arch }})
+    needs: [version, libc]
+    runs-on: ${{ matrix.os-runner }}
+
+    # The OpenBSD and Haiku targets are a nice extra, not a requirement:
+    # if one of them fails, the job still counts as passed, so the release
+    # job below goes ahead with every package that did build.
+    continue-on-error: ${{ matrix.optional == true }}
+
+    defaults:
+      run:
+        shell: ${{ matrix.os == 'windows' && 'msys2 {0}' || 'bash' }}
+
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # smoke: the binary runs on the runner itself (not cross-compiled),
+        # so scripts/smoke_test.sh can run it from the package layout and
+        # compare its outputs with the reference build's. (The OpenBSD and
+        # Haiku builds are tested inside their virtual machines instead.)
+        include:
+          # Windows Targets
+          #   x86_64: MSYS2 UCRT64 (gcc) on the regular x64 runner.
+          #   arm64:  MSYS2 CLANGARM64 (clang) on GitHub's native Windows
+          #           ARM64 runner (UCRT64 has no aarch64 runtime to
+          #           cross-link against; windows-11-arm is free for public
+          #           repositories).
+          - os: windows
+            arch: x86_64
+            os-runner: windows-latest
+            msystem: UCRT64
+            msys-packages: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make make zip unzip diffutils
+            smoke: true
+          - os: windows
+            arch: arm64
+            os-runner: windows-11-arm
+            msystem: CLANGARM64
+            msys-packages: mingw-w64-clang-aarch64-clang make zip unzip diffutils
+            smoke: true
+
+          # macOS Targets (macos-latest is an Apple Silicon runner; the
+          # x86_64 binary is cross-compiled there and runs under Rosetta)
+          - os: macos
+            arch: x86_64
+            os-runner: macos-latest
+          - os: macos
+            arch: arm64
+            os-runner: macos-latest
+            smoke: true
+
+          # Linux Core Targets
+          - os: linux
+            arch: x86_64
+            os-runner: ubuntu-latest
+            smoke: true
+          - os: linux
+            arch: arm64
+            os-runner: ubuntu-24.04-arm
+            smoke: true
+
+          # Linux Raspberry Pi Targets (cross-compiled)
+          - os: linux
+            arch: armv7-rpi
+            os-runner: ubuntu-latest
+          - os: linux
+            arch: armv8-rpi
+            os-runner: ubuntu-latest
+
+          # OpenBSD and Haiku Targets (optional): built inside a QEMU
+          # virtual machine on a Linux runner by cross-platform-actions.
+          # The arm64 OpenBSD guest is emulated, so it is the slowest job.
+          - os: openbsd
+            arch: x86_64
+            os-runner: ubuntu-latest
+            vm-arch: x86-64
+            vm-version: '7.9'
+            optional: true
+          - os: openbsd
+            arch: arm64
+            os-runner: ubuntu-latest
+            vm-arch: arm64
+            vm-version: '7.9'
+            optional: true
+          - os: haiku
+            arch: x86_64
+            os-runner: ubuntu-latest
+            vm-arch: x86-64
+            vm-version: 'r1beta5'
+            optional: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download the C Library
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.PROJECT_NAME }}-libc
+          path: bin/lib
+
+      - name: Download the Reference Outputs
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.PROJECT_NAME }}-smoke-reference
+          path: reference
+
+      # --- ENVIRONMENT TOOLCHAIN SETUP ---
+      - name: Setup MSYS2 Toolchain (Windows)
+        if: matrix.os == 'windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          install: ${{ matrix.msys-packages }}
+      - name: Setup Linux ARM Cross-Compilers
+        if: matrix.os == 'linux' && (matrix.arch == 'armv7-rpi' || matrix.arch == 'armv8-rpi')
+        shell: bash
+        run: |
+          if [ "${{ matrix.arch }}" = "armv8-rpi" ]; then
+            sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
+          else
+            sudo apt-get update && sudo apt-get install -y gcc-arm-linux-gnueabihf
+          fi
+
+      # --- BUILD THE COMPILER & STRIP SYMBOLS ---
+      # Only the compiler: the C library came from the libc job. (gcc names
+      # the Windows binary bin/v32cc.exe.)
+      - name: Compile and Strip (Windows)
+        if: matrix.os == 'windows'
+        run: |
+          if [ "${{ matrix.arch }}" = "arm64" ]; then
+            make compiler CC="clang"
+            llvm-strip bin/*.exe
+          else
+            mingw32-make compiler CC="gcc"
+            strip bin/*.exe
+          fi
+      - name: Compile and Strip (macOS)
+        if: matrix.os == 'macos'
+        shell: bash
+        run: |
+          MACOSX_DEPLOYMENT_TARGET=11.0 make compiler CC="clang -arch ${{ matrix.arch }}"
+          strip bin/${{ env.PROJECT_NAME }}
+          file bin/${{ env.PROJECT_NAME }}
+      - name: Compile and Strip (Linux)
+        if: matrix.os == 'linux'
+        shell: bash
+        run: |
+          case "${{ matrix.arch }}" in
+            armv8-rpi) make compiler CC="aarch64-linux-gnu-gcc";   aarch64-linux-gnu-strip bin/${{ env.PROJECT_NAME }} ;;
+            armv7-rpi) make compiler CC="arm-linux-gnueabihf-gcc"; arm-linux-gnueabihf-strip bin/${{ env.PROJECT_NAME }} ;;
+            *)         make compiler CC="gcc";                     strip bin/${{ env.PROJECT_NAME }} ;;
+          esac
+          file bin/${{ env.PROJECT_NAME }}
+
+      # The VM is only started for these two targets; the next step runs
+      # inside it (the checkout is synced in, and bin/ back out).
+      - name: Start Virtual Machine (OpenBSD / Haiku)
+        if: matrix.os == 'openbsd' || matrix.os == 'haiku'
+        uses: cross-platform-actions/action@v1.4.0
+        with:
+          operating_system: ${{ matrix.os }}
+          architecture: ${{ matrix.vm-arch }}
+          version: ${{ matrix.vm-version }}
+
+      # The Makefile needs GNU make, which OpenBSD doesn't ship (gmake is a
+      # package), so the sources are compiled directly: the SRCS list is read
+      # from the Makefile so the two cannot drift apart. -iquote, never -I:
+      # inc/ holds the console's own stdint.h, string.h, ... which must not
+      # shadow the host's. Haiku keeps libm in libroot (no -lm). The smoke
+      # test runs here, where the binary can run.
+      - name: Compile, Strip and Test (OpenBSD / Haiku)
+        if: matrix.os == 'openbsd' || matrix.os == 'haiku'
+        shell: cpa.sh {0}
+        run: |
+          uname -a
+          if command -v cc >/dev/null 2>&1; then CC=cc; else CC=gcc; fi
+          if [ "$(uname -s)" = Haiku ]; then LIBM=; else LIBM=-lm; fi
+          SRCS=$(awk '/^SRCS[[:space:]]*=/{f=1} f{print; if ($0 !~ /\\$/) exit}' Makefile | sed 's/^SRCS[[:space:]]*=//; s/\\//g')
+          FILES=
+          for s in $SRCS; do FILES="$FILES src/$s.c"; done
+          mkdir -p bin
+          $CC -std=c99 -O2 -iquote inc -o bin/${{ env.PROJECT_NAME }} $FILES $LIBM
+          strip bin/${{ env.PROJECT_NAME }}
+          SMOKE_REF=reference sh scripts/smoke_test.sh bin/${{ env.PROJECT_NAME }} inc bin/lib "${{ env.VERSION }}"
+
+      # --- SMOKE TEST (NATIVE BUILDS) ---
+      - name: Smoke Test (package layout; outputs identical to the reference build)
+        if: matrix.smoke == true
+        run: |
+          BIN=$(ls bin/${{ env.PROJECT_NAME }} bin/${{ env.PROJECT_NAME }}.exe 2>/dev/null | head -n 1)
+          SMOKE_REF=reference sh scripts/smoke_test.sh "$BIN" inc bin/lib "${{ env.VERSION }}"
+
+      # --- MODULAR PACKAGING BLOCK (ALL OS RUNNERS) ---
+      # The zip mirrors the Vircon32 v32tools folder, so it can be unpacked
+      # straight into /usr/local/Vircon32/v32tools or
+      # C:\Program Files\Vircon32\v32tools (beside v32as, v32lua, ...):
+      #     v32cc[.exe]
+      #     include/v32cc/           the headers: freestanding, hosted/ and
+      #                              the stock vircon32/ ones; v32cc finds
+      #                              them here, next to itself
+      #     library/v32cc/libc*.v32a the four C libraries
+      #     docs/v32cc/              README, USAGE, CHANGES, NOTES, docs/*.md
+      #                              (beside README so its links work)
+      #     docs/v32cc/man/man{1,3}  the manual pages
+      #     LICENSE
+      - name: Create Zip Archive
+        run: |
+          if [ "${{ inputs.build_type }}" = "test" ]; then
+            ZIP_NAME="${{ env.PROJECT_NAME }}-${VERSION}-test-${{ matrix.os }}-${{ matrix.arch }}.zip"
+            echo "RETENTION_DAYS=2" >> $GITHUB_ENV
+          else
+            ZIP_NAME="${{ env.PROJECT_NAME }}-${VERSION}-${{ matrix.os }}-${{ matrix.arch }}.zip"
+            echo "RETENTION_DAYS=0" >> $GITHUB_ENV
+          fi
+          echo "Packaging: $ZIP_NAME"
+
+          P=${{ env.PROJECT_NAME }}
+          PKG=package
+          DOCS="$PKG/docs/$P"
+          rm -rf "$PKG"
+          mkdir -p "$PKG/include/$P" "$PKG/library/$P" "$DOCS/docs" "$DOCS/man/man1" "$DOCS/man/man3"
+          cp bin/$P bin/$P.exe "$PKG/" 2>/dev/null || true
+          ls "$PKG"/$P* >/dev/null 2>&1 || { echo "::error::no compiler binary was packaged"; exit 1; }
+          cp -R inc/. "$PKG/include/$P/"
+          rm -f "$PKG/include/$P/$P.h"
+          cp bin/lib/libc*.v32a "$PKG/library/$P/"
+          cp README.md CHANGES.md NOTES.md "$DOCS/"
+          cp docs/*.md "$DOCS/docs/"
+          cp man/man1/*.1 "$DOCS/man/man1/"
+          cp man/man3/*.3 "$DOCS/man/man3/"
+          cp LICENSE "$PKG/"
+
+          [ "$(ls "$PKG/library/$P"/libc*.v32a | wc -l)" -eq 4 ] || { echo "::error::expected four C library archives"; exit 1; }
+
+          cd "$PKG"
+          zip -r "../$ZIP_NAME" ./*
+          cd ..
+          unzip -l "$ZIP_NAME"
+
+          echo "FINAL_ZIP_NAME=$ZIP_NAME" >> $GITHUB_ENV
+
+      # --- STAGE ZIP INTERNALLY ---
+      - name: Upload Compressed Target Release Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PROJECT_NAME }}-package-${{ matrix.os }}-${{ matrix.arch }}
+          path: ${{ env.FINAL_ZIP_NAME }}
+          retention-days: ${{ fromJson(env.RETENTION_DAYS) }}
+
+  # The release page. For a `release` run this attaches every platform's zip
+  # to a GitHub release "v<VERSION>", together with a SHA256SUMS.txt and the
+  # text of .github/release-notes.md (its @VERSION@ becomes the version).
+  #
+  #   - The release is created as a DRAFT, visible only to people who can
+  #     write to the repository, so the text and the zips can be reviewed
+  #     before anyone sees them: press "Publish release" on the Releases
+  #     page. Start the run with `publish_release` ticked to publish at once.
+  #   - It is created for the commit that was built (target_commitish): the
+  #     tag v<VERSION> is made at that commit.
+  #   - A -dev version is marked a pre-release (never "Latest").
+  #   - Running it again for the same version updates that release and
+  #     replaces the zips of the same names.
+  #   - This is the only job that can write to the repository.
+  release:
+    name: ${{ inputs.publish_release && 'Publish Release' || 'Create Draft Release' }}
+    needs: [version, build]
+    if: inputs.build_type == 'release'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Checkout the release text
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+
+      - name: Download all zip packages from build jobs
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: ${{ env.PROJECT_NAME }}-package-*
+          merge-multiple: true
+
+      # The OpenBSD and Haiku packages are optional (their job may fail
+      # without failing the run); every other target must be here, or the
+      # release would silently go out missing a platform.
+      - name: Check the Packages
+        shell: bash
+        run: |
+          MISSING=0
+          for target in windows-x86_64 windows-arm64 macos-x86_64 macos-arm64 \
+                        linux-x86_64 linux-arm64 linux-armv7-rpi linux-armv8-rpi; do
+            zip="artifacts/${{ env.PROJECT_NAME }}-${VERSION}-${target}.zip"
+            [ -f "$zip" ] || { echo "::error::$zip is missing"; MISSING=1; }
+          done
+          [ "$MISSING" = 0 ]
+          ls -l artifacts
+
+      - name: Write the Checksums and the Release Text
+        shell: bash
+        run: |
+          (cd artifacts && sha256sum -- *.zip > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          sed "s|@VERSION@|${VERSION}|g" .github/release-notes.md > release-notes.md
+
+      - name: Create the GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: "${{ env.PROJECT_NAME }} Release v${{ needs.version.outputs.version }}"
+          body_path: release-notes.md
+          draft: ${{ !inputs.publish_release }}
+          prerelease: ${{ contains(needs.version.outputs.version, '-dev') }}
+          fail_on_unmatched_files: true
+          files: |
+            artifacts/*.zip
+            artifacts/SHA256SUMS.txt

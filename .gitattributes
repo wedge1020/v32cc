@@ -1,0 +1,9 @@
+# LF everywhere, also in a Windows checkout: the shell scripts must run under
+# MSYS2's sh, and v32cc's outputs are compared byte for byte across hosts.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.wav binary
+*.bin binary
+*.vbin binary
+*.v32 binary

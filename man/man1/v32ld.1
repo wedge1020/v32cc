@@ -47,8 +47,9 @@ Embedded files are read now, from the path recorded when the object was compiled
 The format of objects and archives is in docs/OBJECT\-FORMAT.md in the source distribution.
 .PP
 Inputs must be objects or archives: a C source is refused.
-The linker needs random access to archives, so it cannot read an archive from standard input; an object can be read from
-.BR \- .
+An object or an archive can be read from standard input
+.RB ( \- ).
+An archive named by a file is read through its index when it has one, so that only the members that are linked are loaded.
 The output goes to the file named by
 .BR \-o ,
 by default the first input with the extension
@@ -163,6 +164,18 @@ Implies
 .BI \-\-null " value"
 Accepted by every stage; give the value used when compiling.
 .TP
+.B \-\-freestanding
+Accepted, so that the options given to the other stages can be given to the link; no effect (the link reads no headers).
+.TP
+.BI \-\-target\-compat= convention
+.B v32cxx
+(or
+.BR v32c++ )
+makes the default of
+.B \-\-null
+0; the default is
+.BR stock .
+.TP
 .B \-\-hosted, \-\-hosted\-libc=\fIname\fR
 Link the ISO C library
 .RB ( libc.v32a ,
@@ -220,7 +233,7 @@ the staged driver
 refuses them.
 .SS General
 .TP
-.B \-w, \-W\fIkind\fR, \-Wno\-\fIkind\fR, \-Werror, \-\-warn\-error[=\fIlist\fR], \-\-list\-warnings
+.B \-w, \-W\fIkind\fR, \-Wno\-\fIkind\fR, \-Wall, \-Wextra, \-Werror, \-Werror=\fIkind\fR, \-\-warn\-error[=\fIlist\fR], \-\-list\-warnings
 Warning control.
 .TP
 .B \-v
@@ -231,6 +244,17 @@ Print memory use at exit, on standard error.
 .TP
 .B \-\-help, \-\-version
 Print the usage or the version and exit.
+.PP
+.BR \-s ,
+.B \-S
+and
+.B \-\-debugmode
+are accepted and ignored, and so are
+.BR \-pthread ,
+.BR \-lpthread ,
+.B \-lm
+and
+.BR \-lc .
 .SH EXIT STATUS
 0 on success, 1 on an error: an unreadable input, a source file given instead of an object, a mismatch between a declaration and a definition,
 an undefined or duplicate definition, or a write failure.

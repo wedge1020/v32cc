@@ -80,9 +80,13 @@ is
 The archive is looked for in
 .I lib
 next to the compiler, then in
-.I ../lib
-relative to it, then in the library directory the compiler was built with,
-if any.
+.IR ../lib ,
+then in the library directory the compiler was built with, if any, then in
+.I ../Vircon32/v32tools/library/v32cc
+and
+.I library/v32cc
+(the layout of a Windows installation, where the compiler is
+.IR v32tools/v32cc.exe ).
 The compiler stops with an error if it is not found.
 .SS Library flavours
 .TS
@@ -188,6 +192,7 @@ In
 .B <assert.h>
 .B <ctype.h>
 .B <errno.h>
+.B <fenv.h>
 .B <inttypes.h>
 .B <locale.h>
 .B <math.h>
@@ -197,17 +202,23 @@ In
 .B <stdlib.h>
 .B <string.h>
 .B <time.h>
+.B <wchar.h>
+.B <wctype.h>
 .PP
 In
 .IR inc ,
 shared with the stock (freestanding) mode:
 .B <float.h>
+.B <iso646.h>
 .B <limits.h>
+.B <stdalign.h>
 .B <stdarg.h>
 .B <stdatomic.h>
 .B <stdbool.h>
 .B <stddef.h>
 .B <stdint.h>
+.B <stdnoreturn.h>
+.B <uchar.h>
 .PP
 The scanf family
 .RB ( scanf ", " fscanf ", " sscanf
@@ -229,6 +240,7 @@ In
 .B <utime.h>
 .B <termios.h>
 .B <poll.h>
+.B <sched.h>
 .B <pthread.h>
 .B <getopt.h>
 .B <libgen.h>
@@ -238,6 +250,7 @@ In
 .B <netinet/in.h>
 .B <arpa/inet.h>
 .B <sys/types.h>
+.B <sys/file.h>
 .B <sys/stat.h>
 .B <sys/wait.h>
 .B <sys/time.h>
@@ -249,6 +262,11 @@ In
 .B <sys/socket.h>
 .B <sys/un.h>
 .B <sys/syscall.h>
+.PP
+.B <sched.h>
+declares
+.BR sched_yield ,
+which gives the processor to another thread or process (system call 70 under v32nix); it returns 0, and does nothing, on a bare console.
 .PP
 Also in the library, and described elsewhere:
 .TP
@@ -287,73 +305,46 @@ At the time of writing, the following standard headers are absent
 and need to be provided by the program (or avoided):
 .PP
 .nf
-C99:     <complex.h>  <fenv.h>  <iso646.h>  <tgmath.h>  <wchar.h>  <wctype.h>
-C11:     <stdalign.h>  <stdnoreturn.h>  <threads.h>  <uchar.h>
+C99:     <complex.h>  <tgmath.h>
+C11:     <threads.h>
 POSIX:   <regex.h>  <glob.h>  <fnmatch.h>  <dlfcn.h>  <langinfo.h>  <iconv.h>
          <syslog.h>  <ftw.h>  <search.h>  <sys/mman.h>  <sys/shm.h>
          <sys/msg.h>  <sys/sem.h>  <sys/ipc.h>
 .fi
 .PP
-Consequently there are no wide characters or multibyte conversion
-functions
+Some headers are present with less than the standard asks.
+.B <wchar.h>
+and
+.B <wctype.h>
+have one-word characters and the C locale
 .RB ( MB_CUR_MAX
-is 1), no floating-point environment, no complex numbers, no memory mapping and no System V IPC.
+is 1), and no wide-character I/O and no
+.BR wcsto *
+functions;
+.B <fenv.h>
+is a stub: round-to-nearest only, no exception flags.
+There are no complex numbers, no memory mapping and no System V IPC.
 Threads and sockets need the v32nix kernel (see below).
 .PP
-Also absent from the headers that do exist:
-.IP \(bu 3
-.B <math.h> :
-the hyperbolic and inverse hyperbolic functions, cbrt, exp2, expm1, log2,
-log1p, fma, remainder, scalbn, rint and nearbyint, lround and lrint, the
-classification macros (fpclassify, signbit, isnormal, isgreater, ...), the
-error functions and gamma.
-Only
-.BR fabsf ,
-.BR floorf ,
-.BR ceilf ,
-.BR truncf ,
-.BR roundf ,
-.BR sqrtf ,
-.BR sinf ,
-.BR cosf ,
-.BR powf ,
-.BR expf ,
-.BR logf
+In the headers that do exist, every type is one word, so
+.BR float ,
+.B double
 and
-.B fmodf
-exist among the
-.B f
-functions.
+.B long double
+are one 32-bit float and the
+.BR f -
+and
+.BR l -suffixed
+functions of
+.B <math.h>
+compute the same as the plain ones.
 .B isnan
 and its companions are functions, not macros, and
 .BR INFINITY ,
-.BR NAN
+.B NAN
 and
 .B HUGE_VAL
 expand to function calls (dividing by zero traps on this CPU).
-.IP \(bu 3
-.B <stdlib.h> :
-llabs, lldiv, strtold, quick_exit, aligned_alloc, and the multibyte
-functions.
-.IP \(bu 3
-.B <stdio.h> :
-freopen.
-.IP \(bu 3
-.B <time.h> :
-timespec_get.
-.IP \(bu 3
-.B <inttypes.h> :
-only a subset of the
-.B PRI
-and
-.B SCN
-macros is defined (see the header), and there are
-.B imaxdiv_t
-but no
-.BR imaxabs ,
-.B imaxdiv
-or
-.BR strtoimax .
 .SS Known deviations
 .IP \(bu 3
 .B setlocale
@@ -613,11 +604,17 @@ the program's start-up code hands it to
 .SH FILES
 .TP
 .I inc/hosted
-The library's headers, found next to the compiler or one directory above
-it (or in the directory the compiler was built to be installed in).
+The library's headers, found next to the compiler (as
+.I inc/hosted
+or
+.IR include/v32cc/hosted ),
+one directory above it, in the directory the compiler was built to be installed in, or under
+.IR ../Vircon32/v32tools/include/v32cc .
 .TP
 .I lib/libc.v32a, lib/libc\-std.v32a, lib/libc\-v32nix.v32a, lib/libc\-v32nix\-std.v32a
-The archives.
+The archives, in the places described above (also as
+.I library/v32cc/libc.v32a
+and so on).
 .SH EXAMPLES
 A program for the bare console that prints a line and then shows the exit prompt:
 .PP

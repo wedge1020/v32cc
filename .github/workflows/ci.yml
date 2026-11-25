@@ -1,0 +1,89 @@
+name: CI
+
+# The cheap checks on every push and pull request: build the compiler and the
+# C library, run `make check` (no console or stock tools needed), and run the
+# release smoke test. On macOS and Windows only the compiler is built (the C
+# library is the same on every host) and the smoke test uses the Linux
+# build's library and compares its outputs with the Linux build's.
+on:
+  push:
+    branches: ['**']
+    paths-ignore: ['**.md']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux (gcc, make check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (warnings are errors)
+        run: make -j"$(nproc)" CC=gcc CFLAGS="-O2 -Werror"
+      - name: make check
+        run: make check
+      - name: Smoke test
+        run: SMOKE_OUT=reference sh scripts/smoke_test.sh bin/v32cc inc bin/lib
+      - name: Build with clang (warnings are errors)
+        run: make -j"$(nproc)" compiler CC=clang CFLAGS="-O2 -Werror" BUILD=build-clang BIN=bin-clang
+      - name: Build with CMake
+        run: |
+          cmake -S . -B build-cmake -DCMAKE_BUILD_TYPE=Release -DV32CC_BUILD_STAGES=ON
+          cmake --build build-cmake -j"$(nproc)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-libc
+          path: bin/lib/*.v32a
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-reference
+          path: reference/
+          retention-days: 1
+
+  other:
+    name: ${{ matrix.name }}
+    needs: linux
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (clang)
+            runner: macos-latest
+          - name: Windows (MSYS2 UCRT64)
+            runner: windows-latest
+            windows: true
+    defaults:
+      run:
+        shell: ${{ matrix.windows && 'msys2 {0}' || 'bash' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        if: matrix.windows
+        with:
+          msystem: UCRT64
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-make diffutils
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-libc
+          path: bin/lib
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-reference
+          path: reference
+      - name: Build the compiler (warnings are errors)
+        run: |
+          if [ "${{ matrix.windows }}" = "true" ]; then MAKE=mingw32-make; else MAKE=make; fi
+          $MAKE compiler CFLAGS="-O2 -Werror"
+      - name: Smoke test against the Linux build
+        run: |
+          BIN=$(ls bin/v32cc bin/v32cc.exe 2>/dev/null | head -n 1)
+          SMOKE_REF=reference sh scripts/smoke_test.sh "$BIN" inc bin/lib

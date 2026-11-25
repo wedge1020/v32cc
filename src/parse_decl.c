@@ -1052,13 +1052,19 @@ Type *declarator(Token **rest, Token *tok, Type *ty, Token **name_out)
     }
 
     if (tok_equal(tok, "(")) {
-        /* nested declarator: parse it once to find where it ends, then again
-         * with the type that the suffix builds */
+        /* nested declarator: find where it ends by matching parentheses (parsing it to find out would double the work
+         * at every level of nesting: 2^depth), then parse it with the type that the suffix builds */
         Token *start = tok;
-        Token *dummy_name;
+        Token *t;
+        int depth = 0;
         Type *r;
-        declarator(&tok, start->next, ty_int, &dummy_name);
-        tok = tok_skip(tok, ")");
+        for (t = start->next; t->kind != TK_EOF; t = t->next) {
+            if (tok_equal(t, "("))
+                depth++;
+            else if (tok_equal(t, ")") && depth-- == 0)
+                break;
+        }
+        tok = tok_skip(t, ")");
         ty = type_suffix(rest, tok, ty);
         r = declarator(&tok, start->next, ty, name_out);
         return r;
@@ -1178,7 +1184,7 @@ static void layout_struct(Type *ty, int is_union)
                 maxsz = m->ty->size;
         } else {
             m->offset = off;
-            off += m->ty->size;
+            off = m->ty->size > 0x7fffffff - off ? 0x7fffffff : off + m->ty->size;     /* saturate */
         }
     }
     ty->size = is_union ? maxsz : off;
@@ -1297,6 +1303,8 @@ static Type *enum_specifier(Token **rest, Token *tok)
         }
         first = 0;
         if (tok->kind != TK_IDENT) {
+            if (tok->kind == TK_EOF)
+                fatal_tok(tok, "expected '}' to end the enumeration");
             error_tok(tok, "expected an enumerator name");
             tok = tok->next;
             continue;
@@ -1447,12 +1455,15 @@ static void embedded_data(Token **rest, Token *tok, Obj *var)
     FILE *fp;
     long sz;
     int words, given = -1;
+    Type *elem = var->ty;
     memset(&nb, 0, sizeof nb);
     memset(&searched, 0, sizeof searched);
     *rest = tok->next;
+    while (elem->kind == TY_ARRAY && elem->base)        /* embedded int[2][3] m = "f": the elements are the innermost ones */
+        elem = elem->base;
     if (var->ty->kind == TY_ARRAY)
-        given = var->ty->array_len;
-    if (var->ty->kind != TY_ARRAY || !var->ty->base || var->ty->base->size != 1) {
+        given = var->ty->base && var->ty->base->kind == TY_ARRAY ? var->ty->size : var->ty->array_len;
+    if (var->ty->kind != TY_ARRAY || !var->ty->base || elem == var->ty || elem->size != 1) {
         error_tok(tok, "an embedded variable must be an array of one-word elements (int, float, ...)");
         var->ty = array_of(ty_int, 1);
         return;
@@ -1483,6 +1494,11 @@ static void embedded_data(Token **rest, Token *tok, Obj *var)
     fseek(fp, 0, SEEK_END);
     sz = ftell(fp);
     fclose(fp);
+    if (sz < 0 || sz > 0x7ffffff0L) {           /* a directory (ftell gives LONG_MAX) or an unseekable file */
+        error_tok(tok, "cannot read embedded file \"%s\"", path);
+        if (given < 0) var->ty = array_of(var->ty->base, 1);
+        return;
+    }
     dep_add(path);
     words = (int)((sz + 3) / 4);
     if (words == 0) {

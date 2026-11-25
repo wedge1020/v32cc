@@ -223,7 +223,8 @@ There is no run-time switch between the flavours.
 .B \-\-freestanding
 Do not search the stock Vircon32 header directory.
 Only the compiler's own headers (\fBstdint.h\fR, \fBstddef.h\fR, \fBlimits.h\fR,
-\fBstdarg.h\fR, \fBstdbool.h\fR, \fBfloat.h\fR, \fBstdatomic.h\fR) remain,
+\fBstdarg.h\fR, \fBstdbool.h\fR, \fBfloat.h\fR, \fBstdatomic.h\fR, \fBiso646.h\fR,
+\fBstdalign.h\fR, \fBstdnoreturn.h\fR, \fBuchar.h\fR, \fBv32arena.h\fR) remain,
 plus those of the ISO library if
 .B \-\-hosted
 is also given.
@@ -604,6 +605,12 @@ Overrides
 .TP
 .B \-s, \-S, \-\-debugmode
 Accepted for compatibility with the stock tool; no effect.
+.TP
+.BR \-pthread ", " \-lpthread ", " \-lm ", " \-lc
+Accepted for compatibility with command lines written for other compilers; no effect.
+Everything is in the one C library, which
+.B \-\-hosted
+links.
 .SS Scheduler support
 .TP
 .BR \-\-yield\-points [= \fIN\fR ]
@@ -799,12 +806,16 @@ for a variable's operand and
 for the label of a global or function),
 the
 .B embedded
-declaration that includes a data file, the
-.B #texture
-and
-.B #sound
-directives, and the stock calling convention and start-up code.
+declaration that includes a data file,
+and the stock calling convention and start-up code.
 A program that the stock compiler compiles gives the same result when run.
+The directives
+.BR #texture ,
+.BR #sound ,
+.B #title
+and
+.B #version
+are not the stock compiler's; they are those of v32c++, and are described below.
 .PP
 Beyond that it accepts standard C and several GNU extensions, among them structures
 and unions passed and returned by value, function pointers, designated initializers
@@ -830,12 +841,17 @@ and the builtins
 and
 .BR __builtin_trap .
 .PP
-Not accepted:
-.BR _Generic ,
-.BR typeof ,
-.BR _Alignas ,
-variable-length arrays and
+Not accepted: variable-length arrays, computed
+.BR goto ,
+.B asm
+outside a function and
 .BR #include_next .
+.B _Alignas
+is parsed and ignored, since every object is a whole number of words;
+.B _Generic
+and
+.B typeof
+are accepted.
 There is no
 .B \-std=
 option.
@@ -906,6 +922,15 @@ as the index of the file in its list, in order of appearance; the same file agai
 With
 .B \-c
 the numbers are per translation unit: keep these lines in one header that every unit includes.
+.B #title
+and
+.B #version
+are not stored in objects: a link of separately compiled objects writes the output file's name as the title and
+.B 1.0
+as the version.
+Give the link the source that holds them (compile it in the link command, or use a small
+.B .c
+file that only includes the header), or build the whole program in one step.
 .PP
 Pragmas understood:
 .B #pragma once;
@@ -1060,11 +1085,13 @@ and are removed; with
 .B \-v
 it prints every stage's command line; its exit status is that of the first stage that fails.
 It does not support
-.BR \-\-build\-scripts ,
-and, unlike
-.BR v32cc ,
-does not accept
-.BR \-\-hosted\-libc= .
+.BR \-\-build\-scripts :
+the scripts would name
+.BR v32ld ,
+not the driver.
+.B \-\-rom\-xml
+works; the link is then run with
+.BR \-\-no\-build\-scripts .
 .SH ENVIRONMENT
 .TP
 .B V32CC_STAGE_DIR
@@ -1091,8 +1118,10 @@ Used to find the compiler's own directory when it is started through
 and to find the stage programs.
 .SH FILES
 The compiler finds its headers and libraries relative to the directory that holds
-the executable (after resolving symbolic links), and, failing that, in the
-locations compiled in at build time.
+the executable (after resolving symbolic links) and in the locations compiled in at build time.
+Below,
+.I dir
+is that directory.
 .TP
 .B INCLUDE SEARCH ORDER
 .RS
@@ -1108,20 +1137,29 @@ Unless
 .IB dir /inc
 (the compiler's own headers),
 .IB dir /../inc\fR,
-and the compiled-in
+the compiled-in
 .B V32CC_INCDIR
 (the default build uses
-.BR /usr/local/Vircon32/v32tools/include/v32cc ).
+.BR /usr/local/Vircon32/v32tools/include/v32cc ),
+.IB dir /../Vircon32/v32tools/include/v32cc
+and
+.IB dir /include/v32cc\fR.
+The last is the layout of a Windows installation, with
+.B v32cc.exe
+in
+.B v32tools
+and the headers in
+.BR v32tools/include/v32cc .
 .IP 4. 3
 With
 .BR \-\-hosted ,
-the same three places followed by
+the same five places followed by
 .BR /hosted :
 the headers of the ISO C library and the POSIX layer.
 .IP 5. 3
 Unless
 .BR \-\-freestanding ,
-the same three places followed by
+the same five places followed by
 .BR /vircon32 :
 the headers of the stock Vircon32 tools
 .RB ( video.h ,
@@ -1141,10 +1179,15 @@ The C library archives for
 searched as
 .IB dir /lib/ name\fR,
 .IB dir /../lib/ name\fR,
-and the compiled-in
+in the compiled-in
 .B V32CC_LIBDIR
 (default
-.BR /usr/local/Vircon32/v32tools/library/v32cc ).
+.BR /usr/local/Vircon32/v32tools/library/v32cc ),
+as
+.IB dir /../Vircon32/v32tools/library/v32cc/ name\fR,
+and as
+.IB dir /library/v32cc/ name
+(the Windows layout).
 An archive for
 .B \-\-standard
 has

@@ -98,6 +98,81 @@ static void help_group(const char *title)
     help_heading = title;
 }
 
+/* The help text is written as "  OPTION  description", continuation lines indented; it is printed re-wrapped to fit an
+ * 80-column terminal: the description starts at column HELP_COL (on the next line when the option is wider), and every
+ * line breaks at a space before HELP_WIDTH. */
+#define HELP_WIDTH 79
+#define HELP_COL 18
+
+static void help_words(const char *s, size_t len, int col, int indent)
+{
+    size_t i = 0;
+    int first = 1;
+    while (i < len) {
+        size_t w;
+        while (i < len && s[i] == ' ')
+            i++;
+        if (i == len)
+            break;
+        for (w = 0; i + w < len && s[i + w] != ' '; w++)
+            ;
+        if (!first && col + 1 + (int)w > HELP_WIDTH) {
+            printf("\n%*s", indent, "");
+            col = indent;
+        } else if (!first) {
+            putchar(' ');
+            col++;
+        }
+        printf("%.*s", (int)w, s + i);
+        col += (int)w;
+        i += w;
+        first = 0;
+    }
+    putchar('\n');
+}
+
+/* One entry: "  OPT  text" and the continuation lines that follow it (indented by HELP_COL or more). */
+static const char *help_entry(const char *p)
+{
+    const char *eol = strchr(p, '\n'), *opt = p, *gap;
+    char desc[2048];
+    size_t dn = 0, ol;
+    if (!eol)
+        eol = p + strlen(p);
+    while (*opt == ' ')
+        opt++;
+    for (gap = opt; gap < eol && !(gap[0] == ' ' && gap[1] == ' '); gap++)
+        ;
+    ol = (size_t)(gap - opt);
+    for (;;) {                          /* the description: the rest of this line and the continuation lines */
+        const char *d = gap, *e = eol;
+        while (d < e && *d == ' ')
+            d++;
+        if (d < e && dn + (size_t)(e - d) + 2 < sizeof desc) {
+            if (dn)
+                desc[dn++] = ' ';
+            memcpy(desc + dn, d, (size_t)(e - d));
+            dn += (size_t)(e - d);
+        }
+        if (!*eol || strncmp(eol + 1, "                  ", HELP_COL) != 0)
+            break;
+        gap = eol + 1;
+        eol = strchr(gap, '\n');
+        if (!eol)
+            eol = gap + strlen(gap);
+    }
+    printf("  %.*s", (int)ol, opt);
+    if (dn) {
+        if (2 + (int)ol + 2 <= HELP_COL)
+            printf("%*s", HELP_COL - 2 - (int)ol, "");
+        else
+            printf("\n%*s", HELP_COL, "");
+        help_words(desc, dn, HELP_COL, HELP_COL);
+    } else
+        putchar('\n');
+    return *eol ? eol + 1 : eol;
+}
+
 static void help_opt(const char *key, const char *text)
 {
 #if V32CC_STAGE
@@ -111,125 +186,161 @@ static void help_opt(const char *key, const char *text)
         printf("\n%s\n", help_heading);
         help_heading = NULL;
     }
-    puts(text);
+    while (*text)
+        text = help_entry(text);
+}
+
+static void help_para(const char *text)        /* an indented paragraph */
+{
+    printf("  ");
+    help_words(text, strlen(text), 2, 2);
 }
 
 static void usage(void)
 {
-    printf("USAGE: %s [options] file...\n", prog_name);
+    printf("Usage: %s [options] file...\n", prog_name);
 #if V32CC_STAGE == 1
-    puts("  The preprocessor stage of v32cc: C source in, expanded text out (as v32cc -E).");
+    help_para("The preprocessor stage of v32cc: C source in, expanded text out (as v32cc -E).");
 #elif V32CC_STAGE == 2
-    puts("  The front-end stage of v32cc: expanded text (v32cpp output, or - for standard input) in, an object (.v32o) out.");
+    help_para("The front-end stage of v32cc: expanded text (v32cpp output, or - for standard input) in, an object (.v32o) "
+              "out.");
 #elif V32CC_STAGE == 3
-    puts("  The linker stage of v32cc: objects (.v32o) and archives (.v32a) in, assembly out.");
+    help_para("The linker stage of v32cc: objects (.v32o) and archives (.v32a) in, assembly out.");
 #endif
-    puts("  An input of - is standard input, -o - is standard output (docs/STAGES.md).");
+    help_para("An input of - is standard input, -o - is standard output (docs/STAGES.md).");
 #if V32CC_STAGE == 0
-    puts("  Inputs are C sources, .v32o objects and .v32a archives (see docs/OBJECT-FORMAT.md).");
-    puts("  Several input files are compiled and linked into one program.");
+    help_para("Inputs are C sources, .v32o objects and .v32a archives (docs/OBJECT-FORMAT.md); several inputs are compiled "
+              "and linked into one program. man v32cc has the details of every option.");
 #endif
 
     help_group("General:");
     help_opt("--help",    "  --help          Display this information");
     help_opt("--version", "  --version       Display the version");
-    help_opt("-v",        "  -v              Verbose: name each file as it is compiled on standard error");
-    help_opt("--stats",   "  --stats         At the end print input and output sizes and the memory used (bytes on a host, words on the console)");
+#if V32CC_STAGE == 3
+    help_opt("-v",        "  -v              Verbose: name each archive member as it is linked, on standard error");
+#else
+    help_opt("-v",        "  -v              Verbose: name each file as it is compiled, on standard error");
+#endif
+    help_opt("--stats",   "  --stats         At the end, print the input and output sizes and the memory used (bytes on a "
+                          "host, words on the console)");
 
     help_group("Output:");
+#if V32CC_STAGE == 1
+    help_opt("-o",        "  -o <file>       Output file; the default is standard output");
+#elif V32CC_STAGE == 2
+    help_opt("-o",        "  -o <file>       Output file; the default is the input with the extension .v32o");
+#else
     help_opt("-o",        "  -o <file>       Output file; the default is the first input with the extension .asm");
-    help_opt("-c",        "  -c              Compile each C source to an object file (.v32o) without linking");
+#endif
+    help_opt("-c",        "  -c              Compile each C source to an object file (.v32o), without linking");
     help_opt("-E",        "  -E              Preprocess only: write the expanded source to standard output or -o");
-    help_opt("--archive", "  --archive       Pack the .v32o inputs into an archive (.v32a, name given with -o)");
+    help_opt("--archive", "  --archive       Pack the .v32o inputs into an archive (.v32a, named with -o)");
     help_opt("-b",        "  -b              Compile the program as a BIOS (needs error_handler())");
-    help_opt("-g",        "  -g              Debug info: ;@src / ;@var / ;@scope lines in the assembly (docs/DEBUG.md) and FILE.asm.debug");
+    help_opt("-g",        "  -g              Debug info: ;@src / ;@var / ;@scope lines in the assembly and FILE.asm.debug "
+                          "(docs/DEBUG.md)");
     help_opt("--standard",
-             "  --standard      Write only what the stock `assemble` accepts (same as --asm-syntax=standard)\n"
-             "  --asm-syntax=<enhanced|standard>  Assembly dialect; default enhanced (needs v32as)");
+             "  --standard      Write only what the stock `assemble` accepts (as --asm-syntax=standard)\n"
+             "  --asm-syntax=<enhanced|standard>  Assembly dialect; the default, enhanced, needs v32as");
     help_opt("-O1",
-             "  -O0 -O1 -O2 -O3  The compiler does not optimize at any level. -O1 and up only imply --emit-hints (-O0 is the default)");
+             "  -O0 -O1 -O2 -O3  v32cc does not optimize at any level: -O1 and up only imply --emit-hints (-O0 is the "
+             "default)");
     help_opt("--emit-hints",
-             "  --emit-hints    Write ;@ comments for v32opt (calling convention, which locals have their address taken,\n"
-             "                  volatile accesses; docs/HINTS.md); --no-emit-hints overrides -O. Give it to -c and to the link");
+             "  --emit-hints    Write ;@ comments for v32opt (calling convention, locals whose address is taken, volatile\n"
+             "                  accesses; docs/HINTS.md); --no-emit-hints overrides -O. Give it to -c and to the link");
     help_opt("--yield-points",
-             "  --yield-points[=N]  Scheduler checks (if the cycle counter passed the deadline, call yield) at function entry, loop\n"
-             "                  iterations and backward-goto targets, every Nth time with =N; skipped in no_yield functions and asm;\n"
-             "                  =loops: only functions on a call cycle or making indirect calls, and loop back-edges (=all is the default);\n"
-             "                  --yield-fn=NAME (default yield) and --yield-deadline=NAME (default v32_yield_deadline) name the symbols");
+             "  --yield-points[=N]  Scheduler checks (when the cycle counter has passed the deadline, call yield) at\n"
+             "                  function entry, loop iterations and backward-goto targets, every Nth time with =N; not in\n"
+             "                  no_yield functions or asm. =loops: only functions on a call cycle or making indirect calls,\n"
+             "                  and loop back-edges (=all is the default). --yield-fn=NAME (default yield) and\n"
+             "                  --yield-deadline=NAME (default v32_yield_deadline) name the symbols");
     help_opt("--embed-paths=",
-             "  --embed-paths=<auto|absolute|relative|name>  How `embedded` files are named in the assembly: relative to the\n"
-             "                  output file's directory when possible, else absolute (auto); name = as written in the source");
+             "  --embed-paths=<auto|absolute|relative|name>  How `embedded` files are named in the assembly: relative to\n"
+             "                  the output file's directory when possible, else absolute (auto); name: as written in the "
+             "source");
 
     help_group("Language and library:");
     help_opt("--hosted",
-             "  --hosted        C library: its headers come before the stock Vircon32 ones, libc.v32a is linked");
+             "  --hosted        The C library: its headers come before the stock Vircon32 ones, and libc.v32a is linked");
     help_opt("--hosted-libc=",
-             "  --hosted-libc=NAME  --hosted with a flavour of the library: libc-NAME.v32a (libc-NAME-std.v32a for --standard);\n"
-             "                  v32nix is the library for programs run under the v32nix kernel (curses on its tty, no v32term)");
-    help_opt("--freestanding", "  --freestanding  Neither the stock Vircon32 headers nor the C library");
-    help_opt("--nostdinc",     "  --nostdinc      Do not search the compiler's include directory");
+             "  --hosted-libc=NAME  --hosted with a flavour of the library, libc-NAME.v32a (libc-NAME-std.v32a with\n"
+             "                  --standard); v32nix is the one for programs run under the v32nix kernel");
+    help_opt("--freestanding", "  --freestanding  Do not search the stock Vircon32 headers (--hosted still gives the C "
+                               "library)");
+    help_opt("--nostdinc",     "  --nostdinc      Do not search the compiler's include directories");
     help_opt("-I",             "  -I <dir>        Add a directory to the include search path");
     help_opt("-D",             "  -D name[=val]   Define a macro");
     help_opt("-U",             "  -U name         Undefine a macro");
     help_opt("--null",
-             "  --null <value>  Value of NULL and of the constant 0 as a pointer; a pointer is true when it differs from it (default -1, as in the stock compiler)");
+             "  --null <value>  The value of NULL and of a constant 0 as a pointer; a pointer is true when it differs "
+             "from it (default -1, as in the stock compiler)");
     help_opt("--target-compat=",
-             "  --target-compat=<v32cxx|stock>  v32cxx: the conventions of v32c++ / V32DOS sources (NULL == 0); stock: v32cc's own defaults");
+             "  --target-compat=<v32cxx|stock>  v32cxx: the conventions of v32c++ / V32DOS sources (NULL == 0); stock: "
+             "v32cc's own defaults");
 
     help_group("Warnings:");
     help_opt("-w",    "  -w              Inhibit all warnings");
-    help_opt("-pthread", "  -pthread, -lpthread, -lm, -lc  Accepted and ignored: all of it is in the one C library");
-    help_opt("-W",    "  -Wkind, -Wno-kind  Switch one warning kind on or off;  --list-warnings shows the kinds and which are off by default");
-    help_opt("-W",    "  -Wall, -Wextra  The same for both: switch on unused-variable, unused-function, uninitialized and missing-return");
+    help_opt("-pthread", "  -pthread -lpthread -lm -lc  Accepted and ignored: all of it is in the one C library");
+    help_opt("-W",    "  -Wkind, -Wno-kind  Switch one warning kind on or off; --list-warnings shows the kinds and which "
+                      "are off by default");
+    help_opt("-W",    "  -Wall, -Wextra  Both switch on unused-variable, unused-function, uninitialized and "
+                      "missing-return");
     help_opt("-Werror",
-             "  -Werror         Treat warnings as errors (same as --warn-error); -Werror=kind is the same for one kind");
+             "  -Werror         Treat warnings as errors (as --warn-error); -Werror=kind does it for one kind");
     help_opt("--warn-error",
-             "  --warn-error[=list]  Make warnings errors: all of them, or the listed kinds (comma separated; -kind removes one:\n"
-             "                  --warn-error=all,-long-long)");
-    help_opt("--list-warnings", "  --list-warnings Print the warning kinds and exit");
+             "  --warn-error[=list]  Make warnings errors: all of them, or the listed kinds (comma separated; -kind\n"
+             "                  removes one: --warn-error=all,-long-long)");
+    help_opt("--list-warnings", "  --list-warnings  Print the warning kinds and exit");
 
     help_group("Linking and program layout:");
     help_opt("-e",             "  -e <function>   Entry function (default: main)");
     help_opt("-k",
-             "  -k <name>       Keep a definition even if nothing refers to it (like __attribute__((used)));\n"
-             "  -k 'PREFIX*'    keeps every definition whose name starts with PREFIX");
-    help_opt("--keep-data",    "  --keep-data     Keep all global variables even when unreferenced");
-    help_opt("--data-base",    "  --data-base <n> First RAM address used for globals (default 1: address 0 stays null)");
+             "  -k <name>       Keep a definition even if nothing refers to it (like __attribute__((used)))\n"
+             "  -k 'PREFIX*'    Keep every definition whose name starts with PREFIX");
+    help_opt("--keep-data",    "  --keep-data     Keep all global variables, even unreferenced ones");
+    help_opt("--data-base",    "  --data-base <n>  First RAM address used for globals (default 1: address 0 stays null)");
     help_opt("--allow-undefined", "  --allow-undefined  Do not fail on references to undefined symbols");
     help_opt("--print-kept",
-             "  --print-kept    After linking, list the surviving functions (F, @label), variables (V, address) and ROM data (R) on standard output");
+             "  --print-kept    After linking, list the surviving functions (F, @label), variables (V, address) and ROM "
+             "data (R) on standard output");
     help_opt("--pic-data",
-             "  --pic-data      Write every address of a global as __data_base+N (datasym) so `v32as -r` lists data relocations with kind D");
+             "  --pic-data      Write every address of a global as __data_base+N (datasym), so that `v32as -r` lists "
+             "data relocations of kind D");
     help_opt("--ffi-c-heap=",
-             "  --ffi-c-heap=WORDS  For C called from v32lua (its doc/V32FFI.md): write `;;FFI_MAX_MEM N` (N = __v32_data_end,\n"
-             "                  the first RAM word after the globals) and `;;FFI_C_HEAP WORDS` (the C heap v32lua reserves) at the top\n"
-             "                  of the linked assembly");
+             "  --ffi-c-heap=WORDS  For C called from v32lua (its doc/V32FFI.md): write `;;FFI_MAX_MEM N` (N =\n"
+             "                  __v32_data_end, the first RAM word after the globals) and `;;FFI_C_HEAP WORDS` (the C heap\n"
+             "                  v32lua reserves) at the top of the linked assembly");
     help_opt("--data-after-text",
-             "  --data-after-text  Place the globals right after the program: __data_base+N, with __data_base a label after the\n"
-             "                  last word, and %define __V32X_DATAWORDS for `v32as --v32x` (one pass, no --data-base needed)");
+             "  --data-after-text  Place the globals right after the program, at __data_base+N with __data_base a\n"
+             "                  label after the last word, and %define __V32X_DATAWORDS for `v32as --v32x` (one pass; no\n"
+             "                  --data-base needed)");
     help_opt("--asm-objects",
-             "  --asm-objects   Write `global`/`extern` lines so the output can be assembled with `v32as -C` and linked by `v32ld` with\n"
-             "                  hand-written assembly modules: every C function and constant table is global and kept; a function\n"
-             "                  declared but not defined is `extern` (its label is __function_NAME); implies --allow-undefined;\n"
-             "                  not with --standard");
+             "  --asm-objects   Write `global`/`extern` lines so the output can be assembled with `v32as -C` and linked\n"
+             "                  by `v32asld` with hand-written assembly modules: every C function and constant table is\n"
+             "                  global and kept, and a function declared but not defined is `extern` (its label is\n"
+             "                  __function_NAME). Implies --allow-undefined; not with --standard");
 
     help_group("Dependency files:");
     help_opt("-MD",
-             "  -MD, -MMD       Also write a Makefile dependency file (the output name with .d): every file read (sources, headers,\n"
-             "                  `embedded` and #embed files); -MMD leaves out the compiler's own include directories\n"
-             "  -MF <file>, -MT <target>  Name of the dependency file, and of the target in it");
+             "  -MD, -MMD       Also write a Makefile dependency file (the output name with .d) naming every file read\n"
+             "                  (sources, headers, `embedded` and #embed files, objects and archives); -MMD leaves out\n"
+             "                  the compiler's own include directories\n"
+             "  -MF <file>, -MT <target>  The name of the dependency file, and of the target in it");
 
     help_group("ROM definition and build scripts:");
     help_opt("--rom-xml",
-             "  --rom-xml <file>  Write a packrom definition (#texture / #sound files, <output>.vbin as the binary)");
+             "  --rom-xml <file>  Write a packrom definition (#title, #version, the #texture and #sound files, and\n"
+             "                  <output>.vbin as the binary)");
     help_opt("--rom-xml-ext",
-             "  --rom-xml-ext   --rom-xml names converted resources by changing the extension of the source's path (x.png -> x.vtex, x.wav -> x.vsnd)");
+             "  --rom-xml-ext   In --rom-xml, name converted resources by changing the extension of the source's path "
+             "(x.png -> x.vtex, x.wav -> x.vsnd)");
     help_opt("--build-scripts",
-             "  --build-scripts[=sh,bat,make]  Write Make.sh, Make.bat (and a Makefile with `make`) that rebuild the program: compile,\n"
-             "                  assemble, png2vircon / wav2vircon for each #texture / #sound .png / .wav, packrom. Written whenever\n"
-             "                  --rom-xml is (as sh,bat), next to the first source (or in its parent for a src/ + obj/ layout); run them\n"
-             "                  from there. Never over files not written by v32cc.\n"
-             "  --no-build-scripts  Do not write them;  --build-script-dir=DIR chooses the directory, --assembler=CMD the assembler");
+             "  --build-scripts[=sh,bat,make]  Write Make.sh, Make.bat (and a Makefile with `make`) that rebuild the\n"
+             "                  cartridge: compile, assemble, png2vircon / wav2vircon for each #texture / #sound, packrom.\n"
+             "                  Written whenever --rom-xml is (as sh,bat), next to the first source (or in its parent for\n"
+             "                  a src/ + obj/ layout), to be run from there; never over a file v32cc did not write\n"
+             "  --no-build-scripts  Do not write them\n"
+             "  --build-script-dir=DIR  The directory to write them in\n"
+             "  --assembler=CMD  The assembler the scripts run");
 
     help_group("Accepted for compatibility, no effect:");
     help_opt("-s", "  -s -S --debugmode");
@@ -261,6 +372,7 @@ static char *dir_of_path(const char *path)
 static char *exe_dir(const char *argv0)
 {
     char buf[4096], real[4096];
+    (void)real;                         /* unused on hosts with neither _NSGetExecutablePath nor realpath (Windows) */
 #ifdef __linux__
     ssize_t n = readlink("/proc/self/exe", buf, sizeof buf - 1);
     if (n > 0) {
@@ -310,6 +422,10 @@ static char *replace_ext(const char *path, const char *ext)
     const char *dot = strrchr(path, '.');
     const char *slash = strrchr(path, '/');
     int len = (int)strlen(path);
+#ifdef _WIN32
+    if (strrchr(path, '\\') && (!slash || strrchr(path, '\\') > slash))
+        slash = strrchr(path, '\\');     /* C:\my.games\pong: no extension to replace */
+#endif
     if (dot && (!slash || dot > slash))
         len = (int)(dot - path);
     return xformat("%.*s.%s", len, path, ext);
@@ -697,9 +813,24 @@ static void write_deps(const char *dep_path, const char *target, int skip_system
 }
 #endif /* WITH_CPP || WITH_CC1 */
 
+/* do the two names (an input and the -o file) name one file?  Only a file that exists can be the same one. */
+static int same_file(const char *a, const char *b)
+{
+#ifdef V32CC_HAVE_REALPATH
+    char ra[4096], rb[4096];
+    if (strcmp(a, "-") && realpath(a, ra) && realpath(b, rb))
+        return !strcmp(ra, rb);
+    return 0;
+#else
+    return strcmp(a, "-") && !strcmp(a, b);
+#endif
+}
+
+/* Binary mode: objects and archives are read back with byte offsets (archive_read_member), which a Windows text-mode
+ * stream would break by writing every \n as \r\n.  Assembly is LF-only on every host, as the stock tools accept. */
 static FILE *open_output(const char *path)
 {
-    return !strcmp(path, "-") ? stdout : fopen(path, "w");
+    return !strcmp(path, "-") ? stdout : fopen(path, "wb");
 }
 
 #if WITH_CC1 || WITH_LD
@@ -868,6 +999,11 @@ int main(int argc, char **argv)
     }
     if (!inputs.len)
         fatal("no input file");
+    if (output && strcmp(output, "-")) {        /* `v32cc a.c -o a.c` would truncate the source before reading it */
+        for (i = 0; i < inputs.len; i++)
+            if (same_file(inputs.data[i], output))
+                fatal("output file \"%s\" is also an input file", output);
+    }
     if (opt_emit_hints < 0)                 /* not given: the hints come with optimization (-O1 and up) */
         opt_emit_hints = opt_level > 0;
 #if V32CC_STAGE == 1
@@ -974,7 +1110,7 @@ int main(int argc, char **argv)
             }
         }
         if (!lib)
-            fatal("--hosted needs %s next to the compiler (run `make -C src libc`)", name);
+            fatal("--hosted needs %s in lib/ or library/v32cc/ next to the compiler (in the source tree: `make libc`)", name);
         vec_push(&inputs, lib);
         vec_push(&opt_keep, "v32_main_exit");
     } else if (opt_hosted && !null_given) {
@@ -1288,7 +1424,7 @@ int main(int argc, char **argv)
         for (i = 0; i < inputs.len; i++) {
             const char *in = inputs.data[i];
             size_t n = strlen(in);
-            if ((n > 4 && !strcmp(in + n - 4, ".v32o")) || (n > 4 && !strcmp(in + n - 4, ".v32a")))
+            if (n > 5 && (!strcmp(in + n - 5, ".v32o") || !strcmp(in + n - 5, ".v32a")))
                 vec_push(&objs, (void *)in);
         }
         write_deps(dep_file ? dep_file : replace_ext(output, "d"), dep_target ? dep_target : output, dep_mode == 2, &objs);

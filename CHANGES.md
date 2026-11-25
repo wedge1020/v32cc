@@ -2,7 +2,79 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261124-dev` (the 2026-11-09 entry is `-dev` work on top of it); no numbered release is recorded in this file.
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261124-dev`. The first release is the entry below (it is stamped
+with its version by `make version` when it is cut).
+
+## 2026-11-25 (release preparation)
+
+- **Release builds.** `.github/workflows/release-builds.yml` (after v32lua's): the C library is built and `make check` run once on
+  Linux, then the compiler is built for Windows (x86_64, arm64), macOS (x86_64, arm64), Linux (x86_64, arm64, Raspberry Pi armv7
+  and armv8) and, optionally, OpenBSD and Haiku, and packed into zips laid out as the Vircon32 `v32tools` folder (`v32cc`,
+  `include/v32cc/`, `library/v32cc/`, `docs/v32cc/`). A `release` run makes a draft GitHub release with `SHA256SUMS.txt` and
+  `.github/release-notes.md`. `.github/workflows/ci.yml` runs `make check`, the smoke test and gcc, clang and CMake builds on
+  every push; macOS and Windows build the compiler and run the smoke test against the Linux build.
+- **`scripts/smoke_test.sh`**: runs a compiler from the zip layout and checks `--version`, a bare program in both syntaxes,
+  `--hosted` with each of the four libraries, `-c` / `--archive` / link, and `#title` / `#texture` with `--rom-xml`. With
+  `SMOKE_REF=dir` every output must equal the reference build's byte for byte: checked by hand for an arm64 build under qemu.
+- **Fix (Windows): objects, archives and assembly are written in binary mode.** They were opened with `"w"`, so on Windows every
+  `\n` became `\r\n` while the archive index kept the offsets of the `\n` text; `archive_read_member` (which also read with
+  `"r"`) then read members from the wrong place. `open_output` now uses `"wb"`, the archive reader `"rb"`. On other hosts
+  nothing changes.
+- **Fix:** `replace_ext` (the default output name, `.vbin` in the ROM definition) took a dot in a Windows directory name
+  (`C:\my.games\pong`) for the extension.
+- Haiku has `realpath`: `V32CC_HAVE_REALPATH` covers it, so a compiler started through `PATH` finds its headers there too.
+- `&&label` (GNU labels as values) now says "label addresses ... are not supported", like `goto *p`, instead of "expected an
+  expression". The missing-library message of `--hosted` names the release layout (`library/v32cc/`) and `make libc` (it said
+  `make -C src libc`, which does not exist).
+- **`--help` fits an 80-column terminal** (it had 47 lines wider than 80). The help entries are now printed through a
+  wrapper (`help_entry` in `src/main.c`): the description starts at column 18, or on the next line under a wider option,
+  and lines break at a space before column 80, so a new entry cannot widen it again. The same for `v32cpp`, `v32cc1` and
+  `v32ld`. Corrected on the way: `-o` gives each stage's own default (standard output for `v32cpp`, `.v32o` for `v32cc1`),
+  `v32ld -v` names archive members, `--freestanding` leaves out only the stock headers, `--asm-objects` output is linked
+  by `v32asld` (not `v32ld`).
+- **Fix: `-MD` at a link now names the `.v32o` and `.v32a` inputs in the rule**, as the man page says and the staged driver
+  did; the all-in-one compiler compared the last four characters of each input with the five of `".v32o"`.
+- **Robustness audit** (gcc ASan/UBSan over `make check`, `make test`, `make difftest`, the stock compiler's 46 test sources
+  and ~760 hostile inputs: truncated sources, deep nesting, huge literals and names, damaged objects, odd command lines).
+  Fixed:
+  - **`-o` naming an input** (`v32cc a.c -o a.c`, also through `./` or a symlink) overwrote the source before reading it; now
+    "output file ... is also an input file".
+  - **Global names over ~90 characters** overflowed fixed buffers in `src/gen.c` (`ref_operand`, `mem_str`; stack smashing in
+    a release build); `emit` silently cut lines over 2048 characters. Operands are now built at their real length.
+  - **Damaged `.v32o` objects** crashed the linker (unchecked fields in `read_object`) or made `--archive` run nearly forever
+    (counts trusted past the end of a record); now "record too short" and similar.
+  - **No nesting limits**: 10000 nested `(` or `{`, long `if` chains and the like overflowed the stack (which matters more
+    for the compiler running on the console). Now "nested too deeply" (expressions 500, statements 1000, chains 4000).
+  - **`#include` depth** was unbounded: a file that includes itself ate all memory. Limit 200.
+  - **Nested declarators** were parsed twice per level, so `int (*(*(*...x)[2])[2])[2]` took time and memory doubling with
+    each level; the end of the inner declarator is now found by matching parentheses.
+  - A **`#line` name over 256 characters** was a use-after-free in `read_linemarker` (its buffer grew in a line's arena).
+  - **`#ifdef` / `#ifndef` with no name** crashed `v32cpp` and took the next line's first token in `v32cc`; **`enum {` at the
+    end of the file**, **`#include "`** (unterminated), and **a directory as an include, `embedded` file or input** ("out
+    of memory" or a bogus size) now give their own diagnostics; array, struct and designator sizes past 2^31 no longer
+    overflow `int` (they saturate and fail cleanly).
+  - `#embed "f" limit(N) prefix(..) ...` warned "extra token" for its parameters (which worked).
+  - **Multi-dimensional `embedded` arrays** (`embedded int[2][3] m = "m.bin";`, as in the stock `Tests/EmbeddedFile.c`)
+    are accepted, as by the stock compiler.
+  No leaks beyond the arenas the compiler frees at exit; no warnings from clang `-Wall -Wextra`.
+- **Man pages** checked against every option parser: `v32cc(1)` FILES lists all five header and library locations (the
+  release zip's `include/v32cc` / `library/v32cc` among them), the staged driver does take `--hosted-libc=`, `_Generic`,
+  `typeof` and `_Alignas` are accepted, `#texture` / `#sound` / `#title` / `#version` come from v32c++ (not the stock
+  compiler), and `#title` / `#version` are not carried in objects; the stage pages list the options they
+  accept (`-Wall`, `-Werror=kind`, `-pthread` ...); `v32ld(1)`: an archive can be read from standard input;
+  `v32cc-libc(3)` no longer lists as missing headers and functions that exist (`fenv.h`, `wchar.h`, `sinh`, `llabs`,
+  `freopen`, ...), and names `sched.h`; the `vircon32-*(3)` pages give the installed header location. docs/TOOLS.md
+  names v32as's linker `v32asld`.
+- `make version` stamps README.md, NOTES.md and CHANGES.md whatever the old version looked like (it only replaced
+  `NNNNNNNN-dev`, so after a release version the next `-dev` would not have been written there).
+- `.gitattributes`: LF in every checkout (the scripts run under MSYS2's sh on Windows, and outputs are compared across hosts).
+- **Documentation:** README.md rewritten for the release (installing, a first program, how v32cc differs from the stock
+  compiler, releases); new docs/USAGE.md, a task-oriented guide; NOTES.md and docs/DESIGN.md record the re-run of the stock
+  compiler's own tests (30 of 34 identical; the four differences are not miscompilations) and the self-hosting test (17 of 17);
+  docs/ARENA.md: `tests/c/t_libc_arena.c` passes on the console (all four builds).
+- Verified for this entry, after all of the above: `make check`; `make test` with the stock `assemble`, `v32as` and v32sim's `vrun` (242 passed);
+  `make difftest` (3 of 3); `make selfhost` (17 of 17); the stock compiler's tests (30 of 34, as above); builds with gcc and clang
+  at `-Werror`, CMake, and mingw-w64 and aarch64 cross-compilers.
 
 ## 2026-11-24 (version `20261124-dev`; arena allocator, exploration)
 

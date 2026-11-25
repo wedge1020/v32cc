@@ -28,14 +28,15 @@ The current state of the project. The dated history is in [CHANGES.md](CHANGES.m
   cover is in docs/CONFORMANCE.md.
 * **Self-hosting:** v32cc built by v32cc runs on the console and compiles its own sources to byte-identical objects, and
   links them with the C library (`tests/selfhost.py`; `--link` for the link too). All 17 files of `src/` pass (checked
-  2026-11-04).
+  2026-11-25).
 * **Stages:** `make stages` builds `v32cpp`, `v32cc1` and `v32ld` from the same sources and `make driver` builds
   `bin/v32cc-driver`, which runs them as processes; pipe objects are byte-identical to direct ones (`make stagetest`, part of
   `make check`). The stages are streaming and region-based; figures in docs/MEMORY.md.
 * **Tests:** self-checking programs in `tests/c` (and `sep_link`, `multi_link`) built whole-program, separately, in both assembly
   syntaxes and optionally as cartridges (`tests/run.py`); stock-dialect differential tests (`tests/stock`, `tests/difftest.py`)
-  and the stock compiler's own tests (last recorded: 30 of 34 identical, 4 known differences; not re-run for this release
-  preparation); `tests/linkerr.py`; `tools/nixcheck.py` (builds v32nix with v32cc alone). `make check` is the cheap subset and needs
+  and the stock compiler's own tests (30 of 34 identical, re-run 2026-11-25; the four differences: `ArrayPositions` assigns to
+  `(B += 17)` and `StructTest` compares structs with `==`, invalid C that v32cc rejects; `Const` puts a `const` global in ROM, not
+  RAM; `FunctionPointersArray` stores function addresses in RAM, which differ because the code is laid out differently); `tests/linkerr.py`; `tools/nixcheck.py` (builds v32nix with v32cc alone). `make check` is the cheap subset and needs
   no assembler or console.
 
 ## Known limits
@@ -45,8 +46,9 @@ The current state of the project. The dated history is in [CHANGES.md](CHANGES.m
 * A plain `char` is a whole word and does not wrap. `signed char`, `unsigned char`, `short`, `unsigned short` and `int8_t`..`uint16_t`
   wrap and sign-extend as 8 and 16 bit integers, but still take a word each.
 * RAM is assumed zeroed at start-up. Division by zero traps on the CPU (infinity and NaN are made from bits).
-* Not supported (the compiler says so): `_Alignas` (`src/parse_decl.c`), file-scope `asm` (`src/parse_decl.c`), computed goto
-  (`src/parse_stmt.c`). Unknown `#embed` parameters and unknown `__atomic_*` builtins are errors.
+* Not supported (the compiler says so): file-scope `asm` (`src/parse_decl.c`), computed goto and label addresses `&&label`
+  (`src/parse_stmt.c`, `src/parse_grammar.c`). `_Alignas` is checked and ignored (`src/parse_decl.c`): every object is a whole
+  number of words. Unknown `#embed` parameters and unknown `__atomic_*` builtins are errors.
 * The staged driver (`bin/v32cc-driver`) passes `-O...` options to every stage, so `-Os` is rejected by the first stage rather
   than ignored.
 * Threads: the library is not checked against a real v32nix kernel here (only on a fake kernel, `tests/c/t_libc_thread.c`);
@@ -58,9 +60,15 @@ The current state of the project. The dated history is in [CHANGES.md](CHANGES.m
 * A v32cc1 that does less per declaration (docs/MEMORY.md, "What is left": no `Obj` for an unused prototype, smaller `Type`,
   `Token` and `Node`, a binary `.v32o`).
 * Real 64-bit `long long`; truncating plain `char` (it is a whole word on purpose).
-* `_Alignas`, computed goto, file-scope `asm`.
+* Computed goto, file-scope `asm`.
+* `#title` / `#version` are not stored in `.v32o` objects: a link of separately compiled objects writes the output name as
+  the title and 1.0 as the version in `--rom-xml` (give the source holding them to the link, or build in one step). Carry
+  them in the object format.
+* Nothing checks that the globals fit in the console's RAM; `--data-base` and `--null` take their number with `atoi`
+  (garbage is 0).
 * Peephole optimisation belongs in the separate `v32opt` tool; v32cc only tells it what it knows (docs/HINTS.md).
-* `<v32arena.h>` (experimental, docs/ARENA.md): run `tests/c/t_libc_arena.c` under `vrun`; settle the open questions there
+* `<v32arena.h>` (experimental, docs/ARENA.md; `tests/c/t_libc_arena.c` passes under `vrun` in all four builds since
+  2026-11-25): settle the open questions there
   (growth by chunks, link-time `malloc` replacement). v32lua's FFI answers are in docs/TOOLS.md; `--ffi-c-heap=` is done.
 
 ## Decisions
