@@ -1,0 +1,1475 @@
+'\" -*- coding: UTF-8 -*-
+.TH V32CC 1 "26 novembre 2026" "v32cc 20261126-dev" "Manuel de v32cc"
+.SH NOM
+v32cc \- compilateur et éditeur de liens C pour la console Vircon32
+.SH SYNOPSIS
+.B v32cc
+.RI [ options ]
+.IR fichier ...
+.br
+.B v32cc
+.B \-c
+.RI [ options ]
+.IR source.c ...
+.br
+.B v32cc \-\-archive \-o
+.I lib.v32a
+.IR objet.v32o ...
+.br
+.B v32cc \-E
+.RI [ options ]
+.IR source.c
+.SH DESCRIPTION
+.B v32cc
+lit des programmes écrits dans le dialecte C de Vircon32 (le dialecte de l'outil
+.B compile
+officiel, et le C ordinaire au-delà) et écrit du langage d'assemblage pour l'assembleur
+.BR v32as (1)
+ou pour l'outil
+.B assemble
+officiel de Vircon32.
+Toutes les options du
+.B compile
+officiel sont acceptées.
+Lancé sous le nom
+.B compile
+(ou avec
+.BR \-\-stock\-mode ),
+v32cc remplace le compilateur officiel : il construit ce que construit le compilateur officiel, et les programmes se comportent de la même façon (voir
+.BR "COMPATIBILITÉ AVEC LE COMPILATEUR OFFICIEL" ).
+.PP
+Chaque
+.I fichier
+en entrée est l'un des suivants :
+.IP \(bu 3
+un fichier source C, qui est compilé ;
+.IP \(bu 3
+un objet translatable (extension
+.BR .v32o ),
+écrit auparavant par
+.BR "v32cc \-c" " ;"
+.IP \(bu 3
+une archive d'objets (extension
+.BR .v32a ),
+écrite par
+.BR "v32cc \-\-archive" " ;"
+.IP \(bu 3
+.B \-
+pour l'entrée standard.
+.PP
+Le type de fichier est reconnu d'après le contenu, pas d'après le nom.
+Sources, objets et archives peuvent être mélangés librement sur une même ligne de commande.
+Plusieurs entrées sont compilées et liées en un seul programme.
+.PP
+Sauf si
+.BR \-c ,
+.B \-E
+ou
+.B \-\-archive
+est donné, le résultat est un fichier d'assembleur.
+Son nom est donné par
+.BR \-o " ;"
+par défaut c'est la première entrée dont l'extension est remplacée par
+.BR .asm .
+L'éditeur de liens ne garde que les fonctions et les données atteignables depuis la
+fonction d'entrée (voir
+.B \-e
+et
+.BR \-k ),
+et les membres d'une archive ne sont utilisés que s'ils définissent quelque chose qui est
+nécessaire et pas encore défini.
+Assembler le résultat, avec
+.BR v32as (1)
+ou
+.BR assemble ,
+donne le programme
+.BR .vbin .
+.PP
+.B v32cc
+n'optimise pas.
+Il peut transmettre des faits sur sa sortie à l'optimiseur distinct
+.B v32opt
+(voir
+.BR \-\-emit\-hints ).
+.PP
+Le compilateur est aussi disponible sous forme d'une chaîne de programmes séparés,
+.BR v32cpp (1),
+.BR v32cc1 (1)
+et
+.BR v32ld (1),
+et sous forme d'un pilote qui les lance comme processus ; voir
+.B LA CONSTRUCTION PAR ÉTAPES
+plus bas.
+.SH OPTIONS
+Les options peuvent être données dans n'importe quel ordre et s'appliquent à toute la ligne de commande.
+Quand une option prend un argument, c'est le mot suivant ; pour
+.BR \-I ,
+.BR \-D ,
+.B \-U
+et
+.B \-e
+l'argument peut aussi suivre directement (\fB\-Irép\fR).
+Une option qui n'est pas listée ici est une erreur.
+.SS Entrée et sortie
+.TP
+.BI \-o " fichier"
+Nom du fichier de sortie.
+.I fichier
+peut être
+.B \-
+pour la sortie standard.
+Par défaut, c'est la première entrée dont l'extension est remplacée par
+.B .asm
+(ou, avec
+.BR \-c ,
+par
+.BR .v32o ).
+.B \-o
+ne peut pas être utilisé avec
+.B \-c
+et plusieurs sources, et il est obligatoire avec
+.B \-\-archive
+et quand la première entrée est l'entrée standard.
+.TP
+.B \-c
+Compile chaque source C en un fichier objet, sans édition de liens.
+L'objet porte le nom de la source avec l'extension
+.B .v32o
+(ou celui donné par
+.BR \-o ,
+pour une seule source).
+Les options qui affectent l'analyse et la génération de code
+.RB ( \-I ,
+.BR \-D ,
+.BR \-U ,
+.BR \-\-hosted ,
+.BR \-\-freestanding ,
+.BR \-\-null ,
+.BR \-\-standard ,
+.BR \-g ,
+.BR \-\-yield\-points ,
+.BR \-O ,
+.BR \-\-emit\-hints )
+appartiennent à cette étape ;
+les options qui affectent l'édition de liens
+.RB ( \-b ,
+.BR \-e ,
+.BR \-k ,
+.BR \-\-data\-base ,
+.BR \-\-keep\-data ,
+.BR \-\-allow\-undefined )
+sont données lors de l'édition de liens.
+Donnez
+.B \-g
+et
+.B \-\-emit\-hints
+aux deux étapes.
+.TP
+.B \-\-archive
+Empaquette les entrées
+.B .v32o
+dans une seule archive, nommée avec
+.BR \-o .
+Avant d'être stockés, les objets sont découpés en morceaux qui peuvent être liés
+seuls ; un programme qui utilise une fonction d'une bibliothèque ne lie donc que cette fonction et
+ce dont elle a besoin.
+.TP
+.B \-E
+Prétraite seulement : écrit la source développée sur la sortie standard, ou dans
+.BR \-o .
+Le texte porte des marqueurs de ligne de style GNU
+.RB ( "# 12 \(dqfile.h\(dq 1" )
+afin qu'une étape ultérieure puisse signaler le fichier et la ligne d'origine.
+.TP
+.B \-
+Comme entrée, l'entrée standard.
+Avec
+.B \-E
+ou
+.BR \-c ,
+la sortie va sur la sortie standard quand l'entrée est
+.BR \- .
+.SS Dialecte et choix de la bibliothèque
+.TP
+.B \-\-hosted
+Utilise la bibliothèque ISO C.
+Ses en-têtes (\fBstdio.h\fR, \fBstdlib.h\fR, \fBstring.h\fR, \fBmath.h\fR, ...) sont cherchés
+avant les en-têtes Vircon32 officiels, \fBNULL\fR devient 0 sauf si
+.B \-\-null
+dit le contraire, et l'archive
+.B libc.v32a
+(\fBlibc\-std.v32a\fR avec
+.BR \-\-standard )
+est liée, avec un
+.B v32_main_exit
+qui fait que le retour de
+.B main
+appelle
+.BR exit .
+Redonnez l'option lors de l'édition de liens d'objets compilés avec elle ; avec
+.B \-c
+seuls les en-têtes et
+.B NULL
+sont affectés.
+.TP
+.BI \-\-hosted\-libc= nom
+.B \-\-hosted
+avec une variante de la bibliothèque : l'archive
+.BI libc\- nom .v32a
+.RI ( libc\- nom \-std.v32a
+avec
+.BR \-\-standard ).
+.B v32nix
+est la bibliothèque pour les programmes exécutés sous le noyau v32nix : la même bibliothèque
+sans le terminal
+.BR v32term ,
+avec curses écrivant des séquences d'échappement d'adressage du curseur vers un tty.
+Il n'y a pas de bascule à l'exécution entre les variantes.
+.TP
+.B \-\-freestanding
+Ne cherche pas dans le répertoire des en-têtes Vircon32 officiels.
+Seuls restent les en-têtes propres au compilateur (\fBstdint.h\fR, \fBstddef.h\fR, \fBlimits.h\fR,
+\fBstdarg.h\fR, \fBstdbool.h\fR, \fBfloat.h\fR, \fBstdatomic.h\fR, \fBiso646.h\fR,
+\fBstdalign.h\fR, \fBstdnoreturn.h\fR, \fBuchar.h\fR, \fBv32arena.h\fR),
+plus ceux de la bibliothèque ISO si
+.B \-\-hosted
+est aussi donné.
+.TP
+.B \-\-nostdinc
+Ne cherche dans aucun des répertoires d'inclusion du compilateur, seulement dans ceux donnés avec
+.BR \-I .
+.TP
+.BI \-\-null " valeur"
+Valeur de
+.B NULL
+et de la constante 0 convertie en pointeur ; un pointeur est vrai quand il diffère
+de cette valeur.
+Le défaut est \-1, comme dans le compilateur officiel, parce que les en-têtes officiels en dépendent.
+.I valeur
+est lue comme une constante entière C (décimale, octale ou hexadécimale).
+.B \-\-hosted
+et
+.B \-\-target\-compat=v32cxx
+impliquent 0, sauf si
+.B \-\-null
+est donné.
+.TP
+.BI \-\-target\-compat= convention
+.B v32cxx
+(ou
+.BR v32c++ )
+sélectionne les conventions des sources de v32c++ et de V32DOS, aujourd'hui
+.BR "\-\-null 0" " ;"
+.B stock
+(ou
+.BR v32cc )
+est le défaut : les conventions propres à v32cc (pour le dialecte du compilateur officiel, voir
+.BR \-\-stock\-mode ).
+.TP
+.B \-\-stock\-mode
+Se comporte comme le
+.B compile
+officiel, comme lorsque v32cc est lancé sous ce nom : son dialecte là où il diffère du C, sa disposition des données,
+.BR \-\-standard ,
+et
+.B \-c
+ignoré.
+Voir
+.BR "COMPATIBILITÉ AVEC LE COMPILATEUR OFFICIEL" .
+.TP
+.B \-\-standard
+N'écrit que la syntaxe d'assembleur que lit l'outil
+.B assemble
+officiel.
+Identique à
+.BR \-\-asm\-syntax=standard .
+.TP
+.BI \-\-asm\-syntax= syntaxe
+.B enhanced
+(le défaut) utilise les fonctionnalités de
+.BR v32as (1) "" " :"
+étiquettes locales aux fonctions, et opérandes
+.IB étiquette + N
+qui permettent aux accès à décalage constant aux données en lecture seule de tenir en une instruction.
+.B standard
+est la syntaxe de l'assembleur officiel.
+Les deux s'assemblent en programmes identiques.
+Le choix est fait lors de la génération du code et enregistré dans les objets : un objet
+enrichi ne peut pas être lié dans un programme
+.BR standard .
+La bibliothèque ISO est disponible dans les deux syntaxes.
+.TP
+.BI \-I " rép"
+Ajoute
+.I rép
+au chemin de recherche des inclusions.
+Les répertoires donnés avec
+.B \-I
+sont cherchés en premier, dans l'ordre, après le répertoire du fichier qui inclut pour une
+inclusion entre guillemets.
+Ils sont aussi cherchés pour les fichiers
+.B embedded
+et
+.BR #embed .
+.TP
+.BI \-D " nom" [= valeur ]
+Définit une macro.
+Sans
+.I =valeur
+la valeur est 1.
+.B \-D
+et
+.B \-U
+sont appliqués dans l'ordre donné.
+.TP
+.BI \-U " nom"
+Supprime la définition d'une macro, y compris des prédéfinies.
+.TP
+.BI \-e " fonction"
+Fonction d'entrée, appelée par le code de démarrage.
+Le défaut est
+.BR main .
+.SS Édition de liens et objets
+.TP
+.BI \-k " nom"
+Conserve la définition de
+.I nom
+même si rien n'y fait référence, comme
+.BR "__attribute__((used))" .
+.TP
+.BI \-k " 'PREFIXE*'"
+Conserve toute définition dont le nom commence par
+.IR PREFIXE " ;"
+cela fonctionne aussi pour les membres des objets et des archives.
+Mettez l'argument entre guillemets pour que le shell ne le développe pas.
+.TP
+.B \-\-print\-kept
+Après l'édition de liens, liste sur la sortie standard les fonctions
+.RB ( F ,
+adresse
+.BI @ étiquette ),
+les variables
+.RB ( V ,
+adresse) et les données en lecture seule
+.RB ( R )
+qui ont survécu, sous forme de lignes
+.B kind,name,address,words,cfile,cline
+après l'en-tête
+.BR "# v32cc symbols v1" .
+Pas avec
+.BR "\-o \-" .
+.TP
+.B \-\-allow\-undefined
+Ne fait pas échouer l'édition de liens sur des références à des symboles non définis.
+La sortie contient alors un appel vers une étiquette qui n'est pas définie et que l'étape d'assemblage doit fournir.
+.TP
+.BI \-\-data\-base " n"
+Première adresse RAM utilisée pour les variables globales du programme.
+Le défaut est 1 : l'adresse 0 reste le pointeur nul.
+.TP
+.B \-\-data\-after\-text
+Place les globales juste après le programme.
+Chaque adresse est écrite
+.BI __data_base+ N\fR,
+.B __data_base
+étant une étiquette située après le dernier mot du programme, et la sortie définit
+.B __V32X_DATAWORDS
+pour
+.B "v32as \-\-v32x"
+(le format exécutable de v32nix).
+N'a pas besoin de
+.B \-\-data\-base
+et ne peut pas lui être combinée ; exige la syntaxe enrichie.
+Les variables déclarées
+.B __attribute__((address(N)))
+restent à leur adresse absolue.
+.TP
+.BI \-\-ffi\-c\-heap= mots
+Pour du code C appelé depuis v32lua par sa FFI (le
+.I doc/V32FFI.md
+de v32lua).
+L'assembleur lié commence par les deux lignes
+.RS
+.nf
+;;FFI_MAX_MEM \fIn\fR
+;;FFI_C_HEAP \fImots\fR
+.fi
+.RE
+où
+.I n
+est la valeur de
+.BR __v32_data_end ,
+le premier mot de RAM après les globales (y compris celles des membres d'archives), et
+.I mots
+la taille du tas C que v32lua réserve au-dessus d'elles ; 0 pour aucun.
+v32lua lit les deux quand il compile le côté Lua ; le côté C est donc lié en premier.
+Option d'édition de liens : une erreur avec
+.BR \-c ,
+.BR \-\-pic\-data ,
+.B \-\-data\-after\-text
+(la fin des données n'est alors pas un nombre) et
+.B \-\-asm\-objects
+(l'édition de liens ne voit pas les données des modules écrits à la main).
+Les variables à adresse fixe
+.RB ( __attribute__((address(N))) )
+ne sont pas comptées, et déplacer une globale avec
+.B "v32as \-D"
+ne change pas les lignes.
+.TP
+.B \-\-pic\-data
+Écrit chaque adresse d'une globale sous la forme
+.BI __data_base+ N
+afin que
+.B "v32as \-r"
+liste les mots qui contiennent des adresses de données (genre
+.BR D )
+aussi bien que ceux qui contiennent des adresses de code (genre
+.BR C ).
+Exige la syntaxe enrichie, et ne peut pas être combinée avec
+.B \-c
+ni
+.BR \-\-asm\-objects ,
+parce que la base des données n'est connue qu'à l'édition de liens du programme.
+.TP
+.B \-\-keep\-data
+Conserve toutes les variables globales même si rien n'y fait référence.
+.TP
+.B \-\-asm\-objects
+Écrit des lignes
+.B global
+et
+.B extern
+afin que la sortie puisse être assemblée avec
+.B "v32as \-C"
+et liée par
+.BR v32asld (1)
+avec des modules d'assembleur écrits à la main.
+Chaque fonction et table de constantes non statique du C est globale et conservée ; une fonction
+déclarée mais non définie est
+.B extern
+(son étiquette est
+.BI __function_ NOM\fR).
+Implique
+.BR \-\-allow\-undefined " ;"
+exige la syntaxe enrichie.
+Les globales du C ne sont pas partagées entre modules : utilisez
+.B __attribute__((address(N)))
+pour des données partagées.
+.TP
+.B \-b
+Compile le programme comme un BIOS.
+Le code de démarrage commence par le vecteur d'erreur matérielle, qui appelle
+.BR error_handler() ,
+que le programme doit définir ; la définition de ROM écrite par
+.B \-\-rom\-xml
+a le type
+.B bios
+au lieu de
+.BR cartridge .
+À donner lors de l'édition de liens.
+.SS Diagnostics
+.TP
+.B \-w
+Inhibe tous les avertissements.
+.TP
+.B \-Werror
+Fait de chaque avertissement actif une erreur.
+Identique à
+.BR \-\-warn\-error .
+.TP
+.BR \-\-warn\-error [= \fIliste\fR ]
+Sans liste, comme
+.BR \-Werror .
+La liste est composée de catégories séparées par des virgules ; une catégorie précédée de
+.B \-
+est de nouveau retirée, et
+.B all
+désigne toutes les catégories :
+.BR \-\-warn\-error=all,\-long\-long .
+Nommer une catégorie l'active aussi.
+.TP
+.BI \-Werror= catégorie
+Fait d'une catégorie une erreur.
+.TP
+.BI \-W catégorie ", " \-Wno\- catégorie
+Active ou désactive une catégorie d'avertissement.
+.TP
+.B \-Wall, \-Wextra
+Activent
+.BR unused\-variable ,
+.BR unused\-function ,
+.B uninitialized
+et
+.BR missing\-return .
+Les deux options font la même chose.
+.TP
+.B \-\-list\-warnings
+Affiche les catégories d'avertissement avec une description, puis quitte.
+Les catégories, avec leur valeur par défaut, sont :
+.RS
+.TP
+.B long\-long
+(activée) \(aqlong long\(aq est un mot de 32 bits sur Vircon32.
+.TP
+.B bitfield
+(activée) les champs de bits sont stockés comme des mots entiers ; leurs largeurs ne sont pas imposées.
+.TP
+.B conflicting\-types
+(activée) une déclaration est en désaccord avec une déclaration antérieure.
+.TP
+.B constant\-range
+(activée) une constante entière ne tient pas dans un mot de 32 bits ni dans un \fBint\fR.
+.TP
+.B implicit\-function
+(activée) une fonction est appelée avant d'être déclarée.
+.TP
+.B excess\-initializer
+(activée) plus d'initialiseurs que l'objet n'a d'éléments.
+.TP
+.B return\-type
+(activée) un return, avec ou sans valeur, qui ne correspond pas au type de la fonction.
+.TP
+.B extra\-token
+(activée) jetons superflus à la fin d'une directive du préprocesseur.
+.TP
+.B warning\-directive
+(activée) une directive \fB#warning\fR.
+.TP
+.B unknown\-attribute
+(activée) un \fB__attribute__\fR que le compilateur ne connaît pas ; il est sans effet.
+.TP
+.B build\-script
+(activée) un script de construction qui n'a pas pu être écrit, ou qui existe et n'a pas été
+généré par v32cc.
+.TP
+.B implicit\-int
+(désactivée) une définition de fonction sans type de retour est prise pour \fBint\fR.
+.TP
+.B unused\-variable
+(désactivée, activée avec \fB\-Wall\fR) une variable locale qui n'est jamais utilisée.
+.TP
+.B unused\-function
+(désactivée, activée avec \fB\-Wall\fR) une fonction statique qui n'est jamais utilisée.
+.TP
+.B uninitialized
+(désactivée, activée avec \fB\-Wall\fR) une variable locale lue avant d'avoir reçu une valeur.
+.TP
+.B missing\-return
+(désactivée, activée avec \fB\-Wall\fR) une fonction non void qui peut se terminer sans renvoyer de valeur.
+.TP
+.B unused\-argument
+(désactivée) un argument de fonction qui n'est jamais utilisé.
+.RE
+.IP
+Un avertissement est affiché sous la forme
+.IB fichier : ligne : colonne ": warning: " message " [\-W" catégorie ]
+et, comme erreur, avec
+.BI [\-Werror= catégorie ]\fR.
+Les avertissements ne changent pas le code de sortie, sauf s'ils sont des erreurs.
+.SS Débogage et indications pour l'optimiseur
+.TP
+.B \-g
+Écrit des informations de débogage : des lignes de commentaires
+.RB ( ;@src ,
+.BR ;@var ,
+.B ;@scope
+et, avec les indications,
+.BR lines= )
+dans l'assembleur, et, à côté de la sortie,
+.IB fichier .debug
+(pour une sortie
+.IR fichier ,
+par exemple
+.BR game.asm.debug )
+au format
+.B asmfile,asmline,cfile,cline[,function]
+et
+.IB fichier .sym
+(les symboles, au format de
+.BR \-\-print\-kept ).
+Les fichiers sont écrits lors de l'édition de liens.
+Les instructions sont celles d'une construction sans
+.BR \-g .
+Avec la compilation séparée, donnez
+.B \-g
+à la compilation et à l'édition de liens : l'édition de liens sans lui supprime les marqueurs.
+Pas avec
+.BR "\-o \-" .
+.TP
+.BR \-O0 ", " \-O1 ", " \-O2 ", " \-O3
+.B \-O1
+et au-delà impliquent
+.BR \-\-emit\-hints " ;"
+c'est tout ce qu'ils font.
+Le code généré est le même à chaque niveau.
+.TP
+.B \-\-emit\-hints
+Écrit des commentaires qui commencent par
+.B ;@
+pour
+.BR v32opt " :"
+la convention d'appel, quelles fonctions sont des feuilles, quels mots de pile ont leur adresse prise,
+quels accès sont volatils, et ce que la source demande à l'optimiseur
+(\fBinline\fR, \fBalways_inline\fR, \fBhot\fR, \fBcold\fR, \fBnoinline\fR,
+.BR "#pragma unroll" ).
+Ce sont des commentaires : le programme est le même avec ou sans eux.
+Les lignes de fonction sont écrites quand une fonction est compilée et l'en-tête quand
+le programme est lié ; donnez donc l'option aux deux étapes d'une construction séparée.
+.TP
+.B \-\-no\-emit\-hints
+Prend le pas sur
+.BR \-O .
+.TP
+.B \-s, \-S, \-\-debugmode
+Acceptés par compatibilité avec l'outil officiel ; sans effet.
+.TP
+.BR \-pthread ", " \-lpthread ", " \-lm ", " \-lc
+Acceptés par compatibilité avec des lignes de commande écrites pour d'autres compilateurs ; sans effet.
+Tout se trouve dans l'unique bibliothèque C, que
+.B \-\-hosted
+lie.
+.SS Prise en charge de l'ordonnanceur
+.TP
+.BR \-\-yield\-points [= \fIN\fR ]
+Pour les programmes exécutés par un ordonnanceur préemptif : insère un contrôle à chaque entrée
+de fonction, à chaque itération de boucle (\fBfor\fR, \fBwhile\fR, \fBdo\fR) et à la cible de
+chaque
+.B goto
+en arrière.
+Le contrôle lit le compteur de cycles et appelle la fonction de cession quand le compteur a dépassé l'échéance contenue dans une variable.
+Avec
+.BI = N
+seul un point sur
+.I N
+effectue le contrôle (un compteur propre au compilateur est incrémenté à chaque point) ;
+.I N
+doit valoir 1 ou plus.
+Avec
+.B =loops
+seules les fonctions sur un cycle d'appels ou faisant des appels indirects, ainsi que les retours de boucle, sont instrumentés ;
+.B =all
+est le défaut.
+Ne sont pas instrumentés : les fonctions marquées
+.B __attribute__((no_yield))
+ou
+.BR naked ,
+la fonction de cession elle-même, et les blocs
+.BR asm .
+Le programme doit définir les deux symboles à l'édition de liens.
+Les objets compilés avec l'option portent les contrôles.
+.TP
+.BI \-\-yield\-fn= nom
+Nom de la fonction de cession (par défaut
+.BR yield ).
+.TP
+.BI \-\-yield\-deadline= nom
+Nom de la variable d'échéance, un \fBint\fR (par défaut
+.BR v32_yield_deadline ).
+.SS Conditionnement
+.TP
+.BI \-\-rom\-xml " fichier"
+Écrit une définition de ROM pour l'empaqueteur
+.BR packrom ,
+nommant le binaire
+.IB sortie .vbin
+et les fichiers des directives
+.B #texture
+et
+.B #sound
+(ci-dessous).
+Une seconde définition,
+.IB nom Opt.xml\fR,
+pour le jumeau optimisé (binaire
+.IB sortie Opt.vbin\fR,
+titre \(dq\fItitre\fR [optimized]\(dq) est écrite à côté, sauf avec
+.BR \-\-no\-build\-scripts .
+Les images et les sons sont nommés avec les extensions des fichiers convertis,
+.B .vtex
+et
+.BR .vsnd ,
+à côté de la définition et par nom de base (un conflit reçoit
+.BR _2 ,
+.BR _3 ,
+et ainsi de suite).
+Pas avec
+.BR "\-o \-" .
+.TP
+.B \-\-rom\-xml\-ext
+Nomme à la place les ressources converties d'après le chemin propre de la source, avec seulement
+l'extension changée (\fBgfx/a.png\fR devient \fBgfx/a.vtex\fR), afin qu'une règle de motif de Makefile
+puisse faire la conversion.
+.TP
+.BR \-\-build\-scripts [= \fIformats\fR ]
+Écrit des scripts de construction qui reconstruisent le programme : compilation, assemblage, conversion de chaque fichier
+.B #texture
+et
+.B #sound
+avec
+.B png2vircon
+et
+.BR wav2vircon ,
+et empaquetage avec
+.BR packrom .
+.I formats
+est une liste séparée par des virgules de
+.BR sh ,
+.B bat
+et
+.BR make ,
+qui écrivent
+.BR Make.sh ,
+.B Make.bat
+et
+.BR Makefile " ;"
+le défaut est
+.BR sh,bat .
+Les scripts sont écrits chaque fois que
+.B \-\-rom\-xml
+est donné (et, avec cette option, sans lui, la définition étant alors
+.IB sortie .xml\fR),
+à côté de la première source, ou dans son parent pour une disposition avec des répertoires
+.B src/
+et
+.BR obj/ .
+Ils sont lancés depuis leur propre répertoire, utilisent des chemins relatifs à celui-ci, et utilisent
+.B v32opt
+quand il est dans le
+.B PATH
+pour construire une seconde cartouche, optimisée.
+Un fichier qui est déjà là et n'a pas été écrit par
+.B v32cc
+(il lui manque la ligne \(dqGenerated by v32cc\(dq) n'est jamais écrasé ; un fichier dont le texte ne
+changerait pas est laissé tel quel.
+.TP
+.B \-\-no\-build\-scripts
+Ne les écrit jamais.
+.TP
+.BI \-\-build\-script\-dir= rép
+Les écrit dans
+.I rép
+à la place (qui doit exister).
+.TP
+.BI \-\-assembler= commande
+Assembleur nommé dans les scripts.
+Le défaut est la valeur de
+.B V32CC_ASSEMBLER
+ou sinon
+.BR v32as .
+.TP
+.BI \-\-embed\-paths= mode
+Comment les fichiers nommés par les déclarations
+.B embedded
+et par
+.B #embed
+sont écrits dans l'assembleur (\fBdatafile "..."\fR) :
+.B auto
+(le défaut) relatif au répertoire du fichier de sortie quand c'est possible, sinon
+absolu ;
+.BR absolute " ;"
+.BR relative " ;"
+.B name
+tel qu'écrit dans la source.
+.SS Fichiers de dépendances
+.TP
+.B \-MD
+Écrit aussi un fichier de dépendances Make : une règle
+.IB cible : " chaque fichier lu"
+(la source, les en-têtes, les fichiers
+.B embedded
+et
+.BR #embed ,
+ainsi que les objets et archives donnés à l'édition de liens).
+Le fichier porte le nom de la sortie avec l'extension
+.BR .d
+(avec
+.BR \-E ,
+le nom de l'entrée).
+.TP
+.B \-MMD
+Comme
+.BR \-MD ,
+mais omet les fichiers situés dans les répertoires d'inclusion propres au compilateur.
+.TP
+.BI \-MF " fichier"
+Nom du fichier de dépendances.
+Obligatoire avec
+.B \-MD
+quand on lit l'entrée standard ou qu'on écrit sur la sortie standard.
+.TP
+.BI \-MT " cible"
+Nom de la cible dans la règle (par défaut : le fichier de sortie).
+.SS Informations
+.TP
+.B \-v
+Mode bavard : affiche chaque entrée au moment où elle est compilée, chaque membre d'archive qui est lié, et l'endroit où les scripts de construction ont été écrits.
+.TP
+.B \-\-stats
+À la fin, affiche sur la sortie d'erreur standard les tailles de l'entrée et de la sortie et la mémoire utilisée (en octets sur un hôte, en mots sur la console).
+.TP
+.B \-\-help
+Affiche l'aide d'utilisation et quitte.
+.TP
+.B \-\-version
+Affiche la version et quitte.
+.SH LE DIALECTE C
+.B v32cc
+lit le dialecte du compilateur Vircon32 officiel : assembleur en ligne dans des blocs
+.B asm { "..." }
+(avec
+.BI { x }
+pour l'opérande d'une variable et
+.BI { &x }
+pour l'étiquette d'une globale ou d'une fonction),
+la déclaration
+.B embedded
+qui inclut un fichier de données,
+et la convention d'appel et le code de démarrage officiels.
+Un programme que le compilateur officiel compile donne le même résultat à l'exécution.
+Les directives
+.BR #texture ,
+.BR #sound ,
+.B #title
+et
+.B #version
+ne sont pas celles du compilateur officiel ; ce sont celles de v32c++, et elles sont décrites plus bas.
+.PP
+Au-delà, il accepte le C standard et plusieurs extensions GNU, parmi lesquelles les structures
+et unions passées et renvoyées par valeur, les pointeurs de fonction, les initialiseurs désignés
+(y compris la forme à intervalle de GNU
+.BR "[a ... b] = x" ),
+les littéraux composés, les expressions-instructions, les définitions de fonctions K&R,
+.BR _Static_assert ,
+.BR __func__ ,
+la directive C23
+.BR #embed ,
+.BR __atomic_* ,
+.B __sync_*
+et
+.BR <stdatomic.h> ,
+ainsi que les fonctions intrinsèques
+.BR __builtin_expect ,
+.BR __builtin_constant_p ,
+.BR __builtin_offsetof ,
+.BR __builtin_frame_address ,
+.BR __builtin_return_address ,
+.B __builtin_unreachable
+et
+.BR __builtin_trap .
+.PP
+Non acceptés : les tableaux de longueur variable, le
+.B goto
+calculé,
+.B asm
+en dehors d'une fonction et
+.BR #include_next .
+.B _Alignas
+est analysé et ignoré, puisque chaque objet occupe un nombre entier de mots ;
+.B _Generic
+et
+.B typeof
+sont acceptés.
+Il n'y a pas d'option
+.BR \-std= .
+.SS Macros prédéfinies
+.TP
+.B __V32CC__, __VIRCON32__, __STDC__
+1.
+.TP
+.B __STDC_VERSION__
+.BR 199901L .
+.TP
+.B __STDC_HOSTED__
+1 avec
+.BR \-\-hosted ,
+sinon 0.
+.TP
+.B __WORD_SIZE__
+1.
+.TP
+.B NULL
+.B ((void *)(\-1))
+par défaut, 0 avec
+.BR \-\-hosted " ;"
+voir
+.BR \-\-null .
+.TP
+.B true, false
+1 et 0, comme macros, que
+.B <stdbool.h>
+soit inclus ou non.
+.TP
+.B __DATE__, __TIME__, __FILE__, __LINE__, __COUNTER__, __BASE_FILE__, __INCLUDE_LEVEL__
+Comme d'habitude.
+.TP
+.B __ATOMIC_RELAXED ... __ATOMIC_SEQ_CST, __GCC_ATOMIC_*_LOCK_FREE
+Pour les fonctions intrinsèques atomiques.
+.SS Directives et pragmas
+.BR #include ,
+.BR #define ,
+.BR #undef ,
+les conditionnelles (avec
+.BR __has_include ),
+.BR #line ,
+.BR #error ,
+.B #warning
+(catégorie
+.BR warning\-directive ),
+.BR #ident ,
+.B #embed
+(avec
+.BR limit ,
+.BR prefix ,
+.B suffix
+et
+.BR if_empty ),
+et les directives Vircon32
+.BI "#texture " NOM " \(dqfichier\(dq" ,
+.BI "#sound " NOM " \(dqfichier\(dq" ,
+.BI "#title \(dq" texte \(dq
+et
+.BI "#version " nombre .
+.B #texture
+et
+.B #sound
+définissent
+.I NOM
+comme l'indice du fichier dans sa liste, dans l'ordre d'apparition ; le même fichier une seconde fois garde son indice.
+Avec
+.B \-c
+les numéros sont propres à chaque unité de traduction : gardez ces lignes dans un seul en-tête que chaque unité inclut.
+.B #title
+et
+.B #version
+sont conservés dans les objets (et les archives) et parviennent à la définition de ROM de l'édition de liens.
+Sans eux, le titre est le nom du fichier de sortie et la version vaut
+.BR 1.0 .
+Le premier rencontré l'emporte : une unité qui en donne un différent provoque un avertissement
+.RB ( \-Wrom\-hint " ;"
+le même texte dans chaque unité, depuis un en-tête partagé, est sans problème).
+.PP
+Pragmas compris :
+.BR "#pragma once" " ;"
+.B #pragma unroll [N]
+et
+.B #pragma nounroll
+(clang) ;
+.B #pragma GCC unroll N ;
+et
+.B #pragma v32cc loop [hot|cold] [unroll N]
+.RB ( unroll
+accepte aussi
+.BR full ).
+Les pragmas de boucle s'appliquent au prochain
+.BR for ,
+.B while
+ou
+.B do
+et apparaissent comme des indications (voir
+.BR \-\-emit\-hints ).
+Les autres pragmas sont ignorés silencieusement.
+.SS Attributs
+.B __attribute__((...))
+(aussi avec des soulignés autour du nom) a un effet pour :
+.TP
+.B naked
+Ni prologue ni épilogue.
+.TP
+.B used
+Conserve la définition bien que rien n'y fasse référence.
+.TP
+.B noreturn
+La fonction ne retourne pas.
+.TP
+.B noinline, always_inline, hot, cold
+Enregistrés comme indications pour
+.BR v32opt .
+.TP
+.B no_yield
+Non instrumentée par
+.BR \-\-yield\-points .
+.TP
+.BI address( N )
+La variable vit à l'adresse RAM
+.I N
+et ne prend aucune RAM à l'allocateur ; elle ne peut pas avoir d'initialiseur.
+.PP
+Ceux-ci sont acceptés et ignorés : unused, const, pure, deprecated, format, format_arg,
+nonnull, malloc, fallthrough, visibility, warn_unused_result, aligned, packed,
+nothrow, leaf, returns_nonnull, optimize, artificial, gnu_inline, flatten,
+noclone, may_alias, externally_visible.
+Tout autre attribut donne l'avertissement
+.B unknown\-attribute
+et est ignoré.
+.SS Modèle mémoire
+Tout est un mot de 32 bits.
+.B CHAR_BIT
+vaut 32 et
+.BR sizeof(char) ,
+.BR sizeof(short) ,
+.BR sizeof(int) ,
+.BR sizeof(long) ,
+.BR "sizeof(long long)" ,
+.BR sizeof(double)
+et la taille de tout pointeur valent tous 1 ;
+.B sizeof
+compte des mots et une différence de pointeurs est une différence de mots.
+Les chaînes sont des tableaux de mots, c'est pourquoi les en-têtes officiels utilisent
+.BR "int *" .
+.PP
+.B long long
+fait 32 bits (l'avertissement
+.BR long\-long ).
+.B float
+et
+.B double
+(et
+.BR "long double" )
+sont tous le même format IEEE de 32 bits.
+Le
+.B char
+simple est un mot entier qui ne boucle pas ; \fBshort\fR, \fBunsigned short\fR, \fBsigned char\fR et
+\fBunsigned char\fR (comme les types à largeur fixe de
+.BR <stdint.h> )
+bouclent à 16 ou 8 bits, bien qu'ils occupent toujours un mot entier.
+Les champs de bits occupent des mots entiers et leurs largeurs ne sont pas imposées.
+La division par zéro déclenche un piège du CPU.
+La RAM est supposée être à zéro au démarrage.
+.PP
+La convention du compilateur officiel pour les pointeurs nuls est conservée par défaut :
+.B NULL
+vaut \-1 et un pointeur est vrai quand il n'est pas
+.BR NULL .
+Les globales non initialisées valent zéro, ce qui n'est pas \-1 ; les programmes officiels initialisent leurs pointeurs.
+.PP
+Les globales du programme entier, y compris celles des membres d'archives, sont disposées les unes après les autres à partir de la base des données
+.RB ( \-\-data\-base ,
+ou
+.B __data_base
+sous
+.BR \-\-data\-after\-text ).
+Un programme qui déclare
+.B "extern int __v32_data_end[];"
+obtient, de l'édition de liens, l'adresse du premier mot après elles
+(il ne prend aucune RAM et est placé comme n'importe quelle autre globale, il suit donc
+.B \-\-data\-after\-text
+et
+.BR \-\-pic\-data ) "" " ;"
+une définition de ce nom dans le programme est utilisée à la place.
+Les variables à adresse fixe
+.RB ( "__attribute__((address(N)))" )
+ne sont pas comptées.
+.PP
+Aucun registre ne survit à un appel : l'appelant sauvegarde ceux dont il a besoin.
+La fonction d'entrée peut être
+.BR "main(argc, argv)" " ;"
+le code de démarrage ne passe rien, mais appelle
+.B char **v32_main_args(int *argc, char **argv)
+si le programme la définit.
+Si le programme définit
+.BR "void v32_main_exit(int status)" ,
+le code de démarrage l'appelle avec la valeur renvoyée par la fonction d'entrée au lieu de s'arrêter.
+.SH LA CONSTRUCTION PAR ÉTAPES
+Les mêmes sources sont construites comme trois programmes distincts et un pilote :
+.BR v32cpp (1)
+(préprocesseur),
+.BR v32cc1 (1)
+(analyseur et générateur de code, écrivant un objet) et
+.BR v32ld (1)
+(éditeur de liens, écrivant de l'assembleur), ainsi que
+.B v32cc\-driver
+qui prend la ligne de commande de
+.B v32cc
+et lance les étapes comme processus, en envoyant chaque option aux étapes qui l'utilisent :
+.B v32cpp
+et
+.B v32cc1
+reliés par un tube pour chaque source, puis
+.B v32ld
+pour le programme.
+Le résultat est le même que celui de
+.BR v32cc .
+Le pilote trouve les étapes dans le répertoire nommé par
+.BR V32CC_STAGE_DIR ,
+sinon dans son propre répertoire, sinon dans le
+.BR PATH " ;"
+les objets temporaires vont dans
+.B TMPDIR
+(par défaut
+.BR /tmp )
+et sont supprimés ; avec
+.B \-v
+il affiche la ligne de commande de chaque étape ; son code de sortie est celui de la première étape qui échoue.
+Il ne prend pas en charge
+.BR \-\-build\-scripts " :"
+les scripts nommeraient
+.BR v32ld ,
+et non le pilote.
+.B \-\-rom\-xml
+fonctionne ; l'édition de liens est alors lancée avec
+.BR \-\-no\-build\-scripts .
+.SH COMPATIBILITÉ AVEC LE COMPILATEUR OFFICIEL
+Les programmes écrits pour le compilateur officiel se construisent sans modification avec v32cc dans son mode de remplacement direct, et se comportent comme avec les
+outils officiels : lancez v32cc sous le nom
+.B compile
+(ou
+.BR compile.exe " ;"
+un lien ou une copie du binaire sous ce nom), ou donnez-lui
+.BR \-\-stock\-mode .
+Sous son propre nom, sans
+.BR \-\-stock\-mode ,
+v32cc compile du C, et les projets construits sur lui (v32c++, V32DOS, v32nix) s'y fient ; rien de ce qui suit ne le change.
+.PP
+Le mode de remplacement direct reprend la ligne de commande et la sortie du compilateur officiel :
+.B \-\-standard
+est le défaut (\fB\-\-asm\-syntax=enhanced\fR le supplante) ;
+.B \-c
+est accepté et ignoré ;
+les globales sont disposées à partir de l'adresse 0, celles qui ne sont pas référencées étant conservées et
+.B const
+en RAM (\fB\-\-data\-base 0 \-\-keep\-data\fR ; \fB\-\-data\-base\fR le supplante) ;
+les fichiers
+.B embedded
+sont nommés dans l'assembleur relativement au répertoire courant, où l'assembleur officiel les cherche
+(un \fB\-\-embed\-paths\fR explicite l'emporte).
+Et c'est le dialecte du compilateur officiel, là où il diffère du C :
+.TP 3
+\(bu
+le préfixe de type d'une déclaration appartient à chaque nom :
+.I "Texture* a = NULL, b = NULL;"
+déclare deux pointeurs, et
+.I "int[4] a, b;"
+deux tableaux ;
+.TP
+\(bu
+les structures et unions se comparent avec
+.B ==
+et
+.B !=
+(mot par mot) ;
+.TP
+\(bu
+le résultat d'une affectation est une lvalue, la variable affectée :
+.IR "(B += 17) = x" " ;"
+.TP
+\(bu
+une globale peut être initialisée par n'importe quelle expression (une autre globale, un appel de fonction) : ces initialiseurs s'exécutent au
+démarrage, avant
+.BR main ,
+dans l'ordre des déclarations ;
+.TP
+\(bu
+.B >>
+est un décalage logique aussi pour
+.BR int ,
+y compris lorsqu'il est évalué à la compilation ;
+.TP
+\(bu
+un nombre commençant par 0 est décimal (\fI010\fR vaut dix), et les échappements sont seulement
+.BR "\en \er \et \e\e \e' \e\(dq" " et " \exHH " ;"
+tout autre caractère échappé se représente lui-même, avec un avertissement (\fB\-Wstock\-escape\fR), de sorte que
+.I "'\e0'"
+vaut
+.IR "'0'" " ;"
+.TP
+\(bu
+les constantes flottantes sont arrondies à six décimales, comme le compilateur officiel les écrit dans son assembleur
+(\fI1.0/3\fR vaut 0.333333) ;
+.TP
+\(bu
+.I "(int*)0"
+est l'adresse 0, et non
+.B NULL
+(qui reste \-1), et
+.B sizeof
+d'un littéral chaîne vaut 1 ;
+.TP
+\(bu
+les noms de fichiers d'inclusion et de fichiers embedded qui ne diffèrent du fichier que par la casse, ou qui utilisent
+.BR \e ,
+sont trouvés comme sous Windows.
+.PP
+v32cc continue d'accepter ce que le compilateur officiel refuse (le C standard, ses propres extensions), de sorte qu'un programme peut dépasser le
+dialecte officiel sans quitter le mode.
+.B make realcheck
+dans l'arbre des sources compare les deux sur les propres programmes de test du compilateur officiel, et
+.B "make realcheck CORPUS=1"
+sur les projets de vircon32/ConsoleSoftware et de vircon32/CommunityContent : au 2026-11-25, chacun des 75 programmes que le
+compilateur officiel construit se construit aussi en mode de remplacement direct, et les 69 qui s'exécutent comme programmes de cartouche émettent les mêmes commandes GPU et
+SPU sur 240 images (tests/realcheck.py).
+.SH ENVIRONNEMENT
+.TP
+.B V32CC_STAGE_DIR
+Répertoire contenant
+.BR v32cpp ,
+.B v32cc1
+et
+.BR v32ld ,
+pour le pilote.
+.TP
+.B TMPDIR
+Répertoire des objets temporaires du pilote (par défaut
+.BR /tmp ).
+.TP
+.B V32CC_ASSEMBLER
+Assembleur nommé dans les scripts de construction générés quand
+.B \-\-assembler
+n'est pas donné (par défaut
+.BR v32as ).
+.TP
+.B PATH
+Utilisé pour trouver le répertoire propre du compilateur quand il est lancé à travers
+.BR PATH ,
+et pour trouver les programmes des étapes.
+.SH FICHIERS
+Le compilateur trouve ses en-têtes et ses bibliothèques relativement au répertoire qui contient
+l'exécutable (après résolution des liens symboliques) et dans les emplacements fixés à la compilation.
+Ci-dessous,
+.I dir
+désigne ce répertoire.
+.TP
+.B ORDRE DE RECHERCHE DES INCLUSIONS
+.RS
+.IP 1. 3
+Le répertoire du fichier qui inclut (inclusions entre guillemets seulement).
+.IP 2. 3
+Les répertoires donnés avec
+.BR \-I ,
+dans l'ordre.
+.IP 3. 3
+Sauf avec
+.BR \-\-nostdinc " :"
+.IB dir /inc
+(les en-têtes propres au compilateur),
+.IB dir /../inc\fR,
+le
+.B V32CC_INCDIR
+compilé en dur
+(la construction par défaut utilise
+.BR /usr/local/Vircon32/v32tools/include/v32cc ),
+.IB dir /../Vircon32/v32tools/include/v32cc
+et
+.IB dir /include/v32cc\fR.
+Le dernier est la disposition d'une installation Windows, avec
+.B v32cc.exe
+dans
+.B v32tools
+et les en-têtes dans
+.BR v32tools/include/v32cc .
+.IP 4. 3
+Avec
+.BR \-\-hosted ,
+les mêmes cinq emplacements suivis de
+.BR /hosted " :"
+les en-têtes de la bibliothèque ISO C et de la couche POSIX.
+.IP 5. 3
+Sauf avec
+.BR \-\-freestanding ,
+les mêmes cinq emplacements suivis de
+.BR /vircon32 " :"
+les en-têtes des outils Vircon32 officiels
+.RB ( video.h ,
+.BR audio.h ,
+.BR input.h ,
+.BR time.h ,
+.BR math.h ,
+.BR string.h ,
+.BR memcard.h ,
+.BR misc.h ),
+non modifiés.
+.RE
+.TP
+.IB dir /lib/libc.v32a ", " libc\-std.v32a ", " libc\-v32nix.v32a ", " libc\-v32nix\-std.v32a
+Les archives de la bibliothèque C pour
+.BR \-\-hosted ,
+cherchées sous la forme
+.IB dir /lib/ nom\fR,
+.IB dir /../lib/ nom\fR,
+dans le
+.B V32CC_LIBDIR
+compilé en dur
+(par défaut
+.BR /usr/local/Vircon32/v32tools/library/v32cc ),
+sous la forme
+.IB dir /../Vircon32/v32tools/library/v32cc/ nom\fR,
+et sous la forme
+.IB dir /library/v32cc/ nom
+(la disposition Windows).
+Une archive pour
+.B \-\-standard
+a
+.B \-std
+dans son nom ; la variante
+.B v32nix
+est sélectionnée avec
+.BR \-\-hosted\-libc=v32nix .
+La documentation de la bibliothèque se trouve dans
+.BR v32cc\-libc (3).
+.TP
+.IB sortie .debug ", " sortie .sym
+Écrits par
+.BR \-g .
+.TP
+.IB sortie .d
+Écrit par
+.BR \-MD .
+.TP
+.BR Make.sh ", " Make.bat ", " Makefile
+Écrits par
+.BR \-\-build\-scripts .
+.SH CODE DE SORTIE
+.TP
+.B 0
+Succès.
+Les avertissements seuls ne le changent pas.
+.TP
+.B 1
+Une erreur : ligne de commande incorrecte, entrée illisible, diagnostic qui est une erreur
+(y compris un avertissement promu en erreur), référence non définie à l'édition de liens,
+ou échec d'écriture.
+.PP
+Pour le pilote, le code est celui de la première étape qui échoue.
+.SH EXEMPLES
+Construire un programme en une seule étape, comme avec le compilateur officiel, et l'assembler :
+.PP
+.RS
+.EX
+v32cc game.c \-o game.asm
+v32as game.asm
+.EE
+.RE
+.PP
+Compilation séparée, avec une archive ; main.c et util.c sont compilés
+indépendamment et util.v32o est placé dans une bibliothèque :
+.PP
+.RS
+.EX
+v32cc \-c main.c
+v32cc \-c util.c
+v32cc \-\-archive \-o libutil.v32a util.v32o
+v32cc main.v32o libutil.v32a \-o prog.asm
+v32as prog.asm
+.EE
+.RE
+.PP
+Conserver une fonction à laquelle rien ne fait référence, et voir ce que l'édition de liens a gardé :
+.PP
+.RS
+.EX
+v32cc main.c util.c \-k 'util_*' \-\-print\-kept \-o prog.asm
+.EE
+.RE
+.PP
+Un programme qui utilise la bibliothèque ISO C :
+.PP
+.RS
+.EX
+v32cc \-\-hosted hello.c \-o hello.asm
+v32as hello.asm
+.EE
+.RE
+.PP
+La même chose pour l'assembleur officiel, qui a besoin de la syntaxe standard :
+.PP
+.RS
+.EX
+v32cc \-\-hosted \-\-standard hello.c \-o hello.asm
+assemble hello.asm
+.EE
+.RE
+.PP
+Un programme pour le système d'exploitation v32nix, disposé pour son format exécutable
+(0x100000 est le début de la fenêtre utilisateur) :
+.PP
+.RS
+.EX
+v32cc \-\-hosted\-libc=v32nix \-\-data\-after\-text prog.c \-o prog.asm
+v32as \-\-origin 0x100000 \-\-v32x prog.asm
+.EE
+.RE
+.PP
+Informations de débogage pour l'émulateur, et avertissements promus en erreurs :
+.PP
+.RS
+.EX
+v32cc \-g \-Wall \-\-warn\-error=uninitialized,missing\-return game.c \-o game.asm
+v32as \-g game.asm
+.EE
+.RE
+.PP
+.B v32as \-g
+lit les marqueurs dans l'assembleur.
+L'ancienne forme
+.B "v32as \-g \-\-map game.asm.debug game.asm"
+utilise le fichier annexe écrit par
+.BR "v32cc \-g" .
+.PP
+Une cartouche avec une définition de ROM et des scripts de construction (les sources utilisent
+.B #texture
+et
+.BR #sound ) "" " :"
+.PP
+.RS
+.EX
+v32cc src/game.c \-o game.asm \-\-rom\-xml game.xml
+.EE
+.RE
+.PP
+écrit game.asm, game.xml, gameOpt.xml, ainsi que
+.B Make.sh
+et
+.B Make.bat
+dans src/.
+.PP
+Prétraiter, compiler et lier comme étapes séparées :
+.PP
+.RS
+.EX
+v32cpp \-E x.c | v32cc1 \-c \- \-o x.v32o
+v32ld \-o x.asm x.v32o
+.EE
+.RE
+.PP
+Fichier de dépendances pour Make :
+.PP
+.RS
+.EX
+v32cc \-c \-MMD \-MF game.d game.c
+.EE
+.RE
+.SH NOTES
+Les blocs asm, les en-têtes officiels et la convention d'appel officielle font de
+.B v32cc
+un remplaçant direct de
+.BR compile " ;"
+le choix de l'assembleur décide de la syntaxe d'assembleur :
+.B v32as
+lit la syntaxe enrichie (le défaut), l'
+.B assemble
+officiel ne lit que
+.BR \-\-standard .
+.PP
+Les détails de ce que le compilateur accepte et de ses écarts par rapport à l'ISO C se trouvent
+dans docs/CONFORMANCE.md dans la distribution des sources.
+D'autres documents s'y trouvent qui décrivent le format des objets (docs/OBJECT\-FORMAT.md), les
+étapes (docs/STAGES.md), les indications (docs/HINTS.md), les marqueurs de débogage
+(docs/DEBUG.md), les autres outils (docs/TOOLS.md) et la couche POSIX (docs/POSIX.md).
+.SH LIMITATIONS
+.B long long
+fait 32 bits, et le
+.B char
+simple est un mot entier qui ne boucle pas (les autres types étroits bouclent à 8 ou 16 bits).
+Les objets sont liés à la version du compilateur qui les a écrits ; il n'y a aucune promesse de compatibilité entre versions.
+Un objet en syntaxe enrichie ne peut pas être lié dans un programme
+.BR \-\-standard .
+Les fichiers incorporés sont lus à l'édition de liens depuis le chemin enregistré lors de la compilation de l'objet ; il faut donc
+garder le répertoire de travail ou utiliser des chemins absolus.
+.SH VOIR AUSSI
+.BR v32as (1)
+et
+.BR v32asld (1)
+(l'assembleur et son éditeur de liens : un projet distinct, v32as, souvent installé avec v32cc par un ensemble d'outils
+Vircon32),
+.BR v32cpp (1),
+.BR v32cc1 (1),
+.BR v32ld (1),
+.BR v32cc\-libc (3)

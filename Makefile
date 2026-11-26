@@ -9,11 +9,12 @@
 #   make stages       also build bin/v32cpp, bin/v32cc1 and bin/v32ld: the three stages of the compiler as separate
 #                     programs (docs/STAGES.md); `make` alone builds only the all-in-one v32cc
 #   make driver       also build bin/v32cc-driver, the all-in-one's command line running the stages as processes
-#   make version      stamp a version everywhere it is written (V32CC_VERSION in inc/v32cc.h, the .TH line of every man page, the
-#                     lines of README.md, NOTES.md and CHANGES.md that name it) and print it:
-#                         make version V=20261105-dev [VDATE=2026-11-05]     (default: today's date + -dev)
+#   make version      reads the version from inc/v32cc.h and stamps it everywhere it is written; VERSION=X writes X into the header first
+#                     (V32CC_VERSION in inc/v32cc.h, the .TH line of every man page, English, Spanish and French, with the
+#                     date in each language, the lines of the READMEs, NOTES.md and CHANGES.md that name it) and prints it:
+#                         make version VERSION=20261126-dev [VDATE=2026-11-26]     (V= is the old spelling; VDATE defaults to today)
 #   make showversion  only print the version string (what `v32cc --version` prints)
-#   make clean        remove build/ and bin/, __pycache__ directories and editor leftovers
+#   make clean        remove build/ and bin/, __pycache__ directories, editor leftovers, *.zip and *.patch
 #
 # Checking (the tests need python3; the ones marked * also need the stock `assemble` and the `vrun` tool, see below)
 #   make check        the cheap self-test, no console needed: stagetest hintstest debugtest, the link diagnostics
@@ -40,12 +41,16 @@
 # Installing
 #   make install      install into ~/bin (a launcher link; the support files go to ~/.local/lib/v32cc, the man pages to
 #                     ~/.local/share/man)
+#   DEST_LANG=en|es|fr   (install and sysinstall; default en) the language of the installed man pages (section 1: v32cc, v32cc1,
+#                     v32cpp, v32ld; the library pages in section 3 are English only) and documents (README.md, USAGE.md),
+#                     installed under their usual names; a page or document with no translation is installed in English
 #   make sysinstall   install system-wide: the compiler in /usr/local/bin, headers and library under
 #                     /usr/local/Vircon32/v32tools/{include,library}/v32cc, the documentation in /usr/local/share/doc/v32cc
 #                     and the man pages in /usr/local/share/man (may need sudo; PREFIX, VROOT, MANDIR and DESTDIR can be set)
 #   make man-install / man-uninstall   only the man pages (into $(MANDIR), default $(PREFIX)/share/man)
 #   make uninstall / make sysuninstall   remove what the matching install put there
-#   make archive      zip the sources (without build products) to ../v32cc-project.zip
+#   make archive      clean, then zip the sources (without build products) to ../v32cc-project-YYYYMMDD.zip, YYYYMMDD being
+#                     the date part of the version (V32CC_VERSION), not today's date
 #
 # Layout:  src/ compiler sources   libc/ the C library (C, built by v32cc itself)
 #          inc/ headers (stock Vircon32, freestanding, inc/hosted for --hosted)
@@ -81,6 +86,9 @@ ARCH    := $(shell uname -m)
 # string, not a release number.
 #
 VERSION := $(shell sed -n 's/^\#define V32CC_VERSION "\(.*\)".*/\1/p' inc/v32cc.h)
+# The date part (YYYYMMDD) of VERSION names the project archive: `make archive` writes
+# ../v32cc-project-YYYYMMDD.zip ("20261126-dev" -> ../v32cc-project-20261126.zip)
+ARCHDATE := $(shell echo '$(VERSION)' | sed 's/^\([0-9]\{8\}\).*/\1/')
 
 # running the  tests must not  leave __pycache__ directories in  the tree
 # (the tests do not need them)
@@ -128,6 +136,21 @@ USRMAN  ?= $(HOME)/.local/share/man
 MAN1     = $(sort $(wildcard man/man1/*.1))
 MAN3     = $(sort $(wildcard man/man3/*.3))
 MANPAGES = $(MAN1) $(MAN3)
+# The translations of the section 1 pages (man/es/man1, man/fr/man1); the library pages stay English only.
+ES_MAN1  = $(sort $(wildcard man/es/man1/*.1))
+FR_MAN1  = $(sort $(wildcard man/fr/man1/*.1))
+
+# DEST_LANG (en, es or fr) chooses the language of the documentation `install` and `sysinstall` put down: the section 1
+# pages man/<lang>/man1/*.1 go into man1 under the usual names, and README.md / USAGE.md are installed from their
+# translation; whatever has no translation (yet) is installed in English.
+DEST_LANG ?= en
+ifeq ($(DEST_LANG),)
+DEST_LANG := en
+endif
+ifeq ($(filter en es fr,$(DEST_LANG)),)
+$(error DEST_LANG must be en, es or fr (not '$(DEST_LANG)'))
+endif
+MAN1_INST = $(foreach f,$(MAN1),$(or $(wildcard man/$(DEST_LANG)/man1/$(notdir $(f))),$(f)))
 
 # Python for the tests
 PYTHON  ?= python3
@@ -448,9 +471,9 @@ smoke: all
 man-install:
 	@if [ -n "$(strip $(MANPAGES))" ]; then \
 	   install -d "$(DESTDIR)$(MANDIR)/man1" "$(DESTDIR)$(MANDIR)/man3"; \
-	   for f in $(MAN1); do install -m 644 "$$f" "$(DESTDIR)$(MANDIR)/man1/"; done; \
+	   for f in $(MAN1_INST); do install -m 644 "$$f" "$(DESTDIR)$(MANDIR)/man1/"; done; \
 	   for f in $(MAN3); do install -m 644 "$$f" "$(DESTDIR)$(MANDIR)/man3/"; done; \
-	   echo "Installed $(words $(MANPAGES)) man pages in $(DESTDIR)$(MANDIR)"; \
+	   echo "Installed $(words $(MANPAGES)) man pages ($(DEST_LANG)) in $(DESTDIR)$(MANDIR)"; \
 	 fi
 
 man-uninstall:
@@ -527,7 +550,7 @@ install: all
 	 else d="$(HOME)/bin"; mkdir -p "$$d"; fi; \
 	 ln -sf "$(USRLIB)/bin/$(PROJ)" "$$d/$(PROJ)"; \
 	 echo "Installed $(PROJ): $(USRLIB), linked from $$d/$(PROJ)"
-	@$(MAKE) --no-print-directory man-install DESTDIR= MANDIR="$(USRMAN)"
+	@$(MAKE) --no-print-directory man-install DESTDIR= MANDIR="$(USRMAN)" DEST_LANG="$(DEST_LANG)"
 
 uninstall:
 	rm -f "$(HOME)/bin/bin.$(ARCH)/$(PROJ)" "$(HOME)/bin/$(PROJ)"
@@ -536,7 +559,8 @@ uninstall:
 
 # `make   sysinstall`:   the   compiler    to   $(SYSBIN),   headers   to
 # $(SYSINC),   library   archives   to   $(SYSLIBD),   documentation   to
-# $(PREFIX)/share/doc/v32cc, man pages to $(MANDIR). May need sudo.
+# $(PREFIX)/share/doc/v32cc, man pages to $(MANDIR). May need sudo. DEST_LANG=en|es|fr picks the language of the
+# documentation and the section 1 pages (above).
 #
 sysinstall: all
 	install -d "$(DESTDIR)$(SYSBIN)" "$(DESTDIR)$(SYSINC)" "$(DESTDIR)$(SYSLIBD)" \
@@ -545,7 +569,8 @@ sysinstall: all
 	cp -R inc/. "$(DESTDIR)$(SYSINC)/"
 	rm -f "$(DESTDIR)$(SYSINC)/v32cc.h"
 	install -m 644 $(LIBC_A) "$(DESTDIR)$(SYSLIBD)/"
-	install -m 644 README.md LICENSE CHANGES.md docs/*.md "$(DESTDIR)$(PREFIX)/share/doc/$(PROJ)/"
+	install -m 644 LICENSE "$(DESTDIR)$(PREFIX)/share/doc/$(PROJ)/"
+	sh scripts/install_docs.sh $(DEST_LANG) "$(DESTDIR)$(PREFIX)/share/doc/$(PROJ)"
 	@$(MAKE) --no-print-directory man-install
 	@echo "Installed $(PROJ) to $(SYSBIN); headers in $(SYSINC), libraries in $(SYSLIBD)"
 
@@ -555,34 +580,64 @@ sysuninstall: man-uninstall
 
 # ---- housekeeping ----------------------------------------------------------
 
-V     ?= $(shell date +%Y%m%d)-dev
-VDATE ?= $(shell date +%Y-%m-%d)
+# The date stamped into the man pages: today's, or VDATE=YYYY-MM-DD. English pages carry "Month d, yyyy"; the
+# translations carry it in their language (month names from a table, so the build does not depend on installed locales).
+VDATE   ?= $(shell date +%Y-%m-%d)
+MAN_Y   := $(shell echo '$(VDATE)' | cut -d- -f1)
+MAN_M   := $(shell echo '$(VDATE)' | cut -d- -f2 | sed 's/^0//')
+MAN_D   := $(shell echo '$(VDATE)' | cut -d- -f3 | sed 's/^0//')
+MANDATE    := $(word $(MAN_M),January February March April May June July August September October November December) $(MAN_D), $(MAN_Y)
+MANDATE_ES := $(MAN_D) de $(word $(MAN_M),enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre) de $(MAN_Y)
+MANDATE_FR := $(if $(filter 1,$(MAN_D)),1er,$(MAN_D)) $(word $(MAN_M),janvier février mars avril mai juin juillet août septembre octobre novembre décembre) $(MAN_Y)
+
+# `make version` reads the version from inc/v32cc.h, the single source, and stamps it into every other place that
+# names it. `make version VERSION=20261126-dev` (V=... is the old spelling) first writes the new one into inc/v32cc.h; then the same: the .TH line of each
+# man page (English, man/es and man/fr, with the date in the page's language), the sentences of README.md,
+# README.es.md, README.fr.md, NOTES.md and CHANGES.md that name it. Rebuild afterwards so the binary picks it up.
+# (VERSION is also the Makefile's own variable, read from the header above; on the command line it overrides that.)
+ifeq ($(origin VERSION),command line)
+NEWVER := $(VERSION)
+else ifeq ($(origin V),command line)
+NEWVER := $(V)
+override VERSION := $(V)
+else
+NEWVER := $(VERSION)
+endif
 
 # portable in-place edit: 'sed -i.bak' works on both GNU and BSD (macOS) sed
 version:
-	@sed -i.bak 's/^\(#define V32CC_VERSION \)"[^"]*"/\1"$(V)"/' inc/v32cc.h
-	@sed -i.bak '1s/^\(\.TH [^"]*\)"[^"]*" "v32cc [^"]*"/\1"$(VDATE)" "v32cc $(V)"/' $(MANPAGES)
-	@sed -i.bak '/`v32cc --version` prints/s/prints `[^`]*`/prints `$(V)`/' README.md
-	@sed -i.bak '/The version string is/s/is `[^`]*`/is `$(V)`/' NOTES.md
-	@sed -i.bak '/V32CC_VERSION. in .inc\/v32cc.h.) is/s/) is `[^`]*`/) is `$(V)`/' CHANGES.md
-	@rm -f inc/v32cc.h.bak $(addsuffix .bak,$(MANPAGES)) README.md.bak NOTES.md.bak CHANGES.md.bak
-	@echo $(V)
+ifneq ($(NEWVER),)
+	@sed -i.bak 's/^\(#define V32CC_VERSION \)"[^"]*"/\1"$(NEWVER)"/' inc/v32cc.h && rm -f inc/v32cc.h.bak
+	@for f in $(MAN1) $(MAN3) $(ES_MAN1) $(FR_MAN1); do \
+	    grep -q '^\.TH .* "v32cc [^"]*"' "$$f" || continue; \
+	    case "$$f" in man/es/*) d='$(MANDATE_ES)' ;; man/fr/*) d='$(MANDATE_FR)' ;; *) d='$(MANDATE)' ;; esac; \
+	    sed "s/^\(\.TH [^ ]* [^ ]*\) \"[^\"]*\" \"v32cc [^\"]*\"/\1 \"$$d\" \"v32cc $(NEWVER)\"/" "$$f" > "$$f.tmp" || exit 1; \
+	    mv "$$f.tmp" "$$f"; \
+	done
+	@for f in README.md README.es.md README.fr.md; do \
+	    [ -f "$$f" ] || continue; \
+	    sed '/v32cc --version/s/`[0-9]\{8\}-[A-Za-z0-9._]*`/`$(NEWVER)`/' "$$f" > "$$f.tmp" && mv "$$f.tmp" "$$f"; \
+	done
+	@sed -i.bak '/The version string is/s/is `[^`]*`/is `$(NEWVER)`/' NOTES.md && rm -f NOTES.md.bak
+	@sed -i.bak '/V32CC_VERSION. in .inc\/v32cc.h.) is/s/) is `[^`]*`/) is `$(NEWVER)`/' CHANGES.md && rm -f CHANGES.md.bak
+endif
+	@echo "v32cc $(VERSION) ($(MANDATE))"
 
 showversion:
 	@echo $(VERSION)
 
 clean:
-	@rm -rvf $(BUILD) $(BIN) .*.sw[op] *~ core
+	@rm -rvf $(BUILD) $(BIN) .*.sw[op] *~ core *.zip *.patch ../$(PROJ)-project.zip ../$(PROJ)-project-*.zip
 	@find . -name __pycache__ -type d -prune -exec rm -rf {} +
 
-# The  sources only:  no  build products  (build/,  bin/), no  bytecodee.
-# caches, no editor leftovers, no  earlier archiv man/ is included withe.
-# everything else that is in the tre                                   e.
+# The sources only: no build products (build/, bin/), no bytecode caches, no editor leftovers, no earlier archives,
+# no .git. The dotfiles that belong to the repository (.github/, .gitignore, .gitattributes) are included.
+# The name carries the date part of the version (V32CC_VERSION), e.g. ../v32cc-project-20261126.zip.
 #
-archive:
-	@rm -f ../$(PROJ)-project.zip
-	zip -r ../$(PROJ)-project.zip . -x '.git/*' 'build/*' 'bin/*' '__pycache__/*' '*/__pycache__/*' '*.pyc' '*.zip' \
-	    '*.patch' '*~' '.*.sw[op]' '*.o' '*.d'
+archive: clean
+	zip -r ../$(PROJ)-project-$(ARCHDATE).zip . -x '.git/*' 'build/*' 'bin/*' 'build-*/*' 'bin-*/*' '__pycache__/*' '*/__pycache__/*' \
+	    '*.pyc' '*.zip' '*.patch' '*~' '.*.sw[op]' '*.o' '*.d'
+	@echo "wrote ../$(PROJ)-project-$(ARCHDATE).zip"
 
 .PHONY: covtest FORCE all compiler stages driver stagetest hintstest debugtest optexec libc debug vrun check test selfhost memtest molay card \
         difftest realcheck smoke mancheck man-install man-uninstall version showversion install uninstall sysinstall sysuninstall clean archive

@@ -1,5 +1,7 @@
 # v32cc
 
+**English** | [Español](README.es.md) | [Français](README.fr.md) <!-- langlinks -->
+
 A C compiler for the [Vircon32](https://www.vircon32.com) fantasy console, written in C. It takes the place of the stock
 `compile` tool: it reads the Vircon32 C dialect the stock compiler reads, and much more of standard C beyond it, and writes
 assembly for `v32as` or for the stock `assemble`. Programs written for the stock compiler build unchanged, with the stock
@@ -8,7 +10,7 @@ headers.
 **User guide:** [docs/USAGE.md](docs/USAGE.md): installing, a first cartridge, multi-file projects, cartridge hints, the C
 library, debugging, and porting from the stock compiler. **Every option:** `man v32cc` ([man/man1/v32cc.1](man/man1/v32cc.1)).
 
-`v32cc --version` prints `20261125-dev`. The version is defined once, as `V32CC_VERSION` in `inc/v32cc.h`; `make version V=...`
+`v32cc --version` prints `20261126-dev`. The version is defined once, as `V32CC_VERSION` in `inc/v32cc.h`; `make version VERSION=...`
 stamps it into the man pages and these documents.
 
 ---
@@ -64,6 +66,9 @@ cmake -S . -B build-cmake && cmake --build build-cmake      # the same with CMak
 ```
 
 The Makefile's header comment lists every target; `PREFIX`, `VROOT`, `MANDIR` and `DESTDIR` can be set for packaging.
+`DEST_LANG=en|es|fr` (default `en`) chooses the language of the documents and of the section 1 man pages that `make install` and
+`make sysinstall` install, under their usual names: `make sysinstall DEST_LANG=es`. What has no translation is installed in English;
+the library pages (section 3) are English only.
 
 ### A first program
 
@@ -174,6 +179,8 @@ all-in-one `v32cc`.
 `man/man1` holds the manual pages of the tools (`v32cc`, `v32cpp`, `v32cc1`, `v32ld`) and `man/man3` those of the library
 and the Vircon32 headers. Read one in the tree with `man -l man/man1/v32cc.1`; `make man-install` (or `make install`, which
 uses `~/.local/share/man`, or `make sysinstall`, which uses `$(PREFIX)/share/man`) installs them; `make mancheck` lints them.
+The section 1 pages are also in Spanish (`man/es/man1`) and French (`man/fr/man1`); `make install DEST_LANG=es` installs those under
+the usual names.
 
 ## Tests
 
@@ -205,14 +212,18 @@ Raspberry Pi) and, when they succeed, OpenBSD and Haiku. Every native build runs
 and must write byte-for-byte the same output as the Linux build. A `release` run makes a draft release with the zips,
 `SHA256SUMS.txt` and the text of `.github/release-notes.md`. `.github/workflows/ci.yml` runs the cheap checks on every push.
 
-To cut a release: `make version V=YYYYMMDD` (no `-dev`), add the entry to CHANGES.md, commit, run the workflow with
-`build_type: release`, review the draft, publish; then `make version V=<next>-dev`.
+To cut a release: `make version VERSION=YYYYMMDD` (no `-dev`; `V=` still works), add the entry to CHANGES.md, commit, run the
+workflow with `build_type: release`, review the draft, publish; then `make version VERSION=<next>-dev`. `make version` alone re-stamps the
+header's current version everywhere. `make archive` (which cleans first) writes the sources to `../v32cc-project-YYYYMMDD.zip`, the date being the one in
+the version.
 
 ## More documentation
 
 * [docs/USAGE.md](docs/USAGE.md): the user guide.
 * [docs/DESIGN.md](docs/DESIGN.md): how the compiler works, the ABI, and the decisions behind it.
 * [docs/CONFORMANCE.md](docs/CONFORMANCE.md): what the language and library cover, and where they differ from the C standards and the stock tools.
+
+The README, `docs/USAGE.md` and the section 1 man pages (`man/man1`) are also in Spanish and French (`README.es.md`, `README.fr.md`, `docs/USAGE.es.md`, `docs/USAGE.fr.md`, `man/es/man1`, `man/fr/man1`). The other documents in `docs/` (design notes, conformance, formats) and the library man pages (section 3) are English only.
 * [docs/HINTS.md](docs/HINTS.md): `-O1` / `--emit-hints`, the `;@` comments that tell `v32opt` the calling convention, which frame words have their address taken, and which accesses are volatile; also what the source asks of the optimizer (`#pragma unroll` / `nounroll`, `inline`, `__attribute__((always_inline, hot, cold))`).
 * [docs/OBJECT-FORMAT.md](docs/OBJECT-FORMAT.md): objects, archives and how linking works.
 * [docs/TOOLS.md](docs/TOOLS.md): what v32cc needs from, and gives to, `v32as`, `v32sim`, `V32DOS`, `v32nix`, `v32lua`.

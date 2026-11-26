@@ -1,0 +1,285 @@
+'\" -*- coding: UTF-8 -*-
+.TH V32LD 1 "26 de noviembre de 2026" "v32cc 20261126-dev" "Manual de v32cc"
+.SH NOMBRE
+v32ld \- enlazador del compilador de C de Vircon32
+.SH SINOPSIS
+.B v32ld
+.RI [ opciones ]
+.IR archivo.v32o | archivo.v32a ...
+.br
+.B v32ld \-\-archive \-o
+.I lib.v32a
+.IR objeto.v32o ...
+.SH DESCRIPCIÓN
+.B v32ld
+es la última etapa de
+.BR v32cc (1)
+construida como un programa independiente.
+Lee objetos
+.RB ( .v32o ,
+escritos por
+.BR v32cc1 (1)
+o por
+.BR "v32cc \-c" )
+y archivos
+.RB ( .v32a ),
+los enlaza en un solo programa y escribe lenguaje ensamblador para
+.BR v32as (1)
+o para el
+.B assemble
+de serie.
+El ensamblador es el mismo que
+.BR v32cc (1)
+escribe para el mismo programa.
+.PP
+El enlazador conserva solo lo que es alcanzable desde la función de entrada
+.RB ( main ,
+o la indicada con
+.BR \-e ),
+el manejador de errores de una BIOS, las funciones marcadas con
+.BR "__attribute__((used))" ,
+y los nombres dados con
+.BR \-k .
+Un miembro de un archivo se enlaza solo si define un nombre que hace falta y que aún no está definido.
+Las definiciones que aparecen en cabeceras se enlazan una sola vez.
+Una referencia que sigue sin definirse es un error, salvo que se dé
+.BR \-\-allow\-undefined .
+Los archivos incrustados se leen ahora, desde la ruta registrada al compilar el objeto.
+El formato de los objetos y de los archivos está en docs/OBJECT\-FORMAT.md de la distribución de fuentes.
+.PP
+Las entradas deben ser objetos o archivos: un fuente en C se rechaza.
+Un objeto o un archivo puede leerse de la entrada estándar
+.RB ( \- ).
+Un archivo nombrado por un fichero se lee a través de su índice cuando lo tiene, de modo que solo se cargan los miembros que se enlazan.
+La salida va al fichero indicado por
+.BR \-o ,
+por defecto la primera entrada con la extensión
+.BR .asm ;
+.B \-o \-
+es la salida estándar.
+.PP
+Con
+.B \-\-archive
+empaqueta en cambio objetos en un archivo.
+.SH OPCIONES
+Una opción que pertenece solo a otra etapa se rechaza con un mensaje como
+.B "option '\-I' is not accepted by v32ld (it belongs to v32cpp or v32cc1)".
+.SS Salida
+.TP
+.BI \-o " archivo"
+Archivo de salida.
+.TP
+.B \-\-archive
+Empaqueta las entradas de objeto en un archivo nombrado por
+.BR \-o .
+Cada objeto se corta en las piezas que pueden enlazarse por separado, de modo que un programa que usa una función
+de una biblioteca enlaza esa función y lo que necesita.
+.TP
+.B \-\-standard, \-\-asm\-syntax=\fIsintaxis\fR
+La sintaxis de ensamblador que se escribe.
+Todos los objetos deben haberse compilado para la misma, salvo que un objeto en la sintaxis de serie
+se enlaza en cualquiera de las dos.
+.TP
+.B \-b
+Enlaza una BIOS: el programa debe definir
+.BR error_handler ,
+a la que llama el vector de errores del hardware.
+.TP
+.BI \-e " función"
+Función de entrada (por defecto
+.BR main ).
+.SS Selección de lo que se enlaza
+.TP
+.BI \-k " nombre"
+Conserva la definición de
+.I nombre
+aunque nada se refiera a ella.
+.TP
+.BI \-k " 'PREFIJO*'"
+Conserva toda definición cuyo nombre empiece por
+.IR PREFIJO ,
+también en los archivos.
+.TP
+.B \-\-keep\-data
+Conserva todas las variables globales.
+.TP
+.B \-\-allow\-undefined
+No falla ante símbolos indefinidos.
+.TP
+.B \-\-print\-kept
+Enumera en la salida estándar las funciones
+.RB ( F ),
+variables
+.RB ( V )
+y datos de solo lectura
+.RB ( R )
+que sobreviven, como líneas
+.B kind,name,address,words,cfile,cline
+tras la cabecera
+.BR "# v32cc symbols v1" .
+No con
+.BR "\-o \-" .
+.SS Disposición de la memoria
+.TP
+.BI \-\-data\-base " n"
+Primera dirección de RAM de las globales (por defecto 1).
+.TP
+.B \-\-data\-after\-text
+Coloca las globales después del programa, direccionadas como
+.BI __data_base+ N\fR;
+define
+.B __V32X_DATAWORDS
+para
+.BR "v32as \-\-v32x" .
+No puede combinarse con
+.BR \-\-data\-base .
+.TP
+.BI \-\-ffi\-c\-heap= palabras
+Comienza la salida con
+.BI ";;FFI_MAX_MEM " n
+.RB ( n
+= el valor de
+.BR __v32_data_end )
+y
+.BI ";;FFI_C_HEAP " palabras
+para la FFI de v32lua; véase
+.BR v32cc (1).
+.TP
+.B \-\-pic\-data
+Direcciona las globales como
+.BI __data_base+ N
+para que
+.B "v32as \-r"
+enumere las reubicaciones de datos.
+.TP
+.B \-\-asm\-objects
+Escribe líneas
+.B global
+y
+.B extern
+para enlazar con módulos de ensamblador escritos a mano (\fBv32as \-C\fR y
+.BR v32asld (1)).
+Implica
+.BR \-\-allow\-undefined .
+.TP
+.BI \-\-null " valor"
+Aceptada por todas las etapas; dé el valor usado al compilar.
+.TP
+.B \-\-freestanding
+Aceptada, para que las opciones dadas a las demás etapas puedan darse al enlace; sin efecto (el enlace no lee cabeceras).
+.TP
+.BI \-\-target\-compat= convención
+.B v32cxx
+(o
+.BR v32c++ )
+hace que el valor por defecto de
+.B \-\-null
+sea 0; el valor por defecto es
+.BR stock .
+.TP
+.B \-\-hosted, \-\-hosted\-libc=\fInombre\fR
+Enlaza la biblioteca de ISO C
+.RB ( libc.v32a ,
+.B libc\-std.v32a
+con
+.BR \-\-standard ,
+o
+.BI libc\- nombre .v32a
+para
+.BR \-\-hosted\-libc ),
+encontrada como se describe en ARCHIVOS en
+.BR v32cc (1),
+con
+.BR v32_main_exit .
+.SS Depuración e indicaciones
+.TP
+.B \-g
+Escribe los marcadores de depuración que llevan los objetos y, junto a la salida,
+.IB salida .debug
+y
+.IB salida .sym .
+Sin ella los marcadores se eliminan.
+No con
+.BR "\-o \-" .
+.TP
+.BR \-O1 ", " \-O2 ", " \-O3 ", " \-\-emit\-hints ", " \-\-no\-emit\-hints
+Escribe la línea de cabecera de indicaciones.
+.TP
+.BR \-\-yield\-points ", " \-\-yield\-fn= ", " \-\-yield\-deadline= ", " \-\-embed\-paths= \fImodo\fR
+Aceptadas; \fB\-\-embed\-paths\fR decide cómo se nombran los archivos de datos en la salida.
+Las propias comprobaciones de cesión se generan al compilar el código, así que dé
+.B \-\-yield\-points
+a
+.BR v32cc1 .
+.SS Empaquetado
+.TP
+.BI \-\-rom\-xml " archivo"
+Escribe una definición de ROM para
+.BR packrom ;
+véase
+.BR v32cc (1).
+.TP
+.B \-\-rom\-xml\-ext
+Nombra los recursos convertidos con la ruta de la fuente cambiando la extensión.
+.TP
+.BR \-\-build\-scripts [= \fIformatos\fR "], " \-\-no\-build\-scripts ", " \-\-build\-script\-dir= \fIdir\fR ", " \-\-assembler= \fIorden\fR
+Scripts de compilación del programa, como en
+.BR v32cc (1).
+Nombran a
+.B v32ld
+como compilador, de modo que
+el driver por etapas
+.RB ( v32cc\-driver )
+los rechaza.
+.SS General
+.TP
+.B \-w, \-W\fItipo\fR, \-Wno\-\fItipo\fR, \-Wall, \-Wextra, \-Werror, \-Werror=\fItipo\fR, \-\-warn\-error[=\fIlista\fR], \-\-list\-warnings
+Control de avisos.
+.TP
+.B \-v
+Imprime cada miembro de archivo según se enlaza.
+.TP
+.B \-\-stats
+Imprime el uso de memoria al salir, por la salida de error estándar.
+.TP
+.B \-\-help, \-\-version
+Imprime el uso o la versión y termina.
+.PP
+.BR \-s ,
+.B \-S
+y
+.B \-\-debugmode
+se aceptan y se ignoran, y también
+.BR \-pthread ,
+.BR \-lpthread ,
+.B \-lm
+y
+.BR \-lc .
+.SH ESTADO DE SALIDA
+0 si tiene éxito, 1 ante un error: una entrada ilegible, un fuente dado en lugar de un objeto, una discrepancia entre una declaración y una definición,
+una definición indefinida o duplicada, o un fallo de escritura.
+No se deja ningún archivo de salida ante un error hallado al generar el programa.
+.SH EJEMPLOS
+.RS
+.EX
+v32cc1 \-c x.i \-o x.v32o
+v32ld \-o x.asm x.v32o
+v32ld \-\-hosted \-o prog.asm main.v32o util.v32o
+v32ld \-\-archive \-o libutil.v32a util.v32o
+.EE
+.RE
+.PP
+Los objetos son archivos, no un flujo:
+.RS
+.EX
+v32cpp \-E x.c | v32cc1 \-c \- \-o x.v32o
+v32ld \-o x.asm x.v32o libutil.v32a
+.EE
+.RE
+.SH VÉASE TAMBIÉN
+.BR v32cc (1),
+.BR v32cpp (1),
+.BR v32cc1 (1),
+.BR v32as (1),
+.BR v32asld (1)
+(ambas del proyecto aparte v32as)

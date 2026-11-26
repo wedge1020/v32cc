@@ -33,8 +33,10 @@ jobs:
   # one place it is written: '#define V32CC_VERSION "..."' in inc/v32cc.h
   # (the line itself is parsed, anchored, as the Makefile does). It also
   # checks that `make version` has stamped that version into every man
-  # page (.TH line), README.md, NOTES.md and CHANGES.md: a mismatch is a
-  # warning on test builds and an error on release builds.
+  # page (.TH line, English and the Spanish and French translations),
+  # the READMEs (README.md, README.es.md, README.fr.md), NOTES.md and
+  # CHANGES.md: a mismatch is a warning on test builds and an error on
+  # release builds.
   version:
     name: Read Version
     runs-on: ubuntu-latest
@@ -64,20 +66,35 @@ jobs:
 
           if [ "${{ inputs.build_type }}" = "release" ]; then LEVEL=error; else LEVEL=warning; fi
           STALE=0
-          for page in man/man1/*.1 man/man3/*.3; do
+          for page in man/man1/*.1 man/man3/*.3 man/es/man1/*.1 man/fr/man1/*.1; do
             [ -f "$page" ] || continue
-            if ! head -n 1 "$page" | grep -q "^\.TH .*\"${{ env.PROJECT_NAME }} $VERSION\""; then
-              echo "::$LEVEL file=$page::$page is not stamped with $VERSION (run 'make version V=$VERSION')"
+            if ! grep -q "^\.TH .*\"${{ env.PROJECT_NAME }} $VERSION\"" "$page"; then
+              echo "::$LEVEL file=$page::$page is not stamped with $VERSION (run 'make version VERSION=$VERSION')"
               STALE=1
             fi
           done
-          for doc in README.md NOTES.md CHANGES.md; do
+          for doc in README.md README.es.md README.fr.md NOTES.md CHANGES.md; do
+            [ -f "$doc" ] || continue
             if ! grep -q "\`$VERSION\`" "$doc"; then
-              echo "::$LEVEL file=$doc::$doc does not name $VERSION (run 'make version V=$VERSION')"
+              echo "::$LEVEL file=$doc::$doc does not name $VERSION (run 'make version VERSION=$VERSION')"
               STALE=1
             fi
           done
           if [ "$STALE" = 1 ] && [ "$LEVEL" = error ]; then exit 1; fi
+
+      # The translations are separate files: say so when one is missing
+      # (a warning only: the zips are built with whatever is there).
+      - name: Check the Translations
+        shell: bash
+        run: |
+          for f in README.es.md README.fr.md docs/USAGE.es.md docs/USAGE.fr.md \
+                   man/es/man1/v32cc.1 man/es/man1/v32cc1.1 man/es/man1/v32cpp.1 man/es/man1/v32ld.1 \
+                   man/fr/man1/v32cc.1 man/fr/man1/v32cc1.1 man/fr/man1/v32cpp.1 man/fr/man1/v32ld.1; do
+            [ -f "$f" ] || echo "::warning file=$f::$f is missing (translation not committed?)"
+          done
+          for f in scripts/smoke_test.sh man/man1/v32cc.1 LICENSE; do
+            [ -f "$f" ] || { echo "::error file=$f::$f is missing from the repository (is it committed?)"; exit 1; }
+          done
 
       # A release run needs the release text; stop here, before the build
       # matrix starts, rather than when the release job looks for it.
@@ -334,9 +351,12 @@ jobs:
       #                              the stock vircon32/ ones; v32cc finds
       #                              them here, next to itself
       #     library/v32cc/libc*.v32a the four C libraries
-      #     docs/v32cc/              README, USAGE, CHANGES, NOTES, docs/*.md
-      #                              (beside README so its links work)
-      #     docs/v32cc/man/man{1,3}  the manual pages
+      #     docs/v32cc/              README.md, README.es.md, README.fr.md,
+      #                              CHANGES, NOTES
+      #     docs/v32cc/docs/         docs/*.md: USAGE (and USAGE.es.md,
+      #                              USAGE.fr.md) and the design documents
+      #     docs/v32cc/man/man{1,3}  the manual pages (English)
+      #     docs/v32cc/man/{es,fr}/man1  the Spanish and French man1 pages
       #     LICENSE
       - name: Create Zip Archive
         run: |
@@ -353,16 +373,19 @@ jobs:
           PKG=package
           DOCS="$PKG/docs/$P"
           rm -rf "$PKG"
-          mkdir -p "$PKG/include/$P" "$PKG/library/$P" "$DOCS/docs" "$DOCS/man/man1" "$DOCS/man/man3"
+          mkdir -p "$PKG/include/$P" "$PKG/library/$P" "$DOCS/docs" "$DOCS/man/man1" "$DOCS/man/man3" "$DOCS/man/es/man1" "$DOCS/man/fr/man1"
           cp bin/$P bin/$P.exe "$PKG/" 2>/dev/null || true
           ls "$PKG"/$P* >/dev/null 2>&1 || { echo "::error::no compiler binary was packaged"; exit 1; }
           cp -R inc/. "$PKG/include/$P/"
           rm -f "$PKG/include/$P/$P.h"
           cp bin/lib/libc*.v32a "$PKG/library/$P/"
-          cp README.md CHANGES.md NOTES.md "$DOCS/"
+          cp README*.md CHANGES.md NOTES.md "$DOCS/"
           cp docs/*.md "$DOCS/docs/"
           cp man/man1/*.1 "$DOCS/man/man1/"
           cp man/man3/*.3 "$DOCS/man/man3/"
+          for l in es fr; do
+            cp man/$l/man1/*.1 "$DOCS/man/$l/man1/" 2>/dev/null || true
+          done
           cp LICENSE "$PKG/"
 
           [ "$(ls "$PKG/library/$P"/libc*.v32a | wc -l)" -eq 4 ] || { echo "::error::expected four C library archives"; exit 1; }

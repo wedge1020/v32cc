@@ -1,0 +1,204 @@
+'\" -*- coding: UTF-8 -*-
+.TH V32CC1 1 "26 novembre 2026" "v32cc 20261126-dev" "Manuel de v32cc"
+.SH NOM
+v32cc1 \- partie avant et générateur de code du compilateur C de Vircon32
+.SH SYNOPSIS
+.B v32cc1
+.RI [ options ]
+.IR fichier ...
+.SH DESCRIPTION
+.B v32cc1
+est la deuxième étape de
+.BR v32cc (1)
+construite comme un programme à part entière.
+Il lit du texte C déjà prétraité (la sortie de
+.BR v32cpp (1),
+ou
+.B \-
+pour l'entrée standard), l'analyse, génère le code et écrit un objet
+.RB ( .v32o )
+par entrée.
+Il n'a pas de préprocesseur :
+.B \-c
+est implicite.
+Il lit les marqueurs de ligne qu'écrit
+.BR v32cpp (1),
+de sorte que les diagnostics, les informations de débogage, la règle des définitions en double
+dans les en-têtes et la recherche des fichiers
+.B embedded
+désignent le fichier et la ligne d'origine, ainsi que les lignes
+.B #pragma v32cc
+qui transportent les fichiers
+.B #texture
+et
+.B #sound
+et les pragmas de boucle.
+Les colonnes dans un diagnostic sont celles du texte développé.
+.PP
+Les objets sont liés par
+.BR v32ld (1),
+ou par
+.BR v32cc (1)
+lui-même.
+Le format est décrit dans docs/OBJECT\-FORMAT.md dans la distribution des sources.
+.PP
+L'objet que
+.B v32cc1
+écrit à partir de la sortie de
+.B v32cpp
+est, octet pour octet, celui qu'écrit
+.BR "v32cc \-c" .
+.SH OPTIONS
+Une option qui appartient uniquement à une autre étape est refusée avec un message tel que
+.B "option '\-D' is not accepted by v32cc1 (it belongs to v32cpp)".
+.SS Entrée et sortie
+.TP
+.BI \-o " fichier"
+Objet de sortie.
+.B \-o \-
+désigne la sortie standard.
+Par défaut, c'est l'entrée dont l'extension est remplacée par
+.BR .v32o ,
+et la sortie standard si l'entrée est
+.BR \- .
+Ne peut pas être utilisée avec plusieurs entrées.
+.TP
+.B \-c
+Accepté ; implicite.
+.SS Dialecte
+.TP
+.B \-\-hosted, \-\-hosted\-libc=\fInom\fR
+Les pointeurs nuls valent 0 (\fBNULL\fR est une macro définie par
+.BR v32cpp ,
+donnez donc la même option là-bas).
+La bibliothèque elle-même est choisie à l'édition de liens.
+.TP
+.BI \-\-null " valeur"
+La valeur d'un pointeur nul (\-1 par défaut).
+Donnez la même valeur à
+.BR v32cpp .
+.TP
+.BI \-\-target\-compat= convention
+.B v32cxx
+fait du pointeur nul 0.
+.TP
+.B \-\-standard, \-\-asm\-syntax=\fIsyntaxe\fR
+Écrit le code dans la syntaxe de l'assembleur officiel, ou (\fBenhanced\fR, le défaut) dans celle de
+.BR v32as (1).
+Le choix est enregistré dans l'objet ; un objet enrichi ne peut pas être lié dans un programme standard.
+.TP
+.BI \-I " rép"
+Répertoire où sont cherchés les fichiers
+.BR embedded ,
+après le répertoire du fichier qui les nomme.
+.TP
+.B \-MD, \-MMD, \-MF \fIfichier\fR, \-MT \fIcible\fR
+Écrit une règle de dépendances nommant l'entrée ainsi que les fichiers
+.B embedded
+et
+.B #embed
+que
+.B v32cc1
+a lus lui-même (le fichier par défaut est l'objet avec l'extension
+.BR .d ).
+Les en-têtes sont l'affaire de
+.BR v32cpp .
+.TP
+.B \-\-nostdinc
+Ne cherche pas dans les répertoires d'inclusion propres au compilateur (pour les fichiers de données).
+.TP
+.B \-\-freestanding
+Ne cherche pas dans le répertoire des en-têtes Vircon32 officiels (pour les fichiers de données, comme
+.BR \-\-nostdinc ).
+Donnez la même option à
+.BR v32cpp (1).
+.SS Débogage, indications, ordonnanceur
+.TP
+.B \-g
+Stocke les lignes de source et les variables dans l'objet, sous forme de marqueurs
+.B ;@src
+et
+.BR ;@var .
+Une édition de liens avec
+.B \-g
+(voir
+.BR v32ld (1))
+les écrit ; une édition de liens sans lui les supprime.
+.TP
+.BR \-O1 ", " \-O2 ", " \-O3 ", " \-\-emit\-hints ", " \-\-no\-emit\-hints
+Écrit, pour chaque fonction, les commentaires d'indications
+.B ;@
+destinés à
+.BR v32opt .
+.B \-O1
+et au-delà impliquent
+.BR \-\-emit\-hints " ;"
+le code est le même à chaque niveau.
+Donnez aussi l'option à l'édition de liens, qui écrit la ligne d'en-tête.
+.TP
+.BR \-\-yield\-points [= \fIN\fR "], " \-\-yield\-fn= \fInom\fR ", " \-\-yield\-deadline= \fInom\fR
+Insère des contrôles pour l'ordonnanceur ; voir
+.BR v32cc (1).
+Les contrôles sont dans l'objet.
+.TP
+.BI \-\-embed\-paths= mode
+Comment les fichiers de données sont nommés dans l'assembleur : auto, absolute, relative ou name.
+.TP
+.B \-b
+Compile pour un BIOS.
+.TP
+.BI \-e " fonction"
+Fonction d'entrée.
+.PP
+Ces deux options sont des propriétés du programme entier et comptent lorsque le programme est lié ;
+elles sont acceptées ici.
+.SS Général
+.TP
+.B \-w, \-W\fIcatégorie\fR, \-Wno\-\fIcatégorie\fR, \-Wall, \-Wextra, \-Werror, \-Werror=\fIcatégorie\fR, \-\-warn\-error[=\fIliste\fR], \-\-list\-warnings
+Contrôle des avertissements, comme pour
+.BR v32cc (1).
+.TP
+.B \-v
+Affiche chaque entrée au moment où elle est compilée.
+.TP
+.B \-\-stats
+Affiche l'utilisation de la mémoire à la sortie, sur la sortie d'erreur standard.
+.TP
+.B \-\-help, \-\-version
+Affiche l'aide d'utilisation ou la version, puis quitte.
+.PP
+.B \-s
+.B \-S
+et
+.B \-\-debugmode
+sont acceptés et ignorés, de même que
+.BR \-pthread ,
+.BR \-lpthread ,
+.B \-lm
+et
+.BR \-lc .
+.SH CODE DE SORTIE
+0 en cas de succès, 1 si une erreur a été signalée.
+Aucun objet n'est laissé derrière lorsque la génération de code échoue.
+.SH EXEMPLES
+.RS
+.EX
+v32cpp \-E x.c | v32cc1 \-c \- \-o x.v32o
+v32cpp x.c > x.i
+v32cc1 x.i
+.EE
+.RE
+.PP
+La deuxième forme écrit x.v32o.
+L'édition de liens est alors
+.RS
+.EX
+v32ld \-o x.asm x.v32o
+.EE
+.RE
+.SH VOIR AUSSI
+.BR v32cc (1),
+.BR v32cpp (1),
+.BR v32ld (1),
+.BR v32as (1)
+(du projet v32as, distinct)

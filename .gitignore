@@ -64,3 +64,10 @@ dkms.conf
 /build/
 /bin/
 /build-cmake/
+/build-clang/
+/bin-clang/
+/reference/
+
+# archives and patches made by `make archive` and by hand
+*.zip
+*.patch

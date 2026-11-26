@@ -2,8 +2,27 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261125-dev`. The first release will be cut from the entry below
-(`make version V=YYYYMMDD` stamps it).
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261126-dev`. The first release will be cut from the entry below
+(`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-11-26 (version `20261126-dev`; release preparation, continued)
+
+- **Translations.** README.es.md / README.fr.md, docs/USAGE.es.md / USAGE.fr.md and the section 1 man pages in `man/es/man1` and
+  `man/fr/man1` (v32cc, v32cc1, v32cpp, v32ld); the language-links line is at the top of the READMEs. The design documents and the
+  library pages (section 3) stay English only.
+- **`DEST_LANG=en|es|fr`** (default `en`) for `make install` / `make sysinstall`: the documents (new `scripts/install_docs.sh`) and
+  the section 1 man pages are installed in that language under their usual names, in English where a translation is missing. CMake
+  installs the translated documents and `man/{es,fr}/man1` into `<manroot>/{es,fr}/man1`.
+- **`make version`** takes `VERSION=` (`V=` still works) and `VDATE=`; with neither it reads the version from `inc/v32cc.h` and stamps that one. It stamps the `.TH`
+  line of every man page, translations included, with the date in the page's language ("November 26, 2026", "26 de noviembre de
+  2026", "26 novembre 2026"), and the version sentence of README.md / README.es.md / README.fr.md, NOTES.md and CHANGES.md.
+- **`make archive`** cleans first and writes `../v32cc-project-YYYYMMDD.zip` (the date of `V32CC_VERSION`, not of the day); `make
+  clean` also removes `*.zip`, `*.patch` and older `../v32cc-project*.zip`. `.gitignore` ignores `*.zip`, `*.patch`, `build-clang/`,
+  `bin-clang/` and `reference/`.
+- **Release workflow**: the version job also checks the translated man pages and READMEs and the required files; the zips carry the
+  translated READMEs, USAGE and man pages (`docs/v32cc/`, `docs/v32cc/es/man1`, `docs/v32cc/fr/man1`). `.github/release-notes.md`
+  brought up to date.
+- Version `20261126-dev`.
 
 ## 2026-11-25 (version `20261125-dev`; release preparation)
 

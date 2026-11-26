@@ -75,6 +75,9 @@ make install         # into ~/.local/lib/v32cc, a link in ~/bin, man pages in ~/
 make sysinstall      # system-wide, may need sudo: /usr/local/bin, /usr/local/Vircon32/v32tools/..., docs and man pages
 ```
 
+`make sysinstall DEST_LANG=es` (or `fr`; the default is `en`) installs the documents and the section 1 man pages in Spanish (or French) under their
+usual names; whatever is not translated is installed in English.
+
 `make sysinstall PREFIX=/opt` (or `VROOT=`, `MANDIR=`, `DESTDIR=`) changes the places; the header and library directories are compiled into the
 binary as a fallback, so the Makefile rebuilds it when they change. A clean `make` takes a few seconds.
 

@@ -411,10 +411,20 @@ endif()
 if(V32CC_MAN3)
     install(FILES ${V32CC_MAN3} DESTINATION "${V32CC_INSTALL_MANROOT}/man3" COMPONENT documentation)
 endif()
+# the Spanish and French section 1 pages, in the manual root's per-language trees (man/es/man1, man/fr/man1); the
+# library pages (section 3) are English only
+foreach(lang es fr)
+    file(GLOB V32CC_MAN1_${lang} CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/man/${lang}/man1/*.1")
+    if(V32CC_MAN1_${lang})
+        install(FILES ${V32CC_MAN1_${lang}} DESTINATION "${V32CC_INSTALL_MANROOT}/${lang}/man1" COMPONENT documentation)
+    endif()
+endforeach()
 
 if(V32CC_INSTALL_DOCDIR)
+    # docs/*.md includes the translations (USAGE.es.md, USAGE.fr.md) when they exist, README.*.md likewise
     file(GLOB V32CC_DOC_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/docs/*.md")
-    install(FILES README.md LICENSE CHANGES.md ${V32CC_DOC_FILES}
+    file(GLOB V32CC_README_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/README*.md")
+    install(FILES ${V32CC_README_FILES} LICENSE CHANGES.md ${V32CC_DOC_FILES}
             DESTINATION "${V32CC_INSTALL_DOCDIR}"
             COMPONENT documentation)
 endif()
