@@ -181,7 +181,7 @@ v32orun --bios StandardBios.v32 --cart hello.v32 -f 700 -g | grep 'pt=(100,100)'
 (`reg=72` es `H`; la pantalla de arranque de la BIOS dura los primeros 250 fotogramas.)
 
 Otras opciones que conviene conocer desde el primer día: `-o` da nombre a la salida (por defecto: la primera entrada con
-`.asm`; `-o -` es la salida estándar); `-b` construye una BIOS en lugar de un cartucho (hay que definir `error_handler()`);
+`.asm`; `-o -` es la salida estándar; una carpeta que falte en la ruta se crea, así que `-o obj/game.asm` funciona en un árbol recién creado, igual que `--rom-xml`, `-MF` y los demás archivos de salida); `-b` construye una BIOS en lugar de un cartucho (hay que definir `error_handler()`);
 `-E` solo preprocesa; `-v` nombra cada entrada al compilarla; `--stats` imprime tamaños y uso de memoria; `--help` lo
 enumera todo.
 

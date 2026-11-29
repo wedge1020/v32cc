@@ -561,7 +561,7 @@ static void pull_archive_members(Vec *progs, Vec *archives)
 /* optimized: the twin for the v32opt build -- binary NAMEOpt.vbin, title "<title> [optimized]" */
 static void write_rom_xml(const char *xml_path, const char *output, int optimized)
 {
-    FILE *fp = fopen(xml_path, "wb");      /* LF on every host, like the other outputs */
+    FILE *fp = fopen_out(xml_path, "wb");      /* LF on every host, like the other outputs */
     char *vbin = replace_ext(output, "vbin");
     {
         /* packrom reads paths relative to the definition: a binary next to it is named without its directory */
@@ -799,7 +799,7 @@ static void pp_out_cleanup(void)
 /* -MD / -MF: a Makefile rule `target: every file that was read` (like gcc -MD; paths as the compiler opened them). */
 static void write_deps(const char *dep_path, const char *target, int skip_system, Vec *extra)
 {
-    FILE *fp = fopen(dep_path, "wb");
+    FILE *fp = fopen_out(dep_path, "wb");
     char *cwd = path_cwd();
     int i, col;
     if (!fp) {
@@ -886,7 +886,7 @@ static int same_file(const char *a, const char *b)
  * stream would break by writing every \n as \r\n.  Assembly is LF-only on every host, as the stock tools accept. */
 static FILE *open_output(const char *path)
 {
-    return !strcmp(path, "-") ? stdout : fopen(path, "wb");
+    return !strcmp(path, "-") ? stdout : fopen_out(path, "wb");
 }
 
 #if WITH_CC1 || WITH_LD

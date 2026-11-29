@@ -11,7 +11,7 @@ compilador de serie se compilan sin cambios, con las cabeceras de serie.
 indicaciones de cartucho, la biblioteca de C, depuración y portado desde el compilador de serie. **Todas las opciones:**
 `man v32cc` ([man/man1/v32cc.1](man/man1/v32cc.1)).
 
-`v32cc --version` imprime `20261126-dev`. La versión se define una sola vez, como `V32CC_VERSION` en `inc/v32cc.h`; `make version VERSION=...`
+`v32cc --version` imprime `20261128-dev`. La versión se define una sola vez, como `V32CC_VERSION` en `inc/v32cc.h`; `make version VERSION=...`
 la estampa en las páginas de manual y en estos documentos.
 
 Los demás documentos a los que enlaza este archivo (`docs/*.md`, `NOTES.md`, `CHANGES.md`) permanecen en inglés, igual que
@@ -90,7 +90,7 @@ v32cc a.v32o b.v32o libx.v32a -o game.asm
 
 Añada líneas `#title "My Game"` y `#texture "sprites.png"` al código fuente y `--rom-xml game.xml` a la línea de órdenes, y
 v32cc escribirá también la definición de ROM para `packrom` y los scripts `Make.sh` / `Make.bat` que construyen el
-cartucho completo. Véase [docs/USAGE.es.md](docs/USAGE.es.md).
+cartucho completo. Véase [docs/USAGE.es.md](docs/USAGE.es.md). Una carpeta que falte en la ruta de una salida (`-o obj/game.asm`, `--rom-xml out/game.xml`, `-MF`) se crea.
 
 ## En qué se diferencia v32cc del compilador de serie
 

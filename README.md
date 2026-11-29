@@ -10,7 +10,7 @@ headers.
 **User guide:** [docs/USAGE.md](docs/USAGE.md): installing, a first cartridge, multi-file projects, cartridge hints, the C
 library, debugging, and porting from the stock compiler. **Every option:** `man v32cc` ([man/man1/v32cc.1](man/man1/v32cc.1)).
 
-`v32cc --version` prints `20261126-dev`. The version is defined once, as `V32CC_VERSION` in `inc/v32cc.h`; `make version VERSION=...`
+`v32cc --version` prints `20261128-dev`. The version is defined once, as `V32CC_VERSION` in `inc/v32cc.h`; `make version VERSION=...`
 stamps it into the man pages and these documents.
 
 ---
@@ -85,7 +85,7 @@ v32cc a.v32o b.v32o libx.v32a -o game.asm
 
 Add `#title "My Game"` and `#texture "sprites.png"` lines to the source and `--rom-xml game.xml` to the command line, and
 v32cc also writes the ROM definition for `packrom` and `Make.sh` / `Make.bat` scripts that build the whole cartridge. See
-[docs/USAGE.md](docs/USAGE.md).
+[docs/USAGE.md](docs/USAGE.md). A folder missing in an output path (`-o obj/game.asm`, `--rom-xml out/game.xml`, `-MF`) is created.
 
 ## How v32cc differs from the stock compiler
 
@@ -191,6 +191,7 @@ tests/run.py ASSEMBLE VRUN V32CC WORKDIR      # self-checking programs: whole-pr
 V32_AS=bin/v32as ...                          # also builds everything in the enhanced syntax
 V32_SIM, V32_PACKROM, V32_BIOS ...            # also runs each test as a cartridge in v32sim
 tests/linkerr.py V32CC WORKDIR                # link diagnostics, ROM definition output
+tests/outdirs.py V32CC WORKDIR                # missing output folders are created
 tools/nixcheck.py --nix DIR --sdk DIR ...     # builds and tests v32nix with v32cc alone (python3 tools/nixcheck.py --help)
 tests/selfhost.py V32CC V32AS VRUN WORKDIR    # the compiler, built by itself, compiles its own sources on the console
 make realcheck [CS=DIR] [CORPUS=1]            # the stock compiler's own tests (and with CORPUS=1 the official and community games) through both compilers

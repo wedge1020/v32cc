@@ -24,7 +24,7 @@
 #define V32CC_HAVE_REALPATH 1
 #endif
 
-#define V32CC_VERSION "20261126-dev"
+#define V32CC_VERSION "20261128-dev"
 
 typedef struct Type Type;
 typedef struct Node Node;
@@ -133,6 +133,7 @@ void fatal_tok(Token *t, const char *fmt, ...);   /* does not return */
 void fatal(const char *fmt, ...);                 /* does not return */
 char *read_file(const char *path);                /* NULL if unreadable */
 int file_exists(const char *path);
+FILE *fopen_out(const char *path, const char *mode);   /* fopen for an output file; creates its missing folders */
 char *path_dir(const char *path);                 /* dirname, "." if none */
 char *path_join(const char *dir, const char *name);
 char *path_normalize(const char *path);

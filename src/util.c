@@ -4,6 +4,12 @@
 #ifdef __linux__
 #include <unistd.h>
 #endif
+#if defined(_WIN32)
+#include <direct.h>                            /* _mkdir (fopen_out) */
+#include <sys/stat.h>
+#elif !defined(__V32CC__)
+#include <sys/stat.h>                          /* mkdir (fopen_out) */
+#endif
 #if !defined(_WIN32) && !defined(__V32CC__)    /* path_case_fold: every POSIX host (Linux, macOS, the BSDs, Haiku) */
 #include <dirent.h>
 #include <strings.h>
@@ -837,6 +843,43 @@ int file_exists(const char *path)
         return 0;
     fclose(fp);
     return 1;
+}
+
+/* fopen for a file the compiler writes: when its folder does not exist, create it (and its missing parents) and try again,
+ * so that -o obj/game.v32o, -MF, --rom-xml ... work in a fresh tree without a mkdir first.  Any other failure (a plain file
+ * where a folder should be, no permission) is the plain fopen failure, errno intact.  On the console (v32cc built by
+ * v32cc) there are no folders to make and it is fopen. */
+FILE *fopen_out(const char *path, const char *mode)
+{
+    FILE *fp = fopen(path, mode);
+#ifndef __V32CC__
+    char *dir;
+    size_t n, i;
+    int saved = errno;
+    if (fp || errno != ENOENT || !path)
+        return fp;
+    n = strlen(path);
+    while (n > 0 && path[n - 1] != '/' && path[n - 1] != '\\')
+        n--;
+    if (n <= 1)
+        return NULL;
+    dir = xstrndup(path, (int)n);
+    for (i = 1; i < n; i++)             /* each prefix that ends at a separator, left to right (an existing one is fine) */
+        if ((dir[i] == '/' || dir[i] == '\\') && dir[i - 1] != ':' && dir[i - 1] != '/' && dir[i - 1] != '\\') {
+            char c = dir[i];
+            dir[i] = 0;
+#ifdef _WIN32
+            (void)_mkdir(dir);
+#else
+            (void)mkdir(dir, 0777);
+#endif
+            dir[i] = c;
+        }
+    fp = fopen(path, mode);
+    if (!fp && errno == ENOENT)
+        errno = saved;
+#endif
+    return fp;
 }
 
 /* Stock dialect on a host whose file names are case-sensitive: the file the name means on Windows, where the stock tools

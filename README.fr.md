@@ -12,7 +12,7 @@ fichiers, indications de cartouche, la bibliothèque C, débogage et portage dep
 options :** `man v32cc` ([man/fr/man1/v32cc.1](man/fr/man1/v32cc.1) en français, [man/man1/v32cc.1](man/man1/v32cc.1) en
 anglais).
 
-`v32cc --version` affiche `20261126-dev`. La version est définie une seule fois, sous le nom `V32CC_VERSION` dans
+`v32cc --version` affiche `20261128-dev`. La version est définie une seule fois, sous le nom `V32CC_VERSION` dans
 `inc/v32cc.h` ; `make version VERSION=...` l'inscrit dans les pages de manuel et dans ces documents.
 
 *Les liens vers `docs/USAGE.md` pointent ici vers la traduction française `docs/USAGE.fr.md` ; les autres documents
@@ -91,7 +91,7 @@ v32cc a.v32o b.v32o libx.v32a -o game.asm
 
 Ajoutez des lignes `#title "My Game"` et `#texture "sprites.png"` à la source et `--rom-xml game.xml` à la ligne de
 commande, et v32cc écrit aussi la définition de ROM pour `packrom` ainsi que des scripts `Make.sh` / `Make.bat` qui
-construisent toute la cartouche. Voir [docs/USAGE.fr.md](docs/USAGE.fr.md).
+construisent toute la cartouche. Voir [docs/USAGE.fr.md](docs/USAGE.fr.md). Un dossier manquant dans le chemin d'une sortie (`-o obj/game.asm`, `--rom-xml out/game.xml`, `-MF`) est créé.
 
 ## En quoi v32cc diffère du compilateur officiel
 

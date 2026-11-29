@@ -170,7 +170,7 @@ v32orun --bios StandardBios.v32 --cart hello.v32 -f 700 -g | grep 'pt=(100,100)'
 
 (`reg=72` is `H`; the BIOS start-up screen runs for the first 250 frames.)
 
-Other options to know on day one: `-o` names the output (default: the first input with `.asm`; `-o -` is standard output);
+Other options to know on day one: `-o` names the output (default: the first input with `.asm`; `-o -` is standard output; a missing folder in the path is created, so `-o obj/game.asm` works in a fresh tree, and so do `--rom-xml`, `-MF` and the other output files);
 `-b` builds a BIOS instead of a cartridge (you must define `error_handler()`); `-E` only preprocesses; `-v` names each input as it is compiled;
 `--stats` prints sizes and memory use; `--help` lists everything.
 

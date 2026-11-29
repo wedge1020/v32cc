@@ -2389,7 +2389,7 @@ static void symbols_to(Image *im, FILE *fp)
 static void write_symbols(Image *im, const char *asm_path)
 {
     char *path = xformat("%s.sym", asm_path);
-    FILE *fp = fopen(path, "wb");
+    FILE *fp = fopen_out(path, "wb");
     if (!fp)
         fatal("cannot open symbol file \"%s\"", path);
     symbols_to(im, fp);
@@ -2410,7 +2410,7 @@ void print_kept_symbols(Image *im)
 static void write_with_debug(char *s, FILE *fp, const char *asm_path, Image *im)
 {
     char *dbg_path = xformat("%s.debug", asm_path);
-    FILE *df = fopen(dbg_path, "wb");
+    FILE *df = fopen_out(dbg_path, "wb");
     const char *base = strrchr(asm_path, '/');
     Map names;
     char *pfile = NULL;                 /* the marker waiting for an instruction (NULL: none, or ";@src -") */

@@ -18,7 +18,7 @@
 #
 # Checking (the tests need python3; the ones marked * also need the stock `assemble` and the `vrun` tool, see below)
 #   make check        the cheap self-test, no console needed: stagetest hintstest debugtest, the link diagnostics
-#                     (tests/linkerr.py), tests/symlinks.py and mancheck
+#                     (tests/linkerr.py), tests/symlinks.py, tests/outdirs.py and mancheck
 #   make stagetest    check that the stages and the driver give the all-in-one's objects, assembly and diagnostics
 #   make hintstest    check the optimizer hints (-O1 / --emit-hints; docs/HINTS.md)
 #   make debugtest    check the -g markers (docs/DEBUG.md)
@@ -340,6 +340,7 @@ check: all stagetest hintstest debugtest mancheck covtest
 	@mkdir -p $(WORK)/linkerr
 	$(PYTHON) tests/linkerr.py $(V32CC) $(WORK)/linkerr
 	$(PYTHON) tests/symlinks.py $(V32CC) $(WORK)/symlinks
+	$(PYTHON) tests/outdirs.py $(V32CC) $(WORK)/outdirs
 
 # the stages  as a  pipeline: byte-identical  objects and  assembly, same
 # diagnostics (needs no assembler or console)

@@ -2,8 +2,23 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261126-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261128-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-11-28 (version `20261128-dev`; output folders)
+
+- **Missing output folders are created.** `-o obj/game.v32o` used to fail with `cannot open output file "obj/game.v32o"` in a
+  tree without `obj/`. Now every file v32cc and its stages write has its missing parent folders created first (`fopen_out()`
+  in `src/util.c`: `mkdir` on POSIX, `_mkdir` on Windows, then the open is retried): the output of `-c`, a link, `-E` and
+  `--archive` (`open_output`), `--rom-xml` and its `NAMEOpt.xml` twin, `-MD` / `-MF` dependency files (and the stage
+  drivers' final one), and the `.sym` and `.debug` side files. A path that cannot be a folder (a plain file in the way) fails as
+  before, with the same message and status. The build scripts' folder is not created. The console build (v32cc built by v32cc)
+  has no folders to make and is a plain `fopen`.
+- **Tests**: new `tests/outdirs.py` (part of `make check`, and a CTest test): fresh nested folders for `-c`, link, `-g`,
+  `--rom-xml`, `-MF`, `--archive`, `-E`, and `v32cc1` / `v32ld` when built; a plain file in the way still fails.
+- **Docs**: README (en/es/fr), docs/USAGE (en/es/fr) and the `-o` entry of the man pages of v32cc, v32cc1, v32cpp and v32ld
+  (en/es/fr) say that a missing output folder is created.
+- Version `20261128-dev`.
 
 ## 2026-11-26 (version `20261126-dev`; release preparation, continued)
 
