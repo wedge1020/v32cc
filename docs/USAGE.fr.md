@@ -202,7 +202,7 @@ w.c:8:25: warning: 'long long' is a 32-bit word on Vircon32 [-Wlong-long]
 Chaque avertissement a une catégorie : `-Wkind` / `-Wno-kind` l'active ou la désactive, `--warn-error` (tous) ou
 `--warn-error=kind,-kind` en transforment certains en erreurs, `-w` les fait tous taire, `--list-warnings` liste les
 catégories et celles qui sont désactivées par défaut. `-Wall` et `-Wextra` sont équivalents et activent les quatre catégories
-de contrôle ci-dessus.
+de contrôle ci-dessus et `tag-as-type` (une étiquette de struct utilisée comme nom de type, section 7).
 
 ---
 
@@ -386,6 +386,8 @@ int main( void )
 
 Les chemins des directives sont cherchés relativement au fichier qui inclut, puis dans les répertoires `-I`. Un `.png` ou `.wav` introuvable donne un avertissement (`-Wrom-hint`) qui nomme le chemin tel qu'il a été écrit et les dossiers
 consultés ; les scripts attendent alors le fichier là où le dossier du fichier qui inclut le placerait.
+Avec `-c` (et par `-E`) l'objet porte aussi cet emplacement, en chemin absolu (le fichier là où il a été trouvé, ou là où le dossier du fichier qui inclut le placerait),
+de sorte qu'une édition de liens lancée plus tard depuis un autre dossier convertit le même fichier qu'une compilation du programme entier.
 
 ### La définition de ROM : `--rom-xml`
 
@@ -653,6 +655,7 @@ complète) :
 | | le compilateur officiel, et v32cc sous le nom `compile` | v32cc sous son propre nom |
 |---|---|---|
 | `Texture* a, b;` | deux pointeurs | `a` un pointeur, `b` une `Texture` (C) |
+| `struct P {...}; P p;` (une étiquette utilisée comme nom de type) | accepté (les en-têtes officiels le font : `date_info`, `malloc_block`) | accepté aussi, et sans bruit dans les en-têtes du compilateur ; `-Wall` (catégorie `tag-as-type`) avertit dans vos fichiers : écrivez `struct P` |
 | `a == b` sur des structures | les compare mot par mot | une erreur (C) |
 | `(B += 17) = x` | affecte `B` | une erreur (C) |
 | `int c = f(1);` au niveau du fichier | s'exécute au démarrage, avant `main` | une erreur : pas une constante (C) |

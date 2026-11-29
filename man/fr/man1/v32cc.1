@@ -498,9 +498,10 @@ Active ou désactive une catégorie d'avertissement.
 Activent
 .BR unused\-variable ,
 .BR unused\-function ,
-.B uninitialized
+.BR uninitialized ,
+.BR missing\-return ,
 et
-.BR missing\-return .
+.BR tag\-as\-type .
 Les deux options font la même chose.
 .TP
 .B \-\-list\-warnings
@@ -556,6 +557,13 @@ généré par v32cc.
 .TP
 .B missing\-return
 (désactivée, activée avec \fB\-Wall\fR) une fonction non void qui peut se terminer sans renvoyer de valeur.
+.TP
+.B tag\-as\-type
+(désactivée, activée avec \fB\-Wall\fR) une étiquette de struct, union ou enum utilisée seule comme nom de type
+(\fIstruct P {...}; P p;\fR), ce que C n'admet pas mais que le compilateur et les en-têtes officiels
+(\fBdate_info\fR, \fBmalloc_block\fR) font.
+Elle est acceptée dans tous les modes ; l'avertissement n'est jamais donné pour les en-têtes du compilateur ni dans le dialecte officiel.
+Écrivez \fIstruct P\fR.
 .TP
 .B unused\-argument
 (désactivée) un argument de fonction qui n'est jamais utilisé.
@@ -970,6 +978,11 @@ introuvable donne un avertissement
 qui nomme le chemin tel qu'écrit et les dossiers consultés (celui du fichier qui inclut, les répertoires
 .BR \-I ,
 le courant) ; les scripts l'attendent là où le dossier du fichier qui inclut le placerait.
+Avec
+.B \-c
+(et par
+.BR \-E )
+l'objet garde cet emplacement en chemin absolu, si bien qu'une édition de liens ultérieure, lancée de n'importe quel dossier, convertit le même fichier qu'une compilation en une étape.
 .PP
 Pragmas compris :
 .BR "#pragma once" " ;"
@@ -1163,6 +1176,9 @@ le préfixe de type d'une déclaration appartient à chaque nom :
 déclare deux pointeurs, et
 .I "int[4] a, b;"
 deux tableaux ;
+.TP
+\(bu
+une étiquette peut servir seule de nom de type : \fIstruct P {...}; P p;\fR (acceptée aussi sous le nom propre de v32cc, sans bruit ; \fB\-Wall\fR avertit, catégorie \fBtag\-as\-type\fR) ;
 .TP
 \(bu
 les structures et unions se comparent avec

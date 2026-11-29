@@ -181,10 +181,16 @@ void write_object(Program *prog, FILE *fp)
         fprintf(fp, "title %s\n", rom_title);
     if (rom_version)
         fprintf(fp, "version %s\n", rom_version);
-    for (k = 0; k < rom_textures.len; k++)
+    for (k = 0; k < rom_textures.len; k++) {
         fprintf(fp, "texture %s\n", (char *)rom_textures.data[k]);
-    for (k = 0; k < rom_sounds.len; k++)
+        if (rom_texture_src.data[k])            /* where the file is (or would be): the link resolves it from there */
+            fprintf(fp, "from %s\n", (char *)rom_texture_src.data[k]);
+    }
+    for (k = 0; k < rom_sounds.len; k++) {
         fprintf(fp, "sound %s\n", (char *)rom_sounds.data[k]);
+        if (rom_sound_src.data[k])
+            fprintf(fp, "from %s\n", (char *)rom_sound_src.data[k]);
+    }
     for (o = prog->globals; o; o = o->next) {
         if (o->is_string)
             write_string(fp, o);
@@ -312,6 +318,8 @@ Program *read_object(char *data, const char *name)
     if (!line || strcmp(line, V32O_MAGIC))
         bad(&rd, "not a v32cc object, or an unsupported version");
 
+    Vec *last_res_list = NULL;
+    int last_res = -1;
     while ((line = rd_line(&rd)) != NULL) {
         char *cmd = field(&line);
         Pending *pd;
@@ -332,6 +340,13 @@ Program *read_object(char *data, const char *name)
                 vec_push(rl, xstrdup(line ? line : ""));
                 vec_push(cmd[0] == 't' ? &rom_texture_src : &rom_sound_src, NULL);
             }
+            last_res_list = cmd[0] == 't' ? &rom_texture_src : &rom_sound_src;
+            last_res = k;
+            continue;
+        }
+        if (!strcmp(cmd, "from")) {             /* the place of the texture / sound line before it (the first object's wins) */
+            if (last_res_list && last_res >= 0 && line && !last_res_list->data[last_res])
+                last_res_list->data[last_res] = xstrdup(line);
             continue;
         }
         pd = arena_alloc(&obj_scratch, sizeof(Pending));

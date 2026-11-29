@@ -37,6 +37,45 @@ implementation as far as sizes go. The real deviations from the standards:
 * Not supported at all: VLAs, `_Complex`/`<complex.h>`, `_BitInt`, `_Decimal*`, `__int128`, computed goto, nested
   functions, GNU extended `asm`, `alloca` (see NOTES: the outgoing-argument area sits at SP), wide-character stdio.
 
+## A struct tag as a type name
+
+In C a tag (`struct P`, `union U`, `enum E`) names a type only after its keyword. v32cc also accepts the tag alone, as C++ and the
+stock compiler do (`struct P{int x;}; P p;`), in every mode. The reason is the stock headers, which ship unmodified and use tags
+alone: `date_info` and `time_info` in `time.h`, `malloc_block` in `misc.h` (and the prototypes of `translate_date` and `translate_time`
+take `date_info*` / `time_info*`). The exact rule:
+
+* A name that is not a typedef, variable, function or enumerator in scope but is a tag in scope is a type name. A typedef or a
+  variable of the same name hides the tag (`int P = 3;` after `struct P {...};` is a variable).
+* Warning kind `tag-as-type` (off by default, on with `-Wall` / `-Wextra`; listed by `--list-warnings`) reports each such use in
+  user code, naming the tag and `struct P` as the way to write it. It is never reported for a file under the compiler's own include
+  directories (the stock headers), nor in the stock dialect (`--stock-mode`, v32cc run as `compile`), where it is the dialect.
+  Code that uses a stock header's type alone (`date_info d;` in your own file) does get the warning under `-Wall`; write `struct date_info d;`.
+* `-Werror=tag-as-type` makes it an error; nothing stricter exists (there is no option that rejects it).
+
+## Notes on the stock headers
+
+The stock headers (`inc/vircon32/`) are shipped unmodified, by policy. Known problems in them are documented, not patched:
+
+* **`time.h` `translate_date` and years divisible by 400.** It computes `is_leap_year = (year % 4 == 0) && (year % 100 != 0)`, so 2000
+  (and 2400, ...) is taken as a common year. Checked on the console (`v32orun`, the header unmodified): for year 2000, day index 59 gives
+  1 March instead of 29 February, and day index 365 gives "December 32". The correct rule is `(y % 4 == 0 && y % 100 != 0) || y % 400 == 0`.
+  Workaround, in your own code (it re-runs the header's function with 2004, which it treats as leap, and keeps the year; verified the same way):
+
+```c
+void translate_date_fixed( int date, date_info* d )
+{
+    int year = date >> 16;
+    translate_date( date, d );
+    if( year % 400 == 0 && (date & 0xFFFF) >= 59 )
+    {
+        translate_date( (2004 << 16) | (date & 0xFFFF), d );
+        d->year = year;
+    }
+}
+```
+
+  The man page vircon32-time(3) (LIMITATIONS) says the same.
+
 ## What each edition still needs
 
 Effort is a rough estimate of work in this code base (S: a day, M: a few days, L: weeks).

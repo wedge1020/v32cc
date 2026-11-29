@@ -496,9 +496,10 @@ Activa o desactiva un tipo de aviso.
 Activan
 .BR unused\-variable ,
 .BR unused\-function ,
-.B uninitialized
+.BR uninitialized ,
+.BR missing\-return ,
 y
-.BR missing\-return .
+.BR tag\-as\-type .
 Ambas opciones hacen lo mismo.
 .TP
 .B \-\-list\-warnings
@@ -554,6 +555,13 @@ generado por v32cc.
 .TP
 .B missing\-return
 (desactivado, activado con \fB\-Wall\fR) una función no void que puede terminar sin devolver un valor.
+.TP
+.B tag\-as\-type
+(desactivado, activado con \fB\-Wall\fR) una etiqueta de struct, union o enum usada sola como nombre de tipo
+(\fIstruct P {...}; P p;\fR), que C no permite pero el compilador y las cabeceras de serie
+(\fBdate_info\fR, \fBmalloc_block\fR) sí.
+Se acepta en todos los modos; el aviso no se da en las cabeceras del propio compilador ni en el dialecto de serie.
+Escriba \fIstruct P\fR.
 .TP
 .B unused\-argument
 (desactivado) un argumento de función que nunca se usa.
@@ -968,6 +976,11 @@ que no se encuentra es un aviso
 que nombra la ruta tal como se escribió y las carpetas donde se buscó (la del archivo que incluye, los directorios de
 .BR \-I ,
 la actual); los scripts lo esperan donde lo tendría la carpeta del archivo que incluye.
+Con
+.B \-c
+(y a través de
+.BR \-E )
+el objeto conserva ese lugar como ruta absoluta, de modo que un enlace posterior, lanzado desde cualquier carpeta, convierte el mismo archivo que una compilación en un paso.
 .PP
 Pragmas que se entienden:
 .BR "#pragma once" ;
@@ -1161,6 +1174,9 @@ el prefijo de tipo de una declaración pertenece a todos los nombres:
 declara dos punteros, y
 .I "int[4] a, b;"
 dos arrays;
+.TP
+\(bu
+una etiqueta puede usarse sola como nombre de tipo: \fIstruct P {...}; P p;\fR (también se acepta con el nombre propio de v32cc, en silencio; \fB\-Wall\fR avisa, tipo \fBtag\-as\-type\fR);
 .TP
 \(bu
 las estructuras y uniones se comparan con

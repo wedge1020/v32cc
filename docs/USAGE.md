@@ -187,7 +187,7 @@ w.c:8:25: warning: 'long long' is a 32-bit word on Vircon32 [-Wlong-long]
 ```
 
 Each warning has a kind: `-Wkind` / `-Wno-kind` switch it, `--warn-error` (all) or `--warn-error=kind,-kind` make some of them errors, `-w` silences all,
-`--list-warnings` lists the kinds and which are off by default. `-Wall` and `-Wextra` are the same and turn on the four lint kinds above.
+`--list-warnings` lists the kinds and which are off by default. `-Wall` and `-Wextra` are the same and turn on the four lint kinds above and `tag-as-type` (a struct tag used as a type name, section 7).
 
 ---
 
@@ -362,6 +362,8 @@ int main( void )
 
 Paths in the directives are searched relative to the including file, then the `-I` directories. A `.png` or `.wav` that is not found is a warning (`-Wrom-hint`)
 that names the path as written and the folders looked in; the build scripts then expect the file where the including file's folder would have it.
+With `-c` (and through `-E`) the object carries that place too, as an absolute path (the file where it was found, or where the including file's folder would have it),
+so a later link run from another folder converts the same file a whole-program build does.
 
 ### The ROM definition: `--rom-xml`
 
@@ -602,6 +604,7 @@ defaults (v32cc(1), STOCK COMPATIBILITY, has the full list):
 | | the stock compiler, and v32cc as `compile` | v32cc under its own name |
 |---|---|---|
 | `Texture* a, b;` | two pointers | `a` a pointer, `b` a `Texture` (C) |
+| `struct P {...}; P p;` (a tag used as a type name) | accepted (the stock headers do it: `date_info`, `malloc_block`) | accepted too, and silent in the compiler's own headers; `-Wall` (kind `tag-as-type`) warns in your files: write `struct P` |
 | `a == b` on structs | compares them word by word | an error (C) |
 | `(B += 17) = x` | assigns `B` | an error (C) |
 | `int c = f(1);` at file scope | runs at start-up, before `main` | an error: not a constant (C) |

@@ -288,8 +288,8 @@ static void usage(void)
     help_opt("-pthread", "  -pthread -lpthread -lm -lc  Accepted and ignored: all of it is in the one C library");
     help_opt("-W",    "  -Wkind, -Wno-kind  Switch one warning kind on or off; --list-warnings shows the kinds and which "
                       "are off by default");
-    help_opt("-W",    "  -Wall, -Wextra  Both switch on unused-variable, unused-function, uninitialized and "
-                      "missing-return");
+    help_opt("-W",    "  -Wall, -Wextra  Both switch on unused-variable, unused-function, uninitialized, "
+                      "missing-return and tag-as-type");
     help_opt("-Werror",
              "  -Werror         Treat warnings as errors (as --warn-error); -Werror=kind does it for one kind");
     help_opt("--warn-error",
@@ -620,17 +620,28 @@ static void put_marker(FILE *fp, File *f, int line)
     fputc('\n', fp);
 }
 
-static void put_rom_pragmas(FILE *fp, const char *kind, Vec *list, int from)
+static void put_pragma_string(FILE *fp, const char *c)
+{
+    fputc('"', fp);
+    for (; *c; c++) {
+        if (*c == '"' || *c == '\\')
+            fputc('\\', fp);
+        fputc(*c, fp);
+    }
+    fputc('"', fp);
+}
+
+/* src: parallel to list (where each file was found, or NULL), or NULL itself; a place is a second string on the line */
+static void put_rom_pragmas(FILE *fp, const char *kind, Vec *list, Vec *src, int from)
 {
     for (; from < list->len; from++) {
-        const char *c;
-        fprintf(fp, "#pragma v32cc %s \"", kind);
-        for (c = list->data[from]; *c; c++) {
-            if (*c == '"' || *c == '\\')
-                fputc('\\', fp);
-            fputc(*c, fp);
+        fprintf(fp, "#pragma v32cc %s ", kind);
+        put_pragma_string(fp, list->data[from]);
+        if (src && src->data[from]) {
+            fputc(' ', fp);
+            put_pragma_string(fp, src->data[from]);
         }
-        fputs("\"\n", fp);
+        fputc('\n', fp);
     }
 }
 
@@ -750,17 +761,17 @@ static void printer_finish(Printer *p)
         memset(&one, 0, sizeof one);
         if (rom_title) {
             vec_push(&one, rom_title);
-            put_rom_pragmas(p->fp, "title", &one, 0);
+            put_rom_pragmas(p->fp, "title", &one, NULL, 0);
             one.len = 0;
         }
         if (rom_version) {
             vec_push(&one, rom_version);
-            put_rom_pragmas(p->fp, "version", &one, 0);
+            put_rom_pragmas(p->fp, "version", &one, NULL, 0);
         }
         pp_hints_done = rom_title || rom_version;
     }
-    put_rom_pragmas(p->fp, "texture", &rom_textures, pp_textures_done);
-    put_rom_pragmas(p->fp, "sound", &rom_sounds, pp_sounds_done);
+    put_rom_pragmas(p->fp, "texture", &rom_textures, &rom_texture_src, pp_textures_done);
+    put_rom_pragmas(p->fp, "sound", &rom_sounds, &rom_sound_src, pp_sounds_done);
     pp_textures_done = rom_textures.len;
     pp_sounds_done = rom_sounds.len;
     free((void *)p->cur_copy.name);

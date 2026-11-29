@@ -50,6 +50,8 @@ Text, line oriented, UTF-8/ASCII plus the two marker bytes. The first line is `V
 ```
 title TEXT | version TEXT                     the unit's #title / #version (the rest of the line), before the first record
 texture FILE | sound FILE                     the #texture / #sound files of the unit, one line each, before the first record
+from PATH                                     optional, right after a texture / sound line: the absolute path of that file, where it was found or
+                                              (not found) where the including file's folder would have it; the link converts the image from there
 func KEY FLAGS LINE NREFS NBYTES SRCFILE      then NREFS "ref KEY" lines, then NBYTES of code, "\n"
 var  KEY FLAGS WORDS LINE NREFS HASINIT NCELLS SRCFILE
                                               then NREFS "ref KEY" lines; if HASINIT: "size N" and

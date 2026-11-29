@@ -181,6 +181,30 @@ date in the year 2000 (or 2400, ...) it treats February as 28 days long:
 from February 29 on, every date comes out one day later than the real one, and
 December 31 comes out as "December 32"
 (the console's own timer, in the reference emulator, does apply the rule).
+The correct rule: a year is a leap year if it is divisible by 4, except when it is divisible by 100, unless it is also divisible by 400 (1900 and 2100 are not leap years, 2000 and 2400 are).
+The header is shipped unmodified and the bug is not patched here; checked by running it on the console (2000, day 59: it gives March 1, not February 29).
+A workaround is to correct the result after the call, in your own code:
+.PP
+.nf
+#include <time.h>
+
+/* translate_date() with the 400-year rule */
+void translate_date_fixed( int date, date_info* d )
+{
+    int year = date >> 16;
+    translate_date( date, d );
+    if( year % 400 == 0 )                      /* leap year the header missed */
+    {
+        int day_of_year = date & 0xFFFF;       /* 0-based; 59 is February 29 */
+        if( day_of_year >= 59 )
+        {
+            /* redo it with a year the header treats as leap (4 divides it, 100 does not) */
+            translate_date( (2004 << 16) | day_of_year, d );
+            d->year = year;
+        }
+    }
+}
+.fi
 .PP
 .B get_frame_counter
 is a 32-bit integer and

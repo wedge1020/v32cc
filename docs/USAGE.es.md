@@ -199,7 +199,7 @@ w.c:8:25: warning: 'long long' is a 32-bit word on Vircon32 [-Wlong-long]
 
 Cada aviso tiene un tipo: `-Wkind` / `-Wno-kind` lo activan o desactivan, `--warn-error` (todos) o `--warn-error=kind,-kind`
 convierten algunos en errores, `-w` los silencia todos, `--list-warnings` enumera los tipos y cuáles están desactivados por
-defecto. `-Wall` y `-Wextra` son lo mismo y activan los cuatro tipos de comprobación anteriores.
+defecto. `-Wall` y `-Wextra` son lo mismo y activan los cuatro tipos de comprobación anteriores y `tag-as-type` (una etiqueta de struct usada como nombre de tipo, sección 7).
 
 ---
 
@@ -378,6 +378,8 @@ int main( void )
 
 Las rutas de las directivas se buscan relativas al archivo que las incluye, y luego en los directorios de `-I`. Un `.png` o `.wav` que no se encuentra es un aviso (`-Wrom-hint`) que nombra la ruta tal como se escribió y las
 carpetas donde se buscó; los scripts esperan entonces el archivo donde lo tendría la carpeta del archivo que incluye.
+Con `-c` (y a través de `-E`) el objeto lleva también ese lugar, como ruta absoluta (el archivo donde se encontró, o donde lo tendría la carpeta del archivo que incluye),
+de modo que un enlace posterior lanzado desde otra carpeta convierte el mismo archivo que una compilación de programa completo.
 
 ### La definición de ROM: `--rom-xml`
 
@@ -644,6 +646,7 @@ valores por defecto propios de v32cc (v32cc(1), COMPATIBILIDAD CON EL COMPILADOR
 | | el compilador de serie, y v32cc como `compile` | v32cc con su propio nombre |
 |---|---|---|
 | `Texture* a, b;` | dos punteros | `a` un puntero, `b` una `Texture` (C) |
+| `struct P {...}; P p;` (una etiqueta usada como nombre de tipo) | se acepta (las cabeceras de serie lo hacen: `date_info`, `malloc_block`) | también se acepta, y en silencio en las cabeceras del propio compilador; `-Wall` (tipo `tag-as-type`) avisa en tus archivos: escribe `struct P` |
 | `a == b` en estructuras | las compara palabra a palabra | un error (C) |
 | `(B += 17) = x` | asigna `B` | un error (C) |
 | `int c = f(1);` a nivel de archivo | se ejecuta al arrancar, antes de `main` | un error: no es constante (C) |

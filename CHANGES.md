@@ -57,6 +57,20 @@ Two reports from a tutorial writer: `const int terrainCols = 100; struct L b = {
   after `rm -rf obj bin`, with and without `bin/`, `make -j`), and checks the XML paths for three layouts, the missing-file
   warning and script paths, the `assemble` warning and the `#version` warning.
 - Version `20261129-dev`.
+- **Fixed: `#texture` / `#sound` places through `-c` and `-E`.** A hint whose file was missing was stored in the object (and in the
+  `#pragma v32cc texture "file"` line of `-E`) without the place the whole-program build uses, so a later link converted it from the
+  current folder. The place (the absolute path where the file was found, or where the including file's folder would have it) now
+  travels: an optional `from PATH` line after a `texture` / `sound` line of the `.v32o` (docs/OBJECT-FORMAT.md) and an optional second
+  string on the `#pragma v32cc texture` / `sound` line (docs/STAGES.md, v32cpp(1)); the first unit's place wins when two give the same
+  hint. A link from any folder now writes the same converter lines as the one-step build. Tests in `tests/outdirs.py`.
+- **A struct tag as a type name** (`struct P{int x;}; P p;`) was accepted silently in C mode: the stock headers need it (`date_info`,
+  `time_info` in `time.h`, `malloc_block` in `misc.h`). Still accepted in every mode, but there is now a warning kind `tag-as-type`
+  (off by default, on with `-Wall` / `-Wextra`, in `--list-warnings`): given for user code, never for the compiler's own headers
+  nor in the stock dialect. The rule is written down in docs/CONFORMANCE.md, USAGE (en/es/fr, the drop-in table) and v32cc(1) (en/es/fr).
+  `tests/tagtype.py` (part of `make check` and a CTest test).
+- **Documented, not changed: stock `time.h` `translate_date`** treats a year divisible by 400 (2000) as a common year (checked by running
+  it: 1 March instead of 29 February, "December 32"). The header stays unmodified; docs/CONFORMANCE.md (stock-header notes) and
+  vircon32-time(3) give the correct rule and a workaround.
 
 ## 2026-11-28 (version `20261128-dev`; output folders)
 

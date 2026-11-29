@@ -634,6 +634,7 @@ static WarnKind warn_kinds[] = {
     { "ram-size", "the globals leave little RAM for the stack, or overlap the C library's heap", 1, 0 },
     { "rom-hint", "two units give a different #title or #version (the last one is used), a #version without a dot, or a #texture / #sound image that is not found", 1, 0 },
     { "int-conversion", "an implicit conversion between a pointer and an integer (the stock compiler refuses it)", 0, 0 },
+    { "tag-as-type", "a struct, union or enum tag used alone as a type name, as C++ and the stock compiler allow (on with -Wall)", 0, 0 },
     { "unused-argument", "a function argument that is never used (off by default, as the stock compiler's note is)", 0, 0 },
     { NULL, NULL, 0, 0 }
 };
@@ -703,7 +704,7 @@ int warn_option(const char *what)
     WarnKind *k;
     if (!strcmp(what, "all") || !strcmp(what, "extra")) {
         /* -Wall: the learner's warnings */
-        static const char *all[] = { "unused-variable", "unused-function", "uninitialized", "missing-return", NULL };
+        static const char *all[] = { "unused-variable", "unused-function", "uninitialized", "missing-return", "tag-as-type", NULL };
         int i;
         for (i = 0; all[i]; i++)
             find_warn_kind(all[i], (int)strlen(all[i]))->on = 1;

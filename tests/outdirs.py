@@ -153,6 +153,31 @@ def main():
     r = sh([v32cc, 'demos/missing.c', '-o', 'obj2/m.asm', '--no-build-scripts', '-Wno-rom-hint'])
     check('-Wno-rom-hint silences the missing file warning', r.returncode == 0 and 'not found' not in r.stderr, r)
 
+    # the same with -c, and through -E: the object / the preprocessed text carry where the including file's folder has the file,
+    # so a later link from another folder converts that file, not one in the current folder
+    r = sh([v32cc, '-c', 'demos/missing.c', '-o', 'obj4/m.v32o', '-Wno-rom-hint'])
+    obj = open(os.path.join(lay, 'obj4', 'm.v32o'), errors='replace').read() if r.returncode == 0 else ''
+    check('-c: the object records the folder of the including file for a missing #texture / #sound',
+          'texture nothere.png\nfrom ' in obj and '/demos/nothere.png\n' in obj and '/demos/gone/snd.wav\n' in obj, r)
+    r = sh([v32cc, '-E', 'demos/missing.c', '-o', 'obj4/m.i', '-Wno-rom-hint'])
+    pre = open(os.path.join(lay, 'obj4', 'm.i')).read() if r.returncode == 0 else ''
+    check('-E: the #pragma v32cc texture / sound lines carry the place as a second string',
+          '#pragma v32cc texture "nothere.png" "' in pre and '/demos/nothere.png"' in pre, r)
+    r = sh([v32cc, '-c', 'obj4/m.i', '-o', 'obj4/m2.v32o'])
+    obj = open(os.path.join(lay, 'obj4', 'm2.v32o'), errors='replace').read() if r.returncode == 0 else ''
+    check('-E then -c: the object has the same place', 'texture nothere.png\nfrom ' in obj and '/demos/gone/snd.wav\n' in obj, r)
+    os.makedirs(os.path.join(lay, 'other'), exist_ok=True)
+    scripts = {}
+    for label, args, cwd in (('whole', ['demos/missing.c', '-o', 'obj4/w.asm', '--rom-xml', 'obj4/w.xml', '--build-script-dir=obj4'], lay),
+                             ('linked', ['../obj4/m.v32o', '-o', '../obj5/l.asm', '--rom-xml', '../obj5/l.xml', '--build-script-dir=../obj5'],
+                              os.path.join(lay, 'other'))):
+        r = subprocess.run([v32cc, *args, '-Wno-rom-hint'], cwd=cwd, capture_output=True, text=True)
+        d = 'obj4' if label == 'whole' else 'obj5'
+        scripts[label] = open(os.path.join(lay, d, 'Make.sh')).read() if r.returncode == 0 else ''
+    check('-c, then the link from another folder: the script converts from the including file\'s folder, as the whole-program build does',
+          'png2vircon ../demos/nothere.png' in scripts['whole'] and 'wav2vircon ../demos/gone/snd.wav' in scripts['whole']
+          and 'png2vircon ../demos/nothere.png' in scripts['linked'] and 'wav2vircon ../demos/gone/snd.wav' in scripts['linked'], r)
+
     # --assembler=assemble without --standard
     r = sh([v32cc, 'src/main.c', '-o', 'obj3/a.asm', '--rom-xml', 'obj3/a.xml', '--assembler=assemble', '--build-script-dir=demos'])
     check('--assembler=assemble without --standard warns (build-script)',

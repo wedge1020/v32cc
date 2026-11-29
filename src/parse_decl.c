@@ -118,6 +118,19 @@ Type *find_typedef(Token *tok)
     return NULL;
 }
 
+/* A struct / union / enum tag used alone as a type name (`struct P {...}; P p;`) is not C.  It is accepted in every mode (the
+ * stock headers and compiler do it); this says so where it is not expected: user code, with -Wtag-as-type (on with -Wall).
+ * Quiet in the compiler's own headers and in the stock dialect. */
+static void warn_tag_as_type(Token *tok)
+{
+    static Token *last;
+    if (opt_stock_dialect || tok == last || (tok->file && cpp_in_system_dir(tok->file->name)))
+        return;
+    last = tok;
+    warn_kind(tok, "tag-as-type", "'%.*s' is a struct, union or enum tag, not a type name in C: write 'struct %.*s' (accepted, "
+              "as the stock compiler does)", tok->len, tok->loc, tok->len, tok->loc);
+}
+
 VarScope *push_scope(const char *name)
 {
     VarScope *sc = xalloc(sizeof(VarScope));
@@ -681,6 +694,8 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr)
                 ty = enum_specifier(&tok, tok->next);
             else {
                 ty = ty2;
+                if (!find_var(tok))             /* no typedef: the tag itself is used as a type name (C++, and the stock headers) */
+                    warn_tag_as_type(tok);
                 tok = tok->next;
             }
             counter += OTHER;

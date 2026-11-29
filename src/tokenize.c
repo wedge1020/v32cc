@@ -948,19 +948,33 @@ Token *rom_pragma_line(Token *t)
     if (list && s->kind == TK_STR && !s->at_bol) {
         Buf b;
         char *hint;
-        int i, k, have = 0;
+        char *where = NULL;
+        Token *w = s->next;                     /* an optional second string: where the file is, as the preprocessor found it */
+        int i, k, have = -1;
+        Vec *srcs = list == &rom_textures ? &rom_texture_src : &rom_sound_src;
         memset(&b, 0, sizeof b);
         for (i = 0; i < s->slen; i++)
             buf_putc(&b, s->sdata[i]);
         hint = buf_take(&b);
+        if (w->kind == TK_STR && !w->at_bol) {
+            Buf wb;
+            memset(&wb, 0, sizeof wb);
+            for (i = 0; i < w->slen; i++)
+                buf_putc(&wb, w->sdata[i]);
+            where = buf_take(&wb);
+        }
         for (k = 0; k < list->len; k++)
             if (!strcmp(list->data[k], hint))
-                have = 1;
-        if (!have) {
+                have = k;
+        {
             Arena *sv = perm_enter();           /* the lists outlive the arena of the line being read */
             rom_textures.perm = rom_sounds.perm = rom_texture_src.perm = rom_sound_src.perm = 1;
-            vec_push(list, xstrdup(hint));
-            vec_push(list == &rom_textures ? &rom_texture_src : &rom_sound_src, NULL);
+            if (have < 0) {
+                vec_push(list, xstrdup(hint));
+                vec_push(srcs, where ? xstrdup(where) : NULL);
+            } else if (where && !srcs->data[have]) {
+                srcs->data[have] = xstrdup(where);
+            }
             perm_leave(sv);
         }
     }
