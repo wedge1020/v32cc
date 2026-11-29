@@ -472,7 +472,7 @@ if(BUILD_TESTING)
     find_package(Python3 COMPONENTS Interpreter)
     set(V32CC_WORK "${CMAKE_CURRENT_BINARY_DIR}/work")
     if(Python3_Interpreter_FOUND)
-        foreach(d linkerr symlinks outdirs constinit tagtype stages hints debuginfo)
+        foreach(d linkerr symlinks outdirs constinit tagtype limits stages hints debuginfo)
             file(MAKE_DIRECTORY "${V32CC_WORK}/${d}")
         endforeach()
         add_test(NAME coverage
@@ -490,6 +490,9 @@ if(BUILD_TESTING)
         add_test(NAME tagtype
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/tagtype.py"
                          "$<TARGET_FILE:v32cc>" "${V32CC_WORK}/tagtype")
+        add_test(NAME limits
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/limits.py"
+                         "$<TARGET_FILE:v32cc>" "${V32CC_WORK}/limits")
         if(UNIX)
             add_test(NAME symlinks
                      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/symlinks.py"

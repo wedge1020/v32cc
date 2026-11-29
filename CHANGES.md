@@ -71,6 +71,11 @@ Two reports from a tutorial writer: `const int terrainCols = 100; struct L b = {
 - **Documented, not changed: stock `time.h` `translate_date`** treats a year divisible by 400 (2000) as a common year (checked by running
   it: 1 March instead of 29 February, "December 32"). The header stays unmodified; docs/CONFORMANCE.md (stock-header notes) and
   vircon32-time(3) give the correct rule and a workaround.
+- **`limits.h` matches the narrow types** (the author's decision, item 1 of CONFORMANCE's "Decisions needed"): `SCHAR_MIN`/`SCHAR_MAX`
+  are -128/127, `UCHAR_MAX` 255, `SHRT_MIN`/`SHRT_MAX` -32768/32767 and `USHRT_MAX` 65535, as `signed char`, `unsigned char`, `short` and
+  `unsigned short` really wrap and as `stdint.h` already said. `CHAR_BIT` stays 32 and `CHAR_MIN`/`CHAR_MAX` the `int` range (plain `char`
+  is a whole word). CONFORMANCE documents the departure from ISO C (`UCHAR_MAX != 2^CHAR_BIT - 1`); USAGE (en/es/fr) updated.
+  New `tests/limits.py` (part of `make check` and a CTest test) checks the limits against the types with `_Static_assert`.
 
 ## 2026-11-28 (version `20261128-dev`; output folders)
 

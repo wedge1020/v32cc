@@ -729,8 +729,8 @@ compilan ambos compiladores se comportan igual; `tests/realcheck_expect.txt` exp
   una diferencia de punteros es una diferencia de palabras, `CHAR_BIT` es 32. Las cadenas son arrays de palabras (de ahí `int*` en las cabeceras de serie). Los bytes de un formato de archivo o de un paquete de red hay que empaquetarlos y desempaquetarlos a mano.
 * **`long long` es de 32 bits** (tipo de aviso `long-long`); `int64_t`, `uint64_t`, `intmax_t` son typedefs silenciosos de 32 bits. `double` y `long double` son el mismo flotante de 32 bits que `float`
   (`DBL_DIG` es 6).
-* **Tipos estrechos:** un `char` simple nunca se desborda cíclicamente; `short`, `signed char`, `unsigned char` y los tipos de ancho fijo de 8/16 bits sí (`short s = 70000` da 4464) pero ocupan una palabra completa. `limits.h` sigue dando a
-  `SHRT_MAX`, `UCHAR_MAX` y compañía los valores de un tipo de 32 bits: la cabecera y el compilador discrepan ([CONFORMANCE.md](CONFORMANCE.md) lo enumera como una decisión previa a la publicación).
+* **Tipos estrechos:** un `char` simple nunca se desborda cíclicamente; `short`, `signed char`, `unsigned char` y los tipos de ancho fijo de 8/16 bits sí (`short s = 70000` da 4464) pero ocupan una palabra completa. `limits.h` les da
+  sus límites de 8/16 bits (`UCHAR_MAX` 255, `SHRT_MAX` 32767, ...), mientras que `CHAR_BIT` sigue siendo 32 y `CHAR_MIN`/`CHAR_MAX` cubren el rango de un `int` ([CONFORMANCE.md](CONFORMANCE.md)).
 * **Los anchos de los campos de bits no se hacen cumplir** (tipo de aviso `bitfield`). Se supone que la RAM está a cero al arrancar. La división por cero provoca una excepción en la CPU.
 * **No se admiten:** arrays de longitud variable, `_Complex`, `_BitInt`, `goto` calculado, `asm` a nivel de archivo, `asm` extendido de GNU, `alloca`, `#include_next`, `<threads.h>`. `_Alignas` se analiza y se ignora. Los parámetros
   desconocidos de `#embed` y los builtins `__atomic_*` desconocidos son errores.

@@ -685,8 +685,8 @@ behave the same; `tests/realcheck_expect.txt` explains the rest.
   a pointer difference is a word difference, `CHAR_BIT` is 32. Strings are arrays of words (hence `int*` in the stock headers). Bytes of a file format or a network packet must be packed and unpacked by hand.
 * **`long long` is 32 bits** (warning kind `long-long`); `int64_t`, `uint64_t`, `intmax_t` are silent 32-bit typedefs. `double` and `long double` are the same 32-bit float as `float`
   (`DBL_DIG` is 6).
-* **Narrow types:** plain `char` never wraps; `short`, `signed char`, `unsigned char` and the 8/16-bit fixed-width types wrap (`short s = 70000` gives 4464) but take a whole word. `limits.h` still gives
-  `SHRT_MAX`, `UCHAR_MAX` and friends the values of a 32-bit type: the header and the compiler disagree ([CONFORMANCE.md](CONFORMANCE.md) lists this as a decision before release).
+* **Narrow types:** plain `char` never wraps; `short`, `signed char`, `unsigned char` and the 8/16-bit fixed-width types wrap (`short s = 70000` gives 4464) but take a whole word. `limits.h` gives
+  them their 8/16-bit limits (`UCHAR_MAX` 255, `SHRT_MAX` 32767, ...), while `CHAR_BIT` stays 32 and `CHAR_MIN`/`CHAR_MAX` are the `int` range ([CONFORMANCE.md](CONFORMANCE.md)).
 * **Bit-field widths are not enforced** (warning kind `bitfield`). RAM is assumed to be zero at start-up. Division by zero traps on the CPU.
 * **Not supported:** variable-length arrays, `_Complex`, `_BitInt`, computed `goto`, file-scope `asm`, GNU extended `asm`, `alloca`, `#include_next`, `<threads.h>`. `_Alignas` is parsed and ignored. Unknown `#embed`
   parameters and unknown `__atomic_*` builtins are errors.

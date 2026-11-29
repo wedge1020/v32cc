@@ -24,10 +24,12 @@ implementation as far as sizes go. The real deviations from the standards:
 * **`long long` is 32 bits.** C99 and later require at least 64. Every use warns (`-Wlong-long`), but `int64_t`,
   `uint64_t`, `intmax_t` and `uintmax_t` are silent 32-bit typedefs, so portable code using them compiles and misbehaves.
 * **`double` and `long double` are binary32**, the same as `float`; `DBL_DIG` is 6 where C89 onwards need 10. `__STDC_IEC_559__` is not defined.
-* **Narrow types are inconsistent between the compiler and `limits.h`.** Only plain `char` is a whole word that
-  never wraps; `short`, `unsigned short`, `signed char` and `unsigned char` (and `int8_t`..`uint16_t`) wrap at 16 or 8
-  bits (`short s = 70000` gives 4464), yet `limits.h` gives `SHRT_MAX`, `SCHAR_MAX`, `UCHAR_MAX` and `USHRT_MAX` the
-  values of a 32-bit type, and `CHAR_BIT` is 32. **This needs a decision before release** (see below).
+* **Narrow types and `limits.h`.** Every type takes one word and `CHAR_BIT` is 32. Plain `char` never wraps, so
+  `CHAR_MIN`/`CHAR_MAX` are the `int` range. `short`, `unsigned short`, `signed char` and `unsigned char` (and
+  `int8_t`..`uint16_t`) wrap at 16 or 8 bits (`short s = 70000` gives 4464), and `limits.h` gives them their 8/16-bit
+  limits (`SCHAR_MIN` -128, `SCHAR_MAX` 127, `UCHAR_MAX` 255, `SHRT_MIN` -32768, `SHRT_MAX` 32767, `USHRT_MAX` 65535),
+  matching `stdint.h` and the code that masks, sizes tables or loops with them. Departures from ISO C, unavoidable on
+  this word-addressed target: `UCHAR_MAX` is not `2^CHAR_BIT - 1`, and `CHAR_MAX` is neither `SCHAR_MAX` nor `UCHAR_MAX`.
 * **Bit-field widths are not enforced** (`-Wbitfield`): `unsigned a:3 = 9` reads back 9, not 1.
 * **`NULL` is -1 by default** (stock Vircon32 compatibility; `--null 0`, and `--hosted`, give 0). `nullptr` follows the configured value.
 * **`true`, `false` and `bool` are always defined/reserved**, even without `<stdbool.h>`, so the common C89 idiom
@@ -85,7 +87,6 @@ Effort is a rough estimate of work in this code base (S: a day, M: a few days, L
   (need only a few `__builtin_*_overflow`/`clz`/`ctz`/`popcount` builtins, also commonly used by GNU code), `__builtin_bswap*`, `__builtin_abs`, `__builtin_memcpy` family.
 * `<tgmath.h>` (possible now that `_Generic` exists; `float`, `double` and `long double` share a format, so it maps onto the plain functions).
 * `alignas`, `alignof`, `static_assert`, `thread_local` as keywords in C23 mode (requires a `-std=` option).
-* Reconcile `limits.h` with the real behaviour of the narrow types (decision below).
 
 ### Medium (M)
 * **A `-std=` option** (`c89`, `c99`, `c11`, `c17`, `c23`, `gnu*`): sets `__STDC_VERSION__`, switches `bool`/`true`/`false`,
@@ -108,14 +109,10 @@ Effort is a rough estimate of work in this code base (S: a day, M: a few days, L
 
 ## Decisions needed before an official release
 
-1. **Narrow types and `limits.h`.** Either (a) make `short`/`signed char`/`unsigned char` whole words like `char` (consistent
-   with `CHAR_BIT 32` and today's `limits.h`, but changes stock-compiler behaviour), or (b) keep the wrapping and fix `limits.h` to
-   `SHRT_MAX 32767`, `UCHAR_MAX 255`, etc. (then `CHAR_BIT 32` and `UCHAR_MAX 255` still contradict each other, which is
-   unavoidable on a word-addressed target; document it). Today the header and the compiler disagree.
-2. **`__STDC_VERSION__`.** Syntax now covers most of C11, so many programs test for `>= 201112L` to enable `_Generic`/`_Static_assert`. Raising it is a
+1. **`__STDC_VERSION__`.** Syntax now covers most of C11, so many programs test for `>= 201112L` to enable `_Generic`/`_Static_assert`. Raising it is a
    claim; leaving it at `199901L` hides working features. A `-std=` option (above) resolves this.
-3. **Silent 64-bit typedefs.** At minimum make `int64_t`/`uint64_t`/`intmax_t` warn like `long long` does, or implement `long long`.
-4. **`true`/`false`/`bool` always reserved** (C89 compatibility), via `-std=`.
+2. **Silent 64-bit typedefs.** At minimum make `int64_t`/`uint64_t`/`intmax_t` warn like `long long` does, or implement `long long`.
+3. **`true`/`false`/`bool` always reserved** (C89 compatibility), via `-std=`.
 
 ## Added during the audit
 

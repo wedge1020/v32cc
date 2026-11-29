@@ -737,8 +737,8 @@ les deux compilateurs se comportent de la même façon ; `tests/realcheck_expect
   une différence de pointeurs est une différence de mots, `CHAR_BIT` vaut 32. Les chaînes sont des tableaux de mots (d'où `int*` dans les en-têtes officiels). Les octets d'un format de fichier ou d'un paquet réseau doivent être empaquetés et dépaquetés à la main.
 * **`long long` fait 32 bits** (catégorie d'avertissement `long-long`) ; `int64_t`, `uint64_t`, `intmax_t` sont des typedefs silencieux de 32 bits. `double` et `long double` sont le même flottant de 32 bits que `float`
   (`DBL_DIG` vaut 6).
-* **Types étroits :** un `char` simple ne boucle jamais ; `short`, `signed char`, `unsigned char` et les types à largeur fixe de 8/16 bits bouclent (`short s = 70000` donne 4464) mais occupent un mot entier. `limits.h` donne toujours
-  à `SHRT_MAX`, `UCHAR_MAX` et consorts les valeurs d'un type de 32 bits : l'en-tête et le compilateur ne s'accordent pas ([CONFORMANCE.md](CONFORMANCE.md) le range parmi les décisions à prendre avant la publication).
+* **Types étroits :** un `char` simple ne boucle jamais ; `short`, `signed char`, `unsigned char` et les types à largeur fixe de 8/16 bits bouclent (`short s = 70000` donne 4464) mais occupent un mot entier. `limits.h` leur donne
+  leurs limites de 8/16 bits (`UCHAR_MAX` 255, `SHRT_MAX` 32767, ...), tandis que `CHAR_BIT` reste 32 et que `CHAR_MIN`/`CHAR_MAX` couvrent la plage d'un `int` ([CONFORMANCE.md](CONFORMANCE.md)).
 * **Les largeurs de champs de bits ne sont pas imposées** (catégorie d'avertissement `bitfield`). La RAM est supposée être à zéro au démarrage. La division par zéro déclenche un piège du CPU.
 * **Non pris en charge :** tableaux de longueur variable, `_Complex`, `_BitInt`, `goto` calculé, `asm` au niveau du fichier, `asm` étendu GNU, `alloca`, `#include_next`, `<threads.h>`. `_Alignas` est analysé et ignoré. Les paramètres
   inconnus de `#embed` et les fonctions intrinsèques `__atomic_*` inconnues sont des erreurs.
