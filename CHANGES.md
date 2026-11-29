@@ -2,8 +2,33 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261128-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261129-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-11-29 (version `20261129-dev`; constants in global initializers)
+
+Two reports from a tutorial writer: `const int terrainCols = 100; struct L b = {"x", 0, terrainCols};` ("invalid initializer") and
+`int n = sizeof(arr) / sizeof(arr[0]);` at file scope.
+
+- **`sizeof(arr) / sizeof(arr[0])` was already a constant** in every mode (global and `static` initializers, array sizes, `case`
+  labels, enumerators, also with `-c` and in the stages); it did not reproduce with this version, so no code change. Now covered by
+  `tests/c/t_constinit.c` (values checked on the console, whole-program and separate builds, both assembly syntaxes) and
+  `tests/constinit.py`.
+- **A `const` object in a global initializer** is not a constant expression in C, so the default mode keeps rejecting it, and
+  rejects it by name: `initializer element is not a compile-time constant: 'terrainCols' is a const object, not a constant
+  expression in C (the stock compiler accepts this: --stock-mode ...; or use a #define or an enum constant)` (it said `invalid
+  initializer`); as an array size, `'N' is a const object, not a constant expression in C: use a #define or an enum constant`.
+  In the stock dialect (`--stock-mode`, v32cc run as `compile`) it was already accepted: the initializer runs at start-up, as in the
+  stock compiler. The stock compiler itself does not accept a `const` object as an array size ("variable length arrays are not
+  allowed"), so that stays an error in both modes.
+- **Fixed, stock dialect: a `const` global initialized at start-up.** `const int b = a / 4;`, `const int c = f();` and `const L s =
+  {"x", n};` failed with `assignment to const-qualified object`: the start-up store into the `const` object is now allowed
+  (`assign_to_const_ok`, `src/parse_expr.c`, `src/parse_init.c`); the stock compiler takes them.
+- **Tests**: `tests/constinit.py` (part of `make check` and a CTest test: both reports in the default and stock modes, `-c`,
+  `-O1`, as `compile`); `tests/c/t_constinit.c` and `tests/stockc/t_stock_constinit.c`; `tests/run.py` also runs `tests/stockc` and builds a test with
+  `STOCK-MODE` in its first lines with `--stock-mode` (whole program only: the mode ignores `-c`).
+- **Docs**: the table of docs/USAGE (en/es/fr), section "As a drop-in for `compile`", has the `const` initializer row.
+- Version `20261129-dev`.
 
 ## 2026-11-28 (version `20261128-dev`; output folders)
 

@@ -666,7 +666,13 @@ static void write_leaf(struct InitData *d, Initializer *init, Type *ty, int off)
             lv = new_unary(ND_DEREF, a, t);
             lv->ty = ty;
         }
-        add_dyn_init(var, new_unary(ND_EXPR_STMT, new_assign(lv, init->expr, t), t));
+        {
+            Node *as;
+            assign_to_const_ok = 1;         /* `const int b = f();`: the initializer is the one store a const object gets */
+            as = new_assign(lv, init->expr, t);
+            assign_to_const_ok = 0;
+            add_dyn_init(var, new_unary(ND_EXPR_STMT, as, t));
+        }
         return;
     }
     c = xalloc(sizeof(InitCell));

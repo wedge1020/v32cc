@@ -641,6 +641,7 @@ valores por defecto propios de v32cc (v32cc(1), COMPATIBILIDAD CON EL COMPILADOR
 | `a == b` en estructuras | las compara palabra a palabra | un error (C) |
 | `(B += 17) = x` | asigna `B` | un error (C) |
 | `int c = f(1);` a nivel de archivo | se ejecuta al arrancar, antes de `main` | un error: no es constante (C) |
+| `const int N = 100; int x = N;` a nivel de archivo | se ejecuta al arrancar (un objeto `const`, también uno `const` inicializado así; no como tamaño de matriz) | un error: un objeto `const` no es una expresión constante (C) |
 | `-8 >> 1`, `x >> n` sobre un `int` | lógico: 2147483644 | aritmético: -4 (C, como gcc) |
 | `010`, `'\0'` | diez, `'0'` (con un aviso) | ocho, 0 |
 | constantes de coma flotante | redondeadas a seis decimales, como las escribe el compilador de serie | exactas |

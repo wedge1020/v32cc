@@ -12,7 +12,7 @@ fichiers, indications de cartouche, la bibliothèque C, débogage et portage dep
 options :** `man v32cc` ([man/fr/man1/v32cc.1](man/fr/man1/v32cc.1) en français, [man/man1/v32cc.1](man/man1/v32cc.1) en
 anglais).
 
-`v32cc --version` affiche `20261128-dev`. La version est définie une seule fois, sous le nom `V32CC_VERSION` dans
+`v32cc --version` affiche `20261129-dev`. La version est définie une seule fois, sous le nom `V32CC_VERSION` dans
 `inc/v32cc.h` ; `make version VERSION=...` l'inscrit dans les pages de manuel et dans ces documents.
 
 *Les liens vers `docs/USAGE.md` pointent ici vers la traduction française `docs/USAGE.fr.md` ; les autres documents

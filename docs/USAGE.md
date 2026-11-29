@@ -599,6 +599,7 @@ defaults (v32cc(1), STOCK COMPATIBILITY, has the full list):
 | `a == b` on structs | compares them word by word | an error (C) |
 | `(B += 17) = x` | assigns `B` | an error (C) |
 | `int c = f(1);` at file scope | runs at start-up, before `main` | an error: not a constant (C) |
+| `const int N = 100; int x = N;` at file scope | runs at start-up (a `const` object, also a `const` one initialized this way; not an array size) | an error: a `const` object is not a constant expression (C) |
 | `-8 >> 1`, `x >> n` on an `int` | logical: 2147483644 | arithmetic: -4 (C, as gcc) |
 | `010`, `'\0'` | ten, `'0'` (with a warning) | eight, 0 |
 | float constants | rounded to six decimals, as the stock compiler writes them | exact |

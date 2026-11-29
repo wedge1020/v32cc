@@ -11,7 +11,7 @@ compilador de serie se compilan sin cambios, con las cabeceras de serie.
 indicaciones de cartucho, la biblioteca de C, depuración y portado desde el compilador de serie. **Todas las opciones:**
 `man v32cc` ([man/man1/v32cc.1](man/man1/v32cc.1)).
 
-`v32cc --version` imprime `20261128-dev`. La versión se define una sola vez, como `V32CC_VERSION` en `inc/v32cc.h`; `make version VERSION=...`
+`v32cc --version` imprime `20261129-dev`. La versión se define una sola vez, como `V32CC_VERSION` en `inc/v32cc.h`; `make version VERSION=...`
 la estampa en las páginas de manual y en estos documentos.
 
 Los demás documentos a los que enlaza este archivo (`docs/*.md`, `NOTES.md`, `CHANGES.md`) permanecen en inglés, igual que

@@ -8,6 +8,7 @@ is built again with the default (enhanced) syntax and assembled by v32as ("name.
 "name.sep.enh").
 
 A test whose first lines contain WHOLE-ONLY is not built separately.
+A test whose first lines contain STOCK-MODE is built with --stock-mode (the `compile` drop-in dialect, which ignores -c: whole program only).
 A test whose first lines contain HOSTED is built with --hosted (the ISO C library), one with YIELD with --yield-points.
 
 With V32_SIM, V32_PACKROM and V32_BIOS set in the environment, each test is also
@@ -32,13 +33,14 @@ def main():
     here = os.path.dirname(os.path.abspath(__file__))
     args = sys.argv[5:]
     if not args:
-        cdir = os.path.join(here, 'c')
-        for f in sorted(os.listdir(cdir)):
-            p = os.path.join(cdir, f)
-            if f.endswith('.c') and 'CARD --' in open(p).read(60):
-                continue                        # needs a memory card: tests/card.py
-            if f.endswith('.c') or os.path.isdir(p):
-                args.append(p)
+        for sub in ('c', 'stockc'):             # stockc: programs of the `compile` drop-in dialect (STOCK-MODE)
+            cdir = os.path.join(here, sub)
+            for f in sorted(os.listdir(cdir)):
+                p = os.path.join(cdir, f)
+                if f.endswith('.c') and 'CARD --' in open(p).read(60):
+                    continue                    # needs a memory card: tests/card.py
+                if f.endswith('.c') or os.path.isdir(p):
+                    args.append(p)
     os.makedirs(work, exist_ok=True)
     link = ['-b', '--keep-data', '--data-base', '0']
     v32as = os.environ.get('V32_AS')
@@ -146,7 +148,7 @@ def main():
             if not libs:
                 asm = os.path.join(work, name + tag + '.asm')
                 check(name + tag, run([v32cc, *syntax, *link, *inc, *srcs, '-o', asm]), asm, assembler)
-            if any('WHOLE-ONLY' in open(x).read(300) for x in srcs):
+            if stock_mode or any('WHOLE-ONLY' in open(x).read(300) for x in srcs):     # (stock mode ignores -c)
                 return                          # counts that depend on seeing the whole program
             vname = name + '.sep' + tag
             asm = os.path.join(work, vname + '.asm')
@@ -170,12 +172,15 @@ def main():
             check(vname, r, asm, assembler)
 
         enhanced_only = any('ENHANCED-ONLY' in open(x).read(300) for x in srcs)
+        stock_mode = any('STOCK-MODE' in open(x).read(300) for x in srcs)
         hosted = ['--hosted'] if any('HOSTED' in open(x).read(200) for x in srcs) else []
         fm = re.search(r'HOSTED-LIBC=(\w+)', ''.join(open(x).read(200) for x in srcs))
         if fm:
             hosted = ['--hosted-libc=' + fm.group(1)]       # a flavour of the library (libc-NAME.v32a)
         ym = re.search(r'YIELD(=\w+)?', ''.join(open(x).read(120) for x in srcs))
         hosted = hosted + (['--yield-points' + (ym.group(1) or '')] if ym else [])
+        if stock_mode:
+            hosted = hosted + ['--stock-mode']
         if not enhanced_only:
             build('', ['--standard', *hosted], None)
         if v32as or enhanced_only:

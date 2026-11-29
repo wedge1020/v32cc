@@ -651,6 +651,7 @@ complète) :
 | `a == b` sur des structures | les compare mot par mot | une erreur (C) |
 | `(B += 17) = x` | affecte `B` | une erreur (C) |
 | `int c = f(1);` au niveau du fichier | s'exécute au démarrage, avant `main` | une erreur : pas une constante (C) |
+| `const int N = 100; int x = N;` au niveau du fichier | s'exécute au démarrage (un objet `const`, y compris un objet `const` initialisé ainsi ; pas comme taille de tableau) | une erreur : un objet `const` n'est pas une expression constante (C) |
 | `-8 >> 1`, `x >> n` sur un `int` | logique : 2147483644 | arithmétique : -4 (C, comme gcc) |
 | `010`, `'\0'` | dix, `'0'` (avec un avertissement) | huit, 0 |
 | constantes flottantes | arrondies à six décimales, comme les écrit le compilateur officiel | exactes |

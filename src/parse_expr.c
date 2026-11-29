@@ -410,6 +410,8 @@ static Node *stock_lvalue(Node *n)
     return c;
 }
 
+int assign_to_const_ok;     /* set while a stock-dialect start-up initializer of a const global is built (parse_init.c) */
+
 Node *new_assign(Node *lhs, Node *rhs, Token *tok)
 {
     Node *n;
@@ -426,7 +428,7 @@ Node *new_assign(Node *lhs, Node *rhs, Token *tok)
         error_tok(tok, "function is not assignable");
         return lhs;
     }
-    if (lhs->ty->is_const)
+    if (lhs->ty->is_const && !assign_to_const_ok)
         error_tok(tok, "assignment to const-qualified object");
     if (is_aggregate(lhs->ty)) {
         if (!is_aggregate(rhs->ty) || !is_compatible(lhs->ty, rhs->ty))
@@ -572,6 +574,12 @@ Node *struct_ref(Node *node, Token *tok)
 /* ------------------------------------------------------- constant evaluation */
 
 static long long eval_rval(Node *node, Obj **label);
+
+/* a const-qualified integer object (not an array): what the stock compiler lets a global initializer use */
+static int is_const_integer_object(Obj *var)
+{
+    return !var->is_function && var->ty && var->ty->kind != TY_ARRAY && is_integer(var->ty) && is_const_object(var->ty);
+}
 
 double eval_double(Node *n)
 {
@@ -719,11 +727,20 @@ long long eval2(Node *node, Obj **label)
         if (node->var->has_cval)
             return node->var->cval;
         if (!label) {
-            error_tok(node->tok, "not a compile-time constant");
+            if (is_const_integer_object(node->var))
+                error_tok(node->tok, "'%s' is a const object, not a constant expression in C: use a #define or an enum "
+                          "constant", node->var->name);
+            else
+                error_tok(node->tok, "not a compile-time constant");
             return 0;
         }
         if (node->var->ty->kind != TY_ARRAY && node->var->ty->kind != TY_FUNC) {
-            error_tok(node->tok, "invalid initializer");
+            if (is_const_integer_object(node->var))
+                error_tok(node->tok, "initializer element is not a compile-time constant: '%s' is a const object, not a "
+                          "constant expression in C (the stock compiler accepts this: --stock-mode runs the initializer "
+                          "at start-up; or use a #define or an enum constant)", node->var->name);
+            else
+                error_tok(node->tok, "invalid initializer");
             return 0;
         }
         if (node->var->is_local) {

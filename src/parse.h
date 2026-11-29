@@ -90,6 +90,7 @@ void add_dyn_init(Obj *var, Node *stmt);
 void check_int_conversion(Node *e, Type *to, Token *tok, const char *what);
 Node *new_add(Node *lhs, Node *rhs, Token *tok);
 Node *new_sub(Node *lhs, Node *rhs, Token *tok);
+extern int assign_to_const_ok;            /* a stock-dialect start-up initializer may store into a const global (parse_init.c) */
 Node *new_assign(Node *lhs, Node *rhs, Token *tok);
 Node *to_bool(Node *n);
 Node *expr(Token **rest, Token *tok);

@@ -24,7 +24,7 @@
 #define V32CC_HAVE_REALPATH 1
 #endif
 
-#define V32CC_VERSION "20261128-dev"
+#define V32CC_VERSION "20261129-dev"
 
 typedef struct Type Type;
 typedef struct Node Node;
