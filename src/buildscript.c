@@ -231,9 +231,9 @@ static char *render_sh(const Plan *pl)
         if (!seen)
             buf_printf(&b, "need_tool %s\n", (char *)pl->conv_tool.data[i]);
     }
-    buf_puts(&b, "\n# the optimizer is optional: without it only the regular build is made\nHAVE_OPT=0\n"
-                 "if command -v v32opt >/dev/null 2>&1; then\n    HAVE_OPT=1\nelse\n"
-                 "    echo \"note: v32opt not found in PATH -- skipping the optimized (Opt) build\"\nfi\n");
+    buf_puts(&b, "\n# the optimizer is optional: without it (or with NO_OPT set) only the regular build is made\nHAVE_OPT=0\n"
+                 "if [ -z \"$NO_OPT\" ] && command -v v32opt >/dev/null 2>&1; then\n    HAVE_OPT=1\nelse\n"
+                 "    echo \"note: v32opt not used -- skipping the optimized (Opt) build\"\nfi\n");
     buf_puts(&b, "\n# create the output folders, since the development tools will not\nmkdir -p bin\n");
     for (i = 0; i < pl->dirs.len; i++) {
         buf_puts(&b, "mkdir -p ");
@@ -327,9 +327,9 @@ static char *render_bat(const Plan *pl)
         if (!i || strcmp(pl->conv_tool.data[i], pl->conv_tool.data[i - 1]))
             buf_printf(&b, "where %s >nul 2>nul\r\nif errorlevel 1 (\r\n    echo ERROR: %s is needed to build, but was not found in PATH\r\n"
                            "    goto :failed\r\n)\r\n", (char *)pl->conv_tool.data[i], (char *)pl->conv_tool.data[i]);
-    buf_puts(&b, "\r\nREM the optimizer is optional: without it only the regular build is made\r\nset HAVE_OPT=0\r\n"
-                 "where v32opt >nul 2>nul\r\nif not errorlevel 1 set HAVE_OPT=1\r\n"
-                 "if \"%HAVE_OPT%\"==\"0\" echo note: v32opt not found in PATH -- skipping the optimized Opt build\r\n");
+    buf_puts(&b, "\r\nREM the optimizer is optional: without it (or with NO_OPT set) only the regular build is made\r\nset HAVE_OPT=0\r\n"
+                 "if not defined NO_OPT (\r\n    where v32opt >nul 2>nul\r\n    if not errorlevel 1 set HAVE_OPT=1\r\n)\r\n"
+                 "if \"%HAVE_OPT%\"==\"0\" echo note: v32opt not used -- skipping the optimized Opt build\r\n");
     buf_puts(&b, "\r\nREM create the output folders, since the development tools will not\r\nif not exist bin mkdir bin\r\n");
     for (i = 0; i < pl->dirs.len; i++) {
         buf_puts(&b, "if not exist ");
@@ -415,9 +415,9 @@ static char *render_make(const Plan *pl)
     memset(&b, 0, sizeof b);
     buf_puts(&b, "# " MARKER ". Edit the sources (or use --no-build-scripts and keep a hand-written Makefile)\n"
                  "# rather than this file: it is rewritten on every v32cc run that writes the ROM definition.\n\n");
-    buf_puts(&b, "# the optimizer is optional: without v32opt in the PATH only the regular cartridge is built\n"
-                 "HAVE_OPT := $(shell command -v v32opt >/dev/null 2>&1 && echo 1)\n"
-                 "ifneq ($(HAVE_OPT),1)\n$(info note: v32opt not found in PATH -- skipping the optimized (Opt) build)\nendif\n\n");
+    buf_puts(&b, "# the optimizer is optional: without v32opt in the PATH (or with NO_OPT set) only the regular cartridge is built\n"
+                 "ifeq ($(NO_OPT),)\nHAVE_OPT := $(shell command -v v32opt >/dev/null 2>&1 && echo 1)\nendif\n"
+                 "ifneq ($(HAVE_OPT),1)\n$(info note: v32opt not used -- skipping the optimized (Opt) build)\nendif\n\n");
     buf_puts(&b, ".DELETE_ON_ERROR:\n.PHONY: all clean\n\nall: ");
     buf_puts(&b, rom);
     buf_printf(&b, "\nifeq ($(HAVE_OPT),1)\nall: %s\nendif\n\nclean:\n\trm -f ", rom_opt);

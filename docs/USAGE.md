@@ -416,7 +416,7 @@ alone also works without `--rom-xml` (the definition is then `output.xml`). `--n
 
 ```bash
 need_tool v32cc; need_tool v32as; need_tool packrom; need_tool wav2vircon; need_tool png2vircon
-HAVE_OPT=0; command -v v32opt >/dev/null 2>&1 && HAVE_OPT=1     # the optimizer is optional
+HAVE_OPT=0; [ -z "$NO_OPT" ] && command -v v32opt >/dev/null 2>&1 && HAVE_OPT=1     # the optimizer is optional
 v32cc game.c -o ../game.asm --rom-xml ../game.xml --no-build-scripts || abort_build
 [ "$HAVE_OPT" = 1 ] && v32opt -O3 ../game.asm -o ../gameOpt.asm
 v32as -c ../game.asm -o ../game.vbin || abort_build
@@ -554,7 +554,7 @@ grep '^;@' h.asm
 
 The comments say which functions are leaves, which frame words have their address taken (`escapes=`), which accesses are volatile (`;@v`), and what you asked of the optimizer in the source.
 They do not change the program. `v32opt` itself is a separate tool: the generated `Make.sh` calls `v32opt -O3 game.asm -o gameOpt.asm` and builds a second, optimized cartridge when
-`v32opt` is on the `PATH`.
+`v32opt` is on the `PATH` (`NO_OPT=1 ./Make.sh` skips it; `make NO_OPT=1` with the generated Makefile).
 
 What you can ask for in the source:
 

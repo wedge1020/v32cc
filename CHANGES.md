@@ -28,6 +28,10 @@ Two reports from a tutorial writer: `const int terrainCols = 100; struct L b = {
   `-O1`, as `compile`); `tests/c/t_constinit.c` and `tests/stockc/t_stock_constinit.c`; `tests/run.py` also runs `tests/stockc` and builds a test with
   `STOCK-MODE` in its first lines with `--stock-mode` (whole program only: the mode ignores `-c`).
 - **Docs**: the table of docs/USAGE (en/es/fr), section "As a drop-in for `compile`", has the `const` initializer row.
+- **Build scripts honour `NO_OPT`** (from the v32cc tutorial in v32ref, whose `make examples` builds every example with
+  `NO_OPT=1 ./Make.sh`, as v32as's scripts allow): the generated `Make.sh` and `Make.bat` skip the optimized twin when the
+  environment variable `NO_OPT` is set (non-empty), and the generated `Makefile` when `make NO_OPT=1` is given. The note reads
+  `v32opt not used -- skipping the optimized (Opt) build`. v32cc(1) and docs/USAGE (en/es/fr) say so.
 - Version `20261129-dev`.
 
 ## 2026-11-28 (version `20261128-dev`; output folders)
