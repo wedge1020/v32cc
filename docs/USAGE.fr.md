@@ -67,8 +67,8 @@ Toutes ces dispositions fonctionnent donc, et ce sont celles que produit la cons
 
 `-I dir` ajoute au début du chemin des en-têtes ; `--nostdinc` le supprime entièrement.
 Les en-têtes Vircon32 officiels (`video.h`, `input.h`, ...) sont dans le sous-dossier `vircon32/` et se trouvent par défaut
-dans le chemin, de sorte que `#include "video.h"` fonctionne comme avec le compilateur officiel. `v32cc -v` et `-MD`
-(section 3) montrent ce qui a réellement été lu.
+dans le chemin, de sorte que `#include "video.h"` fonctionne comme avec le compilateur officiel. `-MD`
+(section 3) liste ce qui a réellement été lu ; `-v` n'affiche que `compiling fichier.c` pour chaque source.
 
 ### Depuis les sources
 
@@ -256,7 +256,7 @@ Règles à retenir :
   jour.
 * Les fichiers nommés par `embedded` et `#embed` sont lus à l'édition de liens depuis le chemin enregistré lors de la
   compilation de l'objet : gardez le répertoire de travail, ou utilisez `--embed-paths=absolute`.
-* `#title` et `#version` ne sont **pas** stockés dans les objets. Voir la section 4.
+* `#title`, `#version` et les listes `#texture` / `#sound` **sont** stockés dans les objets, et l'édition de liens les utilise (section 4).
 * Les mêmes en-têtes devraient être vus par chaque fichier ; avec `-c`, la numérotation de `#texture` / `#sound` est propre à
   chaque unité de traduction.
 
@@ -347,7 +347,7 @@ v32c++, pas celles du compilateur officiel) et écrit lui-même le XML, ainsi qu
 | Directive | Signification |
 |---|---|
 | `#title "text"` | Titre de la cartouche ; 63 caractères au plus sont conservés. La dernière rencontrée l'emporte. Par défaut : le nom du fichier de sortie sans extension. |
-| `#version text` | Version de la cartouche, écrite telle quelle (`1.2`, `3`). Par défaut `1.0`. |
+| `#version text` | Version de la cartouche, écrite telle quelle, sous la forme `majeur.mineur` (`1.2`, `3.0`) : `packrom` refuse une version sans point, donc v32cc avertit (`-Wrom-hint`) pour une version comme `3`. Par défaut `1.0`. |
 | `#texture NAME "path/image.png"` | Ajoute une texture. `NAME` devient une macro pour son indice (0, 1, 2, ... dans l'ordre d'apparition ; le même fichier une seconde fois garde son indice). |
 | `#sound NAME "path/sound.wav"` | De même pour un son. |
 
@@ -384,7 +384,8 @@ int main( void )
 }
 ```
 
-Les chemins des directives sont cherchés relativement au fichier qui inclut, puis dans les répertoires `-I`.
+Les chemins des directives sont cherchés relativement au fichier qui inclut, puis dans les répertoires `-I`. Un `.png` ou `.wav` introuvable donne un avertissement (`-Wrom-hint`) qui nomme le chemin tel qu'il a été écrit et les dossiers
+consultés ; les scripts attendent alors le fichier là où le dossier du fichier qui inclut le placerait.
 
 ### La définition de ROM : `--rom-xml`
 
@@ -397,7 +398,8 @@ compiling game.c
 wrote build scripts (sh,bat) to /.../src
 ```
 
-écrit `../game.asm`, `../game.xml`, `../gameOpt.xml`, ainsi que `Make.sh` / `Make.bat` dans `src/`. `game.xml` :
+écrit `../game.asm`, `../game.xml`, `../gameOpt.xml`, ainsi que `Make.sh` / `Make.bat` dans `src/`. (`gameOpt.xml`, la définition du jumeau optimisé, est écrit dès que
+`--rom-xml` est donné, même avec `--no-build-scripts` : ce qu'un script ou un Makefile lance produit tous les fichiers dont il a besoin ensuite.) `game.xml` :
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no" ?>
@@ -413,7 +415,8 @@ wrote build scripts (sh,bat) to /.../src
 </rom-definition>
 ```
 
-Comme `packrom` lit chaque chemin relativement au fichier XML, `v32cc` place les fichiers convertis (`.vtex`, `.vsnd`) à côté de
+Comme `packrom` lit chaque chemin relativement au fichier XML, `v32cc` nomme le binaire par son chemin depuis le dossier du XML (`<binary path="../build/g.vbin" />` pour
+`-o build/g.asm --rom-xml obj/g.xml`) et place les fichiers convertis (`.vtex`, `.vsnd`) à côté de
 la définition, sous leur nom de base (un nom qui entre en conflit reçoit `_2`, `_3`, ...). `gameOpt.xml` est la même
 cartouche pour la construction optimisée (section 6) : binaire `gameOpt.vbin`, titre `Space Shooter [optimized]`. `-b` produit
 `type="bios"`.
@@ -428,10 +431,10 @@ $ v32cc src/game.c -o game2.asm --rom-xml game2.xml --rom-xml-ext --no-build-scr
     <sound path="sfx/beep.vsnd" />
 ```
 
-**Avec la compilation séparée**, les listes `#texture` et `#sound` voyagent dans les objets, mais pas `#title` ni `#version` :
-une édition de liens qui ne voit que des fichiers `.v32o` écrit `title="game" version="1.0"` (nom de la sortie ; version par
-défaut). Compilez la source qui contient les directives dans la commande d'édition de liens, comme dans le Makefile de la
-section 3.
+**Avec la compilation séparée**, les indications `#title`, `#version`, `#texture` et `#sound` voyagent toutes dans les objets : une édition de liens de
+fichiers `.v32o` écrit le titre et la version que portent les objets (le dernier l'emporte ; deux différents donnent un avertissement `-Wrom-hint`). Seule une
+édition de liens qui ne voit aucune indication écrit `title="game" version="1.0"` (nom de la sortie ; version par défaut). Le Makefile de la section 3
+compile `main.c` dans la commande d'édition de liens, ce qui fonctionne aussi.
 
 ### Scripts de construction : `--build-scripts`
 
@@ -441,7 +444,8 @@ tel que `obj/`. Lancez-les depuis leur propre répertoire. `--build-scripts=sh,b
 `--build-scripts` seul fonctionne aussi sans `--rom-xml` (la définition est alors `output.xml`). `--no-build-scripts` ne les
 écrit jamais (utilisez-le quand votre propre Makefile est la construction), `--build-script-dir=DIR` les place dans un
 répertoire existant, et `--assembler=CMD` (ou la variable d'environnement `V32CC_ASSEMBLER`) nomme l'assembleur qu'ils
-utilisent ; par défaut c'est `v32as`.
+utilisent ; par défaut c'est `v32as`. L'assembleur officiel (`assemble`) ne lit pas la syntaxe enrichie que v32cc écrit par défaut : le nommer sans `--standard`
+est un avertissement (`-Wbuild-script`), ajoutez `--standard`.
 
 `src/Make.sh` de l'exemple (abrégé) :
 
@@ -458,7 +462,8 @@ packrom ../game.xml -o bin/game.v32 || abort_build            # and bin/gameOpt.
 
 Un script qui existe déjà et ne porte pas la ligne « Generated by v32cc » n'est jamais écrasé (catégorie d'avertissement
 `build-script`) ; un script dont le texte ne changerait pas est laissé tel quel. Le script relance le compilateur avec
-`--no-build-scripts`, et ne se réécrit donc pas lui-même.
+`--no-build-scripts`, et ne se réécrit donc pas lui-même. Le `Makefile` généré lance le compilateur une seule fois pour l'assembleur et les deux XML (les XML dépendent de
+l'assembleur et n'ont pas de recette propre), et ses règles d'empaquetage créent `bin/`.
 
 ---
 

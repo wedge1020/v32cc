@@ -564,11 +564,10 @@ static void write_rom_xml(const char *xml_path, const char *output, int optimize
     FILE *fp = fopen_out(xml_path, "wb");      /* LF on every host, like the other outputs */
     char *vbin = replace_ext(output, "vbin");
     {
-        /* packrom reads paths relative to the definition: a binary next to it is named without its directory */
-        const char *vs = strrchr(vbin, '/'), *xs = strrchr(xml_path, '/');
-        size_t vd = vs ? (size_t)(vs - vbin) : 0, xd = xs ? (size_t)(xs - xml_path) : 0;
-        if (vd == xd && !strncmp(vbin, xml_path, vd))
-            vbin = xstrdup(vs ? vs + 1 : vbin);
+        /* packrom reads every path relative to the definition: name the binary as seen from the XML's own folder */
+        char *vabs = path_absolute(vbin);
+        char *rel = path_relative_to(path_absolute(path_dir(xml_path)), vabs);
+        vbin = rel ? rel : vabs;
     }
     const char *base = strrchr(output, '/');
     char *title = replace_ext(base ? base + 1 : output, "");
@@ -1456,14 +1455,16 @@ int main(int argc, char **argv)
         fatal("error writing \"%s\"", output);
     if (build_scripts > 0 && !rom_xml)
         rom_xml = replace_ext(output, "xml");
-    if (rom_xml)
+    if (rom_xml) {
+        /* the optimized twin (NAMEOpt.xml) is always written with the definition: the build scripts pack it when
+         * v32opt is available, and what a script runs (with --no-build-scripts) must make every file it needs later */
         write_rom_xml(rom_xml, output, 0);
-    if (rom_xml && build_scripts >= 0) {
-        /* the optimized twin (NAMEOpt.xml) the build scripts pack when v32opt is available */
         if (strlen(rom_xml) > 4 && !strcmp(rom_xml + strlen(rom_xml) - 4, ".xml"))
             write_rom_xml(xformat("%.*sOpt.xml", (int)(strlen(rom_xml) - 4), rom_xml), output, 1);
         else
             write_rom_xml(xformat("%sOpt.xml", rom_xml), output, 1);
+    }
+    if (rom_xml && build_scripts >= 0) {
         Vec sargs, spath;
         const char *tool = strrchr(argv[0], '/') ? strrchr(argv[0], '/') + 1 : argv[0];
         char *tname = xstrdup(tool);

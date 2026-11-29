@@ -22,6 +22,9 @@ char *rom_title, *rom_version;
 void set_rom_hint(int is_title, const char *val, Token *tok, const char *where)
 {
     char **slot = is_title ? &rom_title : &rom_version;
+    if (!is_title && *val && !strchr(val, '.') && !(*slot && !strcmp(*slot, val)))
+        warn_kind(tok, "rom-hint", "%s#version \"%s\" has no '.': packrom wants major.minor (\"%s.0\", for example)",
+                  where ? xformat("%s: ", where) : "", val, val);
     if (*slot && strcmp(*slot, val)) {
         if (where)
             warn_kind(tok, "rom-hint", "%s: #%s \"%s\" replaces the earlier \"%s\"", where,

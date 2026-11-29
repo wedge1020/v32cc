@@ -426,7 +426,10 @@ static char *render_make(const Plan *pl)
     for (i = 0; i < pl->conv_out.len; i++)
         buf_printf(&b, " %s", make_escape(pl->conv_out.data[i]));
     buf_puts(&b, "\n\n");
-    buf_printf(&b, "%s %s %s: ", asm_, xml, xml_opt);
+    /* one compile writes the assembly and both definitions: the XML files depend on the assembly and have no recipe of
+     * their own, so a parallel or repeated make runs v32cc once (a grouped target, &:, needs GNU make 4.3) */
+    buf_printf(&b, "%s %s: %s\n\n", xml, xml_opt, asm_);
+    buf_printf(&b, "%s: ", asm_);
     buf_puts(&b, "\n\t@mkdir -p bin");
     for (i = 0; i < pl->dirs.len; i++)
         buf_printf(&b, " %s", make_escape(pl->dirs.data[i]));
@@ -472,6 +475,11 @@ static char *render_make(const Plan *pl)
         buf_printf(&b, "%s: %s %s", i ? rom_opt : rom, i ? vbin_opt : vbin, i ? xml_opt : xml);
         for (k = 0; k < pl->conv_out.len; k++)
             buf_printf(&b, " %s", make_escape(pl->conv_out.data[k]));
+        buf_puts(&b, "\n\t@mkdir -p ");
+        {
+            char *rd = path_dir(i ? pl->rom_opt : pl->rom);
+            put_sh(&b, rd);
+        }
         buf_puts(&b, "\n\tpackrom ");
         put_sh(&b, i ? pl->xml_opt : pl->xml);
         buf_puts(&b, " -o ");
@@ -557,6 +565,9 @@ void emit_build_scripts(const char *tool, const char *output, const char *xml_pa
     pl.dep = xformat("%.*s.d", (int)(strlen(pl.asm_) - (ends_with(pl.asm_, ".asm") ? 4 : 0)), pl.asm_);
     pl.assembler = opt_assembler ? opt_assembler : (getenv("V32CC_ASSEMBLER") ? getenv("V32CC_ASSEMBLER") : "v32as");
     pl.assembler_is_v32as = !strncmp(base_name(pl.assembler), "v32as", 5);
+    if (!standard && (!strcmp(base_name(pl.assembler), "assemble") || !strcmp(base_name(pl.assembler), "assemble.exe")))
+        warn_kind(NULL, "build-script", "the build scripts use the stock assembler '%s', which does not read the enhanced assembly "
+                  "syntax v32cc writes by default: add --standard (or use v32as)", pl.assembler);
     add_dir_of(&pl, pl.asm_);
     add_dir_of(&pl, pl.xml);
     for (i = 0; i < args->len; i++) {

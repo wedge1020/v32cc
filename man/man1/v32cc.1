@@ -682,8 +682,12 @@ A second definition,
 .IB name Opt.xml\fR,
 for the optimised twin (binary
 .IB output Opt.vbin\fR,
-title \(dq\fItitle\fR [optimized]\(dq) is written beside it, except with
-.BR \-\-no\-build\-scripts .
+title \(dq\fItitle\fR [optimized]\(dq) is always written beside it (also with
+.BR \-\-no\-build\-scripts ,
+which is how the scripts run the compiler, so that they find every file they need later).
+The binary is named by its path from the definition's own folder, as
+.B packrom
+reads it (\fB../build/g.vbin\fR for \fB\-o build/g.asm \-\-rom\-xml obj/g.xml\fR).
 Images and sounds are named with the extensions of the converted files,
 .B .vtex
 and
@@ -761,6 +765,12 @@ The default is the value of
 .B V32CC_ASSEMBLER
 or else
 .BR v32as .
+The stock
+.B assemble
+does not read the enhanced syntax; naming it without
+.B \-\-standard
+is a warning
+.RB ( \-Wbuild\-script ).
 .TP
 .BI \-\-embed\-paths= mode
 How files named by
@@ -950,9 +960,23 @@ and
 are kept in objects (and archives) and reach the ROM definition of the link.
 Without them the title is the output file's name and the version
 .BR 1.0 .
-The first one seen wins: a unit that gives a different one is a warning
+The last one seen wins: a unit that gives a different one is a warning
 .RB ( \-Wrom\-hint ;
 the same text in every unit, from a shared header, is fine).
+A
+.B #version
+without a dot (\fB3\fR) is a warning too, as
+.B packrom
+refuses it: write \fB3.0\fR.
+A
+.B .png
+or
+.B .wav
+file that is not found is a warning
+.RB ( \-Wrom\-hint )
+naming the path as written and the folders looked in (the including file's, the
+.B \-I
+directories, the current one); the scripts look for it where the including file's folder would have it.
 .PP
 Pragmas understood:
 .B #pragma once;

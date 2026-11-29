@@ -32,6 +32,30 @@ Two reports from a tutorial writer: `const int terrainCols = 100; struct L b = {
   `NO_OPT=1 ./Make.sh`, as v32as's scripts allow): the generated `Make.sh` and `Make.bat` skip the optimized twin when the
   environment variable `NO_OPT` is set (non-empty), and the generated `Makefile` when `make NO_OPT=1` is given. The note reads
   `v32opt not used -- skipping the optimized (Opt) build`. v32cc(1) and docs/USAGE (en/es/fr) say so.
+- **Fixed: the generated scripts after `rm -rf obj`.** `v32cc src/main.c src/player.c -o obj/game.asm --rom-xml obj/game.xml; rm -rf obj bin; ./Make.sh`
+  stopped at packing with `cannot open input file "obj/gameOpt.xml"`: the script's own compile passes `--no-build-scripts`, and
+  the Opt definition was only written beside the scripts. `--rom-xml` now always writes NAMEOpt.xml with the definition (also
+  with `--no-build-scripts`), so whatever a script or Makefile runs makes every file it needs later. The generated Makefile
+  also ran v32cc once per target of `obj/game.asm obj/game.xml obj/gameOpt.xml:` (twice or three times with `make -j`): the XML
+  files now depend on the assembly with no recipe of their own, as in the Makefile of docs/USAGE section 3, so one run makes all three
+  (no GNU make 4.3 grouped target needed).
+- **Fixed: `<binary path>` is relative to the XML.** `v32cc src/main.c -o build/g.asm --rom-xml obj/g.xml` wrote `build/g.vbin`
+  (relative to the current folder) and packrom looked for `obj//build/g.vbin`; it is now `../build/g.vbin`, in game.xml and
+  gameOpt.xml alike (the .vtex / .vsnd names were already relative to the XML, and the scripts convert them to that place).
+- **Fixed: the Makefile's pack rules create `bin/`** (`obj/game.asm` there but no `bin/`: `cannot open output file "bin/game.v32"`).
+- **Fixed: a missing `#texture` / `#sound` image** was taken from the current folder (`"nothere.png"` in `demos/missing.c` became
+  `../nothere.png` in the script); it is now resolved from the including file's folder as a found one is, and a new `-Wrom-hint`
+  warning names the path as written and where it looked: `#texture file "nothere.png" not found (looked in 'demos', 'inc', '.')`.
+- **New warnings.** `--assembler=assemble` (or `V32CC_ASSEMBLER`) without `--standard`: the scripts would feed the enhanced syntax to
+  the stock assembler, so v32cc warns (`-Wbuild-script`) and suggests `--standard`; the assembly is unchanged. `#version 3`
+  (no dot) is accepted as before, but packrom refuses it, so it warns (`-Wrom-hint`); docs/USAGE (en/es/fr) now show `3.0`.
+- **Docs.** docs/USAGE (en/es/fr): `-v` does not show what was read (only `-MD` / `-MMD` do); `#title`, `#version` and the
+  `#texture` / `#sound` lists are stored in objects (checked with a separate build: the link writes the objects' title and version),
+  not only the lists; the paragraphs for the Opt XML, the binary path, `bin/`, `--assembler` and the missing-file warning. v32cc(1)
+  (en/es/fr): the same, and `#title` / `#version` say the last one seen wins, as the code and docs/USAGE do (it said the first).
+- **Tests**: `tests/outdirs.py` (part of `make check`) runs the issue's sequence with stand-in stock tools (Make.sh and the Makefile
+  after `rm -rf obj bin`, with and without `bin/`, `make -j`), and checks the XML paths for three layouts, the missing-file
+  warning and script paths, the `assemble` warning and the `#version` warning.
 - Version `20261129-dev`.
 
 ## 2026-11-28 (version `20261128-dev`; output folders)

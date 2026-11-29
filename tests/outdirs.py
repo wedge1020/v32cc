@@ -6,6 +6,9 @@ usage: outdirs.py <v32cc> <workdir>
 """
 import os, shutil, subprocess, sys
 
+def exists_in(base, *p):
+    return all(os.path.isfile(os.path.join(base, x)) for x in p)
+
 def main():
     v32cc, work = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
     shutil.rmtree(work, ignore_errors=True)
@@ -58,6 +61,118 @@ def main():
     r = run(['a.c', '-o', 'blocker/a.asm'])
     check('plain file in the way (link): cannot open output file, status 1',
           r.returncode != 0 and 'cannot open output file "blocker/a.asm"' in r.stderr, r)
+
+    # ---- the ROM definition and the build scripts: paths relative to the XML, the Opt twin, bin/, the scripts' own run
+    import re, stat
+    lay = os.path.join(work, 'lay')
+    for d in ('src', 'gfx', 'demos'):
+        os.makedirs(os.path.join(lay, d))
+    with open(os.path.join(lay, 'src', 'main.c'), 'w') as f:
+        f.write('#include "hints.h"\nint main(void) { return 0; }\n')
+    with open(os.path.join(lay, 'src', 'hints.h'), 'w') as f:
+        f.write('#title "T"\n#version 1.0\n#texture TEX "../gfx/a.png"\n')
+    with open(os.path.join(lay, 'src', 'player.c'), 'w') as f:
+        f.write('int player(void) { return 1; }\n')
+    with open(os.path.join(lay, 'gfx', 'a.png'), 'w') as f:
+        f.write('png')
+    fake = os.path.join(work, 'fake')                       # stand-ins for the stock tools: they check what they are given
+    os.makedirs(fake)
+    stub = {
+        'v32as': 'out=; in=; while [ $# -gt 0 ]; do case $1 in -o) out=$2; shift;; -*) ;; *) in=$1;; esac; shift; done\n'
+                 '[ -f "$in" ] || { echo "v32as: cannot open input file \\"$in\\"" >&2; exit 1; }\n: > "$out"\n',
+        'v32opt': 'out=; in=; while [ $# -gt 0 ]; do case $1 in -o) out=$2; shift;; -*) ;; *) in=$1;; esac; shift; done\n'
+                  '[ -f "$in" ] || { echo "v32opt: cannot open input file \\"$in\\"" >&2; exit 1; }\n: > "$out"\n',
+        'png2vircon': '[ -f "$1" ] || { echo "png2vircon: cannot open input file \\"$1\\"" >&2; exit 1; }\n: > "$3"\n',
+        'wav2vircon': '[ -f "$1" ] || { echo "wav2vircon: cannot open input file \\"$1\\"" >&2; exit 1; }\n: > "$3"\n',
+        'packrom': 'xml=$1; out=$3\n[ -f "$xml" ] || { echo "packrom: cannot open input file \\"$xml\\"" >&2; exit 1; }\n'
+                   'd=$(dirname "$xml")\nfor p in $(sed -n \'s/.*path="\\([^"]*\\)".*/\\1/p\' "$xml"); do\n'
+                   '  [ -f "$d/$p" ] || { echo "packrom: cannot open input file \\"$d/$p\\"" >&2; exit 1; }; done\n'
+                   ': > "$out" || { echo "packrom: cannot open output file \\"$out\\"" >&2; exit 1; }\n',
+    }
+    for name, body in stub.items():
+        fp = os.path.join(fake, name)
+        with open(fp, 'w') as f:
+            f.write('#!/bin/sh\n' + body)
+        os.chmod(fp, 0o755)
+    env = dict(os.environ, PATH=os.path.dirname(v32cc) + os.pathsep + fake + os.pathsep + os.environ['PATH'])
+    env.pop('NO_OPT', None)
+
+    def sh(cmd, cwd=lay):
+        return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env)
+
+    def xml_of(*p):
+        with open(os.path.join(lay, *p)) as f:
+            return f.read()
+
+    r = sh([v32cc, 'src/main.c', '-o', 'build/g.asm', '--rom-xml', 'obj/g.xml', '--no-build-scripts'])
+    check('--rom-xml in another folder than the output: <binary> is relative to the XML',
+          r.returncode == 0 and '<binary path="../build/g.vbin" />' in xml_of('obj', 'g.xml')
+          and '<binary path="../build/gOpt.vbin" />' in xml_of('obj', 'gOpt.xml'), r)
+    check('--rom-xml with --no-build-scripts also writes the Opt definition (the script runs v32cc this way)',
+          exists_in(lay, 'obj/gOpt.xml') and '<texture path="a.vtex" />' in xml_of('obj', 'gOpt.xml'), r)
+    r = sh([v32cc, 'src/main.c', '-o', 'g2.asm', '--rom-xml', 'x/y/g2.xml', '--no-build-scripts'])
+    check('--rom-xml deeper than the output: <binary> climbs out of the XML folder',
+          r.returncode == 0 and '<binary path="../../g2.vbin" />' in xml_of('x', 'y', 'g2.xml'), r)
+    r = sh([v32cc, 'src/main.c', '-o', 'g3.asm', '--rom-xml', 'g3.xml', '--no-build-scripts'])
+    check('--rom-xml next to the output: <binary> is the bare name', r.returncode == 0 and '<binary path="g3.vbin" />' in xml_of('g3.xml'), r)
+
+    # the issue's own sequence: compile, rm -rf obj bin, run the generated script (and the Makefile)
+    shutil.rmtree(os.path.join(lay, 'build'), ignore_errors=True)
+    r = sh([v32cc, 'src/main.c', 'src/player.c', '-o', 'obj/game.asm', '--rom-xml', 'obj/game.xml', '--build-scripts=sh,bat,make'])
+    check('--build-scripts=sh,bat,make writes the scripts', r.returncode == 0 and exists_in(lay, 'Make.sh', 'Make.bat', 'Makefile'), r)
+    shutil.rmtree(os.path.join(lay, 'obj'))
+    r = sh(['./Make.sh'])
+    check('Make.sh after rm -rf obj bin (with v32opt): both cartridges are packed',
+          r.returncode == 0 and exists_in(lay, 'obj/gameOpt.xml', 'bin/game.v32', 'bin/gameOpt.v32'), r)
+    r = sh(['./Make.sh'])
+    check('Make.sh run again', r.returncode == 0, r)
+    if shutil.which('make'):
+        shutil.rmtree(os.path.join(lay, 'obj'))
+        shutil.rmtree(os.path.join(lay, 'bin'))
+        r = sh(['make'])
+        check('Makefile after rm -rf obj bin: one v32cc run, both cartridges packed',
+              r.returncode == 0 and r.stdout.count('v32cc src/main.c') == 1 and exists_in(lay, 'bin/game.v32', 'bin/gameOpt.v32'), r)
+        shutil.rmtree(os.path.join(lay, 'bin'))
+        r = sh(['make'])
+        check('Makefile with obj/ but no bin/: the pack rules create bin/',
+              r.returncode == 0 and exists_in(lay, 'bin/game.v32', 'bin/gameOpt.v32') and 'v32cc src/main.c' not in r.stdout, r)
+        sh(['make', 'clean'])
+        r = sh(['make', '-j4'])
+        check('make -j: still one v32cc run', r.returncode == 0 and r.stdout.count('v32cc src/main.c') == 1, r)
+
+    # a #texture / #sound file that is not there: named as written, resolved from the including file's folder
+    with open(os.path.join(lay, 'demos', 'missing.c'), 'w') as f:
+        f.write('#texture T "nothere.png"\n#sound S "gone/snd.wav"\nint main(void) { return T + S; }\n')
+    r = sh([v32cc, 'demos/missing.c', '-o', 'obj2/m.asm', '--rom-xml', 'obj2/m.xml', '-Iinc'])
+    script = open(os.path.join(lay, 'demos', 'Make.sh')).read()
+    check('missing #texture: warning names the path as written and where it looked',
+          r.returncode == 0 and '#texture file "nothere.png" not found (looked in \'demos\', \'inc\', \'.\') [-Wrom-hint]' in r.stderr
+          and '#sound file "gone/snd.wav" not found' in r.stderr, r)
+    check('missing #texture / #sound: the script converts from the including file\'s folder, not the current one',
+          'png2vircon nothere.png -o ../obj2/nothere.vtex' in script and 'wav2vircon gone/snd.wav -o ../obj2/snd.vsnd' in script, r)
+    r = sh([v32cc, 'demos/missing.c', '-o', 'obj2/m.asm', '--no-build-scripts', '-Wno-rom-hint'])
+    check('-Wno-rom-hint silences the missing file warning', r.returncode == 0 and 'not found' not in r.stderr, r)
+
+    # --assembler=assemble without --standard
+    r = sh([v32cc, 'src/main.c', '-o', 'obj3/a.asm', '--rom-xml', 'obj3/a.xml', '--assembler=assemble', '--build-script-dir=demos'])
+    check('--assembler=assemble without --standard warns (build-script)',
+          r.returncode == 0 and 'stock assembler' in r.stderr and 'add --standard' in r.stderr and '[-Wbuild-script]' in r.stderr, r)
+    env2 = dict(env, V32CC_ASSEMBLER='/opt/tools/assemble.exe')
+    r = subprocess.run([v32cc, 'src/main.c', '-o', 'obj3/a.asm', '--rom-xml', 'obj3/a.xml', '--build-script-dir=demos'],
+                       cwd=lay, capture_output=True, text=True, env=env2)
+    check('V32CC_ASSEMBLER=.../assemble.exe without --standard warns', r.returncode == 0 and 'stock assembler' in r.stderr, r)
+    r = sh([v32cc, 'src/main.c', '--standard', '-o', 'obj3/a.asm', '--rom-xml', 'obj3/a.xml', '--assembler=assemble', '--build-script-dir=demos'])
+    check('--assembler=assemble with --standard: no warning', r.returncode == 0 and 'stock assembler' not in r.stderr, r)
+    r = sh([v32cc, 'src/main.c', '-o', 'obj3/a.asm', '--rom-xml', 'obj3/a.xml', '--build-script-dir=demos'])
+    check('the default assembler: no warning', r.returncode == 0 and 'stock assembler' not in r.stderr, r)
+
+    # #version without a dot
+    for ver, warns in (('3', True), ('3.1', False)):
+        with open(os.path.join(lay, 'ver.c'), 'w') as f:
+            f.write('#version %s\nint main(void) { return 0; }\n' % ver)
+        r = sh([v32cc, 'ver.c', '-o', 'ver.asm'])
+        check('#version %s: %s' % (ver, 'warns (rom-hint)' if warns else 'no warning'),
+              r.returncode == 0 and (('#version "3" has no \'.\'' in r.stderr and '[-Wrom-hint]' in r.stderr) == warns), r)
     sys.exit(1 if bad else 0)
 
 main()

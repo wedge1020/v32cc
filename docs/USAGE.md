@@ -62,7 +62,7 @@ So these all work, and they are the layouts the build produces:
 
 `-I dir` adds to the front of the header path; `--nostdinc` removes all of it.
 The stock Vircon32 headers (`video.h`, `input.h`, ...) are in the `vircon32/` subfolder and are on the path by default, so
-`#include "video.h"` works as it does with the stock compiler. `v32cc -v` and `-MD` (section 3) show what was actually read.
+`#include "video.h"` works as it does with the stock compiler. `-MD` (section 3) lists what was actually read; `-v` only prints `compiling file.c` for each source.
 
 ### From source
 
@@ -236,7 +236,7 @@ Rules to remember:
   Objects are tied to the compiler version that wrote them; rebuild after upgrading.
 * Files named by `embedded` and `#embed` are read at link time from the path recorded when the object was compiled: keep the working
   directory, or use `--embed-paths=absolute`.
-* `#title` and `#version` are **not** stored in objects. See section 4.
+* `#title`, `#version` and the `#texture` / `#sound` lists **are** stored in objects, and a link uses them (section 4).
 * The same headers should be seen by every file; `#texture` / `#sound` numbering is per translation unit with `-c`.
 
 ### Dependency files
@@ -323,7 +323,7 @@ compiler's) and writes the XML, and the scripts that build the cartridge, itself
 | Directive | Meaning |
 |---|---|
 | `#title "text"` | Cartridge title; at most 63 characters are kept. The last one seen wins. Default: the output file's name without extension. |
-| `#version text` | Cartridge version, written as it is (`1.2`, `3`). Default `1.0`. |
+| `#version text` | Cartridge version, written as it is, as `major.minor` (`1.2`, `3.0`): `packrom` refuses a version without a dot, so v32cc warns (`-Wrom-hint`) about one such as `3`. Default `1.0`. |
 | `#texture NAME "path/image.png"` | Adds a texture. `NAME` becomes a macro for its index (0, 1, 2, ... in order of appearance; the same file again keeps its index). |
 | `#sound NAME "path/sound.wav"` | The same for a sound. |
 
@@ -360,7 +360,8 @@ int main( void )
 }
 ```
 
-Paths in the directives are searched relative to the including file, then the `-I` directories.
+Paths in the directives are searched relative to the including file, then the `-I` directories. A `.png` or `.wav` that is not found is a warning (`-Wrom-hint`)
+that names the path as written and the folders looked in; the build scripts then expect the file where the including file's folder would have it.
 
 ### The ROM definition: `--rom-xml`
 
@@ -373,7 +374,8 @@ compiling game.c
 wrote build scripts (sh,bat) to /.../src
 ```
 
-writes `../game.asm`, `../game.xml`, `../gameOpt.xml`, and `Make.sh` / `Make.bat` in `src/`. `game.xml`:
+writes `../game.asm`, `../game.xml`, `../gameOpt.xml`, and `Make.sh` / `Make.bat` in `src/`. (`gameOpt.xml`, the definition of the optimized twin, is written whenever
+`--rom-xml` is given, also with `--no-build-scripts`: whatever a script or Makefile runs makes every file it needs later.) `game.xml`:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no" ?>
@@ -389,7 +391,8 @@ writes `../game.asm`, `../game.xml`, `../gameOpt.xml`, and `Make.sh` / `Make.bat
 </rom-definition>
 ```
 
-As `packrom` reads every path relative to the XML file, `v32cc` names the converted files (`.vtex`, `.vsnd`) next to the definition, by
+As `packrom` reads every path relative to the XML file, `v32cc` names the binary by its path from the XML's folder (`<binary path="../build/g.vbin" />`
+for `-o build/g.asm --rom-xml obj/g.xml`) and names the converted files (`.vtex`, `.vsnd`) next to the definition, by
 base name (a name that clashes gets `_2`, `_3`, ...). `gameOpt.xml` is the same cartridge for the optimized build (section 6): binary
 `gameOpt.vbin`, title `Space Shooter [optimized]`. `-b` makes `type="bios"`.
 
@@ -402,15 +405,17 @@ $ v32cc src/game.c -o game2.asm --rom-xml game2.xml --rom-xml-ext --no-build-scr
     <sound path="sfx/beep.vsnd" />
 ```
 
-**With separate compilation** the `#texture` and `#sound` lists travel in the objects, but `#title` and `#version` do not: a link that sees only `.v32o` files
-writes `title="game" version="1.0"` (name of the output; default version). Compile the source that has the directives in the link command, as in the Makefile of section 3.
+**With separate compilation** the `#title`, `#version`, `#texture` and `#sound` hints all travel in the objects: a link of `.v32o` files writes the title and version
+the objects carry (the last one seen wins; two different ones give a `-Wrom-hint` warning). Only a link that sees no hints at all writes `title="game" version="1.0"` (name of the output;
+default version). The Makefile of section 3 compiles `main.c` in the link command, which works as well.
 
 ### Build scripts: `--build-scripts`
 
 Whenever `--rom-xml` is given, `v32cc` also writes `Make.sh` and `Make.bat` (the default `--build-scripts=sh,bat`), next to the first source, or in its parent when
 the source is in a `src/` folder and the output in a sibling such as `obj/`. Run them from their own directory. `--build-scripts=sh,bat,make` adds a `Makefile`; `--build-scripts`
 alone also works without `--rom-xml` (the definition is then `output.xml`). `--no-build-scripts` never writes them (use it when your own Makefile is the build),
-`--build-script-dir=DIR` puts them in an existing directory, and `--assembler=CMD` (or the environment variable `V32CC_ASSEMBLER`) names the assembler they use; the default is `v32as`.
+`--build-script-dir=DIR` puts them in an existing directory, and `--assembler=CMD` (or the environment variable `V32CC_ASSEMBLER`) names the assembler they use; the default is `v32as`. The stock assembler (`assemble`) does not read
+the enhanced syntax v32cc writes by default, so naming it without `--standard` is a warning (`-Wbuild-script`): add `--standard`.
 
 `src/Make.sh` of the example (shortened):
 
@@ -426,7 +431,8 @@ packrom ../game.xml -o bin/game.v32 || abort_build            # and bin/gameOpt.
 ```
 
 A script that already exists and does not carry the line "Generated by v32cc" is never overwritten (warning kind `build-script`); one whose text would not change is left alone.
-The script runs the compiler again with `--no-build-scripts`, so it does not rewrite itself.
+The script runs the compiler again with `--no-build-scripts`, so it does not rewrite itself. The generated `Makefile` runs the compiler once for the assembly and both XML files
+(the XML files depend on the assembly and have no recipe of their own), and its pack rules create `bin/`.
 
 ---
 

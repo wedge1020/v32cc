@@ -66,8 +66,8 @@ Así que todas estas disposiciones funcionan, y son las que produce la compilaci
 
 `-I dir` añade al principio de la ruta de cabeceras; `--nostdinc` la elimina entera.
 Las cabeceras de serie de Vircon32 (`video.h`, `input.h`, ...) están en la subcarpeta `vircon32/` y están en la ruta por
-defecto, de modo que `#include "video.h"` funciona igual que con el compilador de serie. `v32cc -v` y `-MD` (sección 3)
-muestran lo que se leyó realmente.
+defecto, de modo que `#include "video.h"` funciona igual que con el compilador de serie. `-MD` (sección 3)
+lista lo que se leyó realmente; `-v` solo imprime `compiling archivo.c` por cada fuente.
 
 ### Desde el código fuente
 
@@ -250,7 +250,7 @@ Reglas que conviene recordar:
   `--standard`. Los objetos están ligados a la versión del compilador que los escribió; reconstruya tras actualizar.
 * Los archivos nombrados por `embedded` y `#embed` se leen al enlazar desde la ruta registrada al compilar el objeto:
   mantenga el directorio de trabajo, o use `--embed-paths=absolute`.
-* `#title` y `#version` **no** se almacenan en los objetos. Véase la sección 4.
+* `#title`, `#version` y las listas `#texture` / `#sound` **sí** se almacenan en los objetos, y el enlace las usa (sección 4).
 * Todos los archivos deberían ver las mismas cabeceras; la numeración de `#texture` / `#sound` es por unidad de traducción
   con `-c`.
 
@@ -339,7 +339,7 @@ del compilador de serie) y escribe él mismo el XML y los scripts que construyen
 | Directiva | Significado |
 |---|---|
 | `#title "text"` | Título del cartucho; se conservan como máximo 63 caracteres. Gana la última vista. Por defecto: el nombre del archivo de salida sin extensión. |
-| `#version text` | Versión del cartucho, escrita tal cual (`1.2`, `3`). Por defecto `1.0`. |
+| `#version text` | Versión del cartucho, escrita tal cual, como `mayor.menor` (`1.2`, `3.0`): `packrom` rechaza una versión sin punto, así que v32cc avisa (`-Wrom-hint`) de una como `3`. Por defecto `1.0`. |
 | `#texture NAME "path/image.png"` | Añade una textura. `NAME` se convierte en una macro con su índice (0, 1, 2, ... por orden de aparición; el mismo archivo otra vez conserva su índice). |
 | `#sound NAME "path/sound.wav"` | Lo mismo para un sonido. |
 
@@ -376,7 +376,8 @@ int main( void )
 }
 ```
 
-Las rutas de las directivas se buscan relativas al archivo que las incluye, y luego en los directorios de `-I`.
+Las rutas de las directivas se buscan relativas al archivo que las incluye, y luego en los directorios de `-I`. Un `.png` o `.wav` que no se encuentra es un aviso (`-Wrom-hint`) que nombra la ruta tal como se escribió y las
+carpetas donde se buscó; los scripts esperan entonces el archivo donde lo tendría la carpeta del archivo que incluye.
 
 ### La definición de ROM: `--rom-xml`
 
@@ -389,7 +390,8 @@ compiling game.c
 wrote build scripts (sh,bat) to /.../src
 ```
 
-escribe `../game.asm`, `../game.xml`, `../gameOpt.xml`, y `Make.sh` / `Make.bat` en `src/`. `game.xml`:
+escribe `../game.asm`, `../game.xml`, `../gameOpt.xml`, y `Make.sh` / `Make.bat` en `src/`. (`gameOpt.xml`, la definición del gemelo optimizado, se escribe siempre que se da
+`--rom-xml`, también con `--no-build-scripts`: lo que ejecuta un script o un Makefile produce todos los archivos que necesita después.) `game.xml`:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8" standalone="no" ?>
@@ -405,7 +407,8 @@ escribe `../game.asm`, `../game.xml`, `../gameOpt.xml`, y `Make.sh` / `Make.bat`
 </rom-definition>
 ```
 
-Como `packrom` lee cada ruta relativa al archivo XML, `v32cc` coloca los archivos convertidos (`.vtex`, `.vsnd`) junto a la
+Como `packrom` lee cada ruta relativa al archivo XML, `v32cc` nombra el binario por su ruta desde la carpeta del XML (`<binary path="../build/g.vbin" />` para
+`-o build/g.asm --rom-xml obj/g.xml`) y coloca los archivos convertidos (`.vtex`, `.vsnd`) junto a la
 definición, con su nombre base (un nombre que choca recibe `_2`, `_3`, ...). `gameOpt.xml` es el mismo cartucho para la
 compilación optimizada (sección 6): binario `gameOpt.vbin`, título `Space Shooter [optimized]`. `-b` produce
 `type="bios"`.
@@ -420,9 +423,10 @@ $ v32cc src/game.c -o game2.asm --rom-xml game2.xml --rom-xml-ext --no-build-scr
     <sound path="sfx/beep.vsnd" />
 ```
 
-**Con compilación separada** las listas de `#texture` y `#sound` viajan en los objetos, pero `#title` y `#version` no: un
-enlace que ve solo archivos `.v32o` escribe `title="game" version="1.0"` (nombre de la salida; versión por defecto).
-Compile en la orden de enlace la fuente que tiene las directivas, como en el Makefile de la sección 3.
+**Con compilación separada** las pistas `#title`, `#version`, `#texture` y `#sound` viajan todas en los objetos: un enlace de archivos `.v32o`
+escribe el título y la versión que llevan los objetos (gana el último; dos distintos dan un aviso `-Wrom-hint`). Solo un enlace que no ve ninguna pista
+escribe `title="game" version="1.0"` (nombre de la salida; versión por defecto). El Makefile de la sección 3 compila `main.c` en la orden de enlace,
+lo que también funciona.
 
 ### Scripts de compilación: `--build-scripts`
 
@@ -432,7 +436,8 @@ salida en una hermana como `obj/`. Ejecútelos desde su propio directorio. `--bu
 `--build-scripts` a secas también funciona sin `--rom-xml` (la definición es entonces `output.xml`). `--no-build-scripts`
 nunca los escribe (úselo cuando su propio Makefile es la compilación), `--build-script-dir=DIR` los coloca en un directorio
 existente, y `--assembler=CMD` (o la variable de entorno `V32CC_ASSEMBLER`) nombra el ensamblador que usan; el valor por
-defecto es `v32as`.
+defecto es `v32as`. El ensamblador de serie (`assemble`) no lee la sintaxis mejorada que v32cc escribe por defecto, así que nombrarlo sin `--standard` es un
+aviso (`-Wbuild-script`): añada `--standard`.
 
 `src/Make.sh` del ejemplo (abreviado):
 
@@ -449,7 +454,8 @@ packrom ../game.xml -o bin/game.v32 || abort_build            # and bin/gameOpt.
 
 Un script que ya existe y no lleva la línea «Generated by v32cc» nunca se sobrescribe (tipo de aviso `build-script`); uno
 cuyo texto no cambiaría se deja como está. El script vuelve a ejecutar el compilador con `--no-build-scripts`, de modo que
-no se reescribe a sí mismo.
+no se reescribe a sí mismo. El `Makefile` generado ejecuta el compilador una sola vez para el ensamblador y los dos XML (los XML dependen del
+ensamblador y no tienen receta propia), y sus reglas de empaquetado crean `bin/`.
 
 ---
 

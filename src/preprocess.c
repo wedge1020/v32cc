@@ -1817,9 +1817,25 @@ static Token *preprocess_run(Token *tok, Stream *st)
                         if (!strcmp(list->data[k], hint)) { id = k; break; }     /* the same file again: one id */
                     if (id < 0) {
                         Arena *sv = perm_enter();       /* the lists outlive the stream's arena */
+                        const char *ext = list == &rom_textures ? ".png" : ".wav";
+                        size_t hl = strlen(hint);
+                        char *where = found ? xstrdup(found) : NULL;
+                        if (!found && start->file && hl >= 4 && !strcmp(hint + hl - 4, ext)) {
+                            /* not found: the scripts name the file where the including file's folder would have it, and
+                             * the user is told what was written and where it was looked for */
+                            where = path_absolute(path_join(path_dir(start->file->name), fix_slashes(hint)));
+                            Vec dirs;               /* the user's places: the file's folder, the -I folders, the current folder */
+                            memset(&dirs, 0, sizeof dirs);
+                            vec_push(&dirs, path_dir(start->file->name));
+                            for (k = 0; k < user_paths.len; k++)
+                                vec_push(&dirs, user_paths.data[k]);
+                            vec_push(&dirs, ".");
+                            warn_kind(tok, "rom-hint", "#%s file \"%s\" not found (looked in %s)", tok_str(tok), hint,
+                                      cpp_dir_list(&dirs));
+                        }
                         id = list->len;
                         vec_push(list, xstrdup(hint));
-                        vec_push(list == &rom_textures ? &rom_texture_src : &rom_sound_src, found ? xstrdup(found) : NULL);
+                        vec_push(list == &rom_textures ? &rom_texture_src : &rom_sound_src, where);
                         perm_leave(sv);
                     }
                     if (tok->next->kind == TK_IDENT && !tok->next->at_bol)

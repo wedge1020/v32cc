@@ -681,8 +681,12 @@ Une seconde définition,
 .IB nom Opt.xml\fR,
 pour le jumeau optimisé (binaire
 .IB sortie Opt.vbin\fR,
-titre \(dq\fItitre\fR [optimized]\(dq) est écrite à côté, sauf avec
-.BR \-\-no\-build\-scripts .
+titre \(dq\fItitre\fR [optimized]\(dq) est toujours écrite à côté (même avec
+.BR \-\-no\-build\-scripts ,
+qui est la façon dont les scripts lancent le compilateur, afin qu'ils trouvent ensuite tous les fichiers dont ils ont besoin).
+Le binaire est nommé par son chemin depuis le dossier de la définition elle-même, comme
+.B packrom
+le lit (\fB../build/g.vbin\fR pour \fB\-o build/g.asm \-\-rom\-xml obj/g.xml\fR).
 Les images et les sons sont nommés avec les extensions des fichiers convertis,
 .B .vtex
 et
@@ -755,6 +759,12 @@ Le défaut est la valeur de
 .B V32CC_ASSEMBLER
 ou sinon
 .BR v32as .
+L'
+.B assemble
+officiel ne lit pas la syntaxe enrichie ; le nommer sans
+.B \-\-standard
+est un avertissement
+.RB ( \-Wbuild\-script ).
 .TP
 .BI \-\-embed\-paths= mode
 Comment les fichiers nommés par les déclarations
@@ -943,9 +953,23 @@ et
 sont conservés dans les objets (et les archives) et parviennent à la définition de ROM de l'édition de liens.
 Sans eux, le titre est le nom du fichier de sortie et la version vaut
 .BR 1.0 .
-Le premier rencontré l'emporte : une unité qui en donne un différent provoque un avertissement
+Le dernier rencontré l'emporte : une unité qui en donne un différent provoque un avertissement
 .RB ( \-Wrom\-hint " ;"
 le même texte dans chaque unité, depuis un en-tête partagé, est sans problème).
+Un
+.B #version
+sans point (\fB3\fR) est aussi un avertissement, car
+.B packrom
+le refuse : écrivez \fB3.0\fR.
+Un fichier
+.B .png
+ou
+.B .wav
+introuvable donne un avertissement
+.RB ( \-Wrom\-hint )
+qui nomme le chemin tel qu'écrit et les dossiers consultés (celui du fichier qui inclut, les répertoires
+.BR \-I ,
+le courant) ; les scripts l'attendent là où le dossier du fichier qui inclut le placerait.
 .PP
 Pragmas compris :
 .BR "#pragma once" " ;"

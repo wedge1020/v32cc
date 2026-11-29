@@ -679,8 +679,12 @@ Junto a ella se escribe una segunda definición,
 .IB nombre Opt.xml\fR,
 para el gemelo optimizado (binario
 .IB salida Opt.vbin\fR,
-título \(dq\fItítulo\fR [optimized]\(dq), salvo con
-.BR \-\-no\-build\-scripts .
+título \(dq\fItítulo\fR [optimized]\(dq), siempre (también con
+.BR \-\-no\-build\-scripts ,
+con lo que los scripts ejecutan el compilador, para que encuentren después todos los archivos que necesitan).
+El binario se nombra por su ruta desde la carpeta de la propia definición, como la lee
+.B packrom
+(\fB../build/g.vbin\fR para \fB\-o build/g.asm \-\-rom\-xml obj/g.xml\fR).
 Las imágenes y los sonidos se nombran con las extensiones de los archivos convertidos,
 .B .vtex
 y
@@ -753,6 +757,12 @@ El valor por defecto es el de
 .B V32CC_ASSEMBLER
 o, si no,
 .BR v32as .
+El
+.B assemble
+de serie no lee la sintaxis mejorada; nombrarlo sin
+.B \-\-standard
+es un aviso
+.RB ( \-Wbuild\-script ).
 .TP
 .BI \-\-embed\-paths= modo
 Cómo se escriben en el ensamblador los archivos nombrados por declaraciones
@@ -941,9 +951,23 @@ y
 se conservan en los objetos (y en los archivos) y llegan a la definición de ROM del enlace.
 Sin ellas el título es el nombre del archivo de salida y la versión
 .BR 1.0 .
-Gana la primera que se ve: una unidad que da una distinta provoca un aviso
+Gana la última que se ve: una unidad que da una distinta provoca un aviso
 .RB ( \-Wrom\-hint ;
 el mismo texto en todas las unidades, desde una cabecera compartida, no es problema).
+Un
+.B #version
+sin punto (\fB3\fR) también es un aviso, pues
+.B packrom
+lo rechaza: escriba \fB3.0\fR.
+Un archivo
+.B .png
+o
+.B .wav
+que no se encuentra es un aviso
+.RB ( \-Wrom\-hint )
+que nombra la ruta tal como se escribió y las carpetas donde se buscó (la del archivo que incluye, los directorios de
+.BR \-I ,
+la actual); los scripts lo esperan donde lo tendría la carpeta del archivo que incluye.
 .PP
 Pragmas que se entienden:
 .BR "#pragma once" ;
