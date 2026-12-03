@@ -634,7 +634,7 @@ int split_object(const char *obj, const char *name, Vec *out)
         SplitRec *x;
         const char *s = p;
         if (!strncmp(p, "texture ", 8) || !strncmp(p, "sound ", 6) || !strncmp(p, "title ", 6) ||
-            !strncmp(p, "version ", 8)) {
+            !strncmp(p, "version ", 8) || !strncmp(p, "from ", 5)) {   /* "from" follows its texture / sound line */
             vec_push(&head, xstrndup(p, (int)(sr_eol(p) - p)));
             p = sr_eol(p);
             continue;

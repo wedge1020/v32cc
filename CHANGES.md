@@ -15,6 +15,7 @@ Two reports from a tutorial writer.
 - **`-Wall` warned about `__v32_dyninit`** ("static function '__v32_dyninit' is defined but not used") for a global initialized from a
   non-constant expression (`int x = SPEED * 100;` with `--stock-mode`). The unused-function check now skips the compiler's own `__v32_*`
   functions (`src/lint.c`).
+- **`--archive` stopped on an object with a `#texture` or `#sound` hint** ("unknown record in object"): the object's `from PATH` line (where the file is) was not among the header lines the archive splitter knows. It is now (`src/objfile.c: split_object`); the link of the archive lists the texture, as for a plain object. An archive still does not pass on `#title` and `#version`.
 
 ## 2026-11-29 (version `20261129-dev`; constants in global initializers)
 
