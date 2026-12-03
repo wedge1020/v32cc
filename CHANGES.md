@@ -2,8 +2,19 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261129-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261203-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-12-03 (version `20261203-dev`; generated scripts with `-g`, compiler-made functions in lint)
+
+Two reports from a tutorial writer.
+
+- **Generated build scripts with `-g` failed on the optimized twin.** `Make.sh`, `Make.bat` and the Makefile asked `v32as -g --map obj/xOpt.asm.debug`
+  for the `Opt` build, but `v32opt` does not write that side file ("cannot read ... BUILD FAILED"). `v32as -g` reads the `;@src` markers
+  that `v32opt` keeps, so the twin is now assembled with plain `-g`; the regular build keeps `--map` (`src/buildscript.c`).
+- **`-Wall` warned about `__v32_dyninit`** ("static function '__v32_dyninit' is defined but not used") for a global initialized from a
+  non-constant expression (`int x = SPEED * 100;` with `--stock-mode`). The unused-function check now skips the compiler's own `__v32_*`
+  functions (`src/lint.c`).
 
 ## 2026-11-29 (version `20261129-dev`; constants in global initializers)
 

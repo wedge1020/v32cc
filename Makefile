@@ -343,6 +343,7 @@ check: all stagetest hintstest debugtest mancheck covtest
 	$(PYTHON) tests/outdirs.py $(V32CC) $(WORK)/outdirs
 	$(PYTHON) tests/constinit.py $(V32CC) $(WORK)/constinit
 	$(PYTHON) tests/tagtype.py $(V32CC) $(WORK)/tagtype
+	$(PYTHON) tests/lintgen.py $(V32CC) $(WORK)/lintgen
 	$(PYTHON) tests/limits.py $(V32CC) $(WORK)/limits
 
 # the stages  as a  pipeline: byte-identical  objects and  assembly, same

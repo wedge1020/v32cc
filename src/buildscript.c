@@ -193,7 +193,11 @@ static const char *assembler_flags(const Plan *pl, const char *dbg, char **extra
         if (pl->standard)
             buf_puts(&b, " --standard");
         if (pl->debug)
-            buf_printf(&b, " -g --map %s", dbg);
+        {
+            buf_puts(&b, " -g");
+            if (dbg)    /* the optimized twin has no side file: v32as -g reads the ;@src markers itself */
+                buf_printf(&b, " --map %s", dbg);
+        }
     } else if (pl->bios) {
         buf_puts(&b, "-b");
     }
@@ -269,7 +273,7 @@ static char *render_sh(const Plan *pl)
     buf_puts(&b, "if [ \"$HAVE_OPT\" = 1 ]; then\n    ");
     put_sh(&b, pl->assembler);
     buf_putc(&b, ' ');
-    assembler_flags(pl, pl->dbg_opt, &flags);
+    assembler_flags(pl, NULL, &flags);
     buf_puts(&b, flags);
     buf_putc(&b, ' ');
     put_sh(&b, pl->asm_opt);
@@ -368,7 +372,7 @@ static char *render_bat(const Plan *pl)
     buf_puts(&b, "if \"%HAVE_OPT%\"==\"1\" ");
     put_bat(&b, pl->assembler, 0);
     buf_putc(&b, ' ');
-    assembler_flags(pl, pl->dbg_opt, &flags);
+    assembler_flags(pl, NULL, &flags);
     buf_puts(&b, flags);
     buf_putc(&b, ' ');
     put_bat(&b, pl->asm_opt, 1);
@@ -454,7 +458,7 @@ static char *render_make(const Plan *pl)
         buf_printf(&b, "%s: %s\n\t", i ? vbin_opt : vbin, i ? asm_opt : asm_);
         put_sh(&b, pl->assembler);
         buf_putc(&b, ' ');
-        assembler_flags(pl, i ? pl->dbg_opt : pl->dbg, &flags);
+        assembler_flags(pl, i ? NULL : pl->dbg, &flags);
         buf_puts(&b, flags);
         buf_putc(&b, ' ');
         put_sh(&b, i ? pl->asm_opt : pl->asm_);

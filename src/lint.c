@@ -254,6 +254,6 @@ void lint_unit(Obj *globals)
 {
     Obj *o;
     for (o = globals; o; o = o->next)
-        if (o->is_function && o->is_static && o->body && !o->used && !o->is_used && !o->is_header && o->tok)
+        if (o->is_function && o->is_static && o->body && !o->used && !o->is_used && !o->is_header && o->tok && strncmp(o->name, "__v32_", 6))
             warn_kind(o->tok, "unused-function", "static function '%s' is defined but not used", o->name);
 }
