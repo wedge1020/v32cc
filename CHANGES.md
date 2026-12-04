@@ -2,8 +2,24 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261203-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261204-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-12-04 (version `20261204-dev`; the optimizer in the generated scripts is configurable)
+
+From the v32opt tutorial of v32ref.
+
+- **`V32OPT` and `V32OPT_FLAGS` in the generated scripts.** `Make.sh`, `Make.bat` and the Makefile ran `v32opt -O3` by name, so
+  the only choice was the twin or no twin (`NO_OPT`). They now take the optimizer from `V32OPT` (default `v32opt`) and its options
+  from `V32OPT_FLAGS` (default `-O3`), the variables v32as's scripts already used: `V32OPT_FLAGS=-O2 ./Make.sh`,
+  `make V32OPT_FLAGS="-O3 -fno-inline"`. Without either variable the scripts do what they did (`src/buildscript.c`;
+  docs/USAGE and docs/TOOLS say so).
+- **A failed optimized build no longer fails the build.** In `Make.sh` and `Make.bat` a v32opt error (a bad `V32OPT_FLAGS`, an
+  optimizer crash) ran `abort_build`, so `BUILD FAILED` came before the regular cartridge was even assembled. Like v32as's and
+  v32lua's scripts, the twin's steps now only warn (`warning: v32opt failed -- skipping the optimized (Opt) build`,
+  `warning: the optimized code did not assemble -- ...`, `warning: the optimized cartridge was not packed`) and the regular
+  cartridge is built. The generated Makefile is unchanged: there a failed twin rule still stops `make`, as make rules do.
+  Checked: `make test` with the console tests (248 passed).
 
 ## 2026-12-03 (version `20261203-dev`; generated scripts with `-g`, compiler-made functions in lint)
 

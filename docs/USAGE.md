@@ -423,9 +423,9 @@ the enhanced syntax v32cc writes by default, so naming it without `--standard` i
 
 ```bash
 need_tool v32cc; need_tool v32as; need_tool packrom; need_tool wav2vircon; need_tool png2vircon
-HAVE_OPT=0; [ -z "$NO_OPT" ] && command -v v32opt >/dev/null 2>&1 && HAVE_OPT=1     # the optimizer is optional
+HAVE_OPT=0; [ -z "$NO_OPT" ] && command -v "$V32OPT" >/dev/null 2>&1 && HAVE_OPT=1   # the optimizer is optional
 v32cc game.c -o ../game.asm --rom-xml ../game.xml --no-build-scripts || abort_build
-[ "$HAVE_OPT" = 1 ] && v32opt -O3 ../game.asm -o ../gameOpt.asm
+[ "$HAVE_OPT" = 1 ] && "$V32OPT" $V32OPT_FLAGS ../game.asm -o ../gameOpt.asm   # v32opt -O3 by default
 v32as -c ../game.asm -o ../game.vbin || abort_build
 wav2vircon sfx/beep.wav -o ../beep.vsnd || abort_build
 png2vircon gfx/ship.png -o ../ship.vtex || abort_build
@@ -562,7 +562,10 @@ grep '^;@' h.asm
 
 The comments say which functions are leaves, which frame words have their address taken (`escapes=`), which accesses are volatile (`;@v`), and what you asked of the optimizer in the source.
 They do not change the program. `v32opt` itself is a separate tool: the generated `Make.sh` calls `v32opt -O3 game.asm -o gameOpt.asm` and builds a second, optimized cartridge when
-`v32opt` is on the `PATH` (`NO_OPT=1 ./Make.sh` skips it; `make NO_OPT=1` with the generated Makefile).
+`v32opt` is on the `PATH` (`NO_OPT=1 ./Make.sh` skips it; `make NO_OPT=1` with the generated Makefile). `V32OPT=PATH` uses another
+v32opt and `V32OPT_FLAGS="-O2"` other options (the default is `-O3`), in the environment of `Make.sh` and `Make.bat` or on the `make`
+command line, as in the scripts v32as writes. If an optimized step fails, `Make.sh` and `Make.bat` print a warning and still build the
+regular cartridge (`warning: v32opt failed -- skipping the optimized (Opt) build`); the Makefile stops, as make does.
 
 What you can ask for in the source:
 

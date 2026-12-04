@@ -453,9 +453,9 @@ est un avertissement (`-Wbuild-script`), ajoutez `--standard`.
 
 ```bash
 need_tool v32cc; need_tool v32as; need_tool packrom; need_tool wav2vircon; need_tool png2vircon
-HAVE_OPT=0; [ -z "$NO_OPT" ] && command -v v32opt >/dev/null 2>&1 && HAVE_OPT=1     # the optimizer is optional
+HAVE_OPT=0; [ -z "$NO_OPT" ] && command -v "$V32OPT" >/dev/null 2>&1 && HAVE_OPT=1   # the optimizer is optional
 v32cc game.c -o ../game.asm --rom-xml ../game.xml --no-build-scripts || abort_build
-[ "$HAVE_OPT" = 1 ] && v32opt -O3 ../game.asm -o ../gameOpt.asm
+[ "$HAVE_OPT" = 1 ] && "$V32OPT" $V32OPT_FLAGS ../game.asm -o ../gameOpt.asm   # v32opt -O3 by default
 v32as -c ../game.asm -o ../game.vbin || abort_build
 wav2vircon sfx/beep.wav -o ../beep.vsnd || abort_build
 png2vircon gfx/ship.png -o ../ship.vtex || abort_build

@@ -2,7 +2,7 @@
  *
  * Written next to the sources the way v32c++ does it (see v32cxx's buildscript.c): the script re-runs v32cc with the
  * same options, assembles, converts the #texture / #sound images with png2vircon / wav2vircon, and packs the cartridge
- * with packrom.  When v32opt is on the PATH when a script runs, the script also optimizes the assembly (v32opt -O3) and
+ * with packrom.  When v32opt is on the PATH when a script runs, the script also optimizes the assembly ($V32OPT_FLAGS, -O3) and
  * builds a second cartridge, bin/NAMEOpt.v32, from it; without v32opt only the regular cartridge is made.  Every path in a script is relative to the script's own directory (run it from there).  A script that
  * v32cc did not write (no marker line) is never overwritten; one whose text would not change is left untouched. */
 #include "v32cc.h"
@@ -235,8 +235,10 @@ static char *render_sh(const Plan *pl)
         if (!seen)
             buf_printf(&b, "need_tool %s\n", (char *)pl->conv_tool.data[i]);
     }
-    buf_puts(&b, "\n# the optimizer is optional: without it (or with NO_OPT set) only the regular build is made\nHAVE_OPT=0\n"
-                 "if [ -z \"$NO_OPT\" ] && command -v v32opt >/dev/null 2>&1; then\n    HAVE_OPT=1\nelse\n"
+    buf_puts(&b, "\n# the optimizer is optional: without it (or with NO_OPT set) only the regular build is made;\n"
+                 "# V32OPT names another v32opt, V32OPT_FLAGS changes its options (default -O3)\n"
+                 "V32OPT=\"${V32OPT:-v32opt}\"\nV32OPT_FLAGS=\"${V32OPT_FLAGS:--O3}\"\nHAVE_OPT=0\n"
+                 "if [ -z \"$NO_OPT\" ] && command -v \"$V32OPT\" >/dev/null 2>&1; then\n    HAVE_OPT=1\nelse\n"
                  "    echo \"note: v32opt not used -- skipping the optimized (Opt) build\"\nfi\n");
     buf_puts(&b, "\n# create the output folders, since the development tools will not\nmkdir -p bin\n");
     for (i = 0; i < pl->dirs.len; i++) {
@@ -255,11 +257,11 @@ static char *render_sh(const Plan *pl)
     buf_puts(&b, " --rom-xml ");
     put_sh(&b, pl->xml);
     buf_puts(&b, " --no-build-scripts || abort_build\n");
-    buf_puts(&b, "if [ \"$HAVE_OPT\" = 1 ]; then\n    v32opt -O3 ");
+    buf_puts(&b, "if [ \"$HAVE_OPT\" = 1 ]; then\n    \"$V32OPT\" $V32OPT_FLAGS ");
     put_sh(&b, pl->asm_);
     buf_puts(&b, " -o ");
     put_sh(&b, pl->asm_opt);
-    buf_puts(&b, " || abort_build\nfi\n");
+    buf_puts(&b, " || { echo \"warning: v32opt failed -- skipping the optimized (Opt) build\"; HAVE_OPT=0; }\nfi\n");
     sh_section(&b, "Assemble the ASM code");
     put_sh(&b, pl->assembler);
     buf_putc(&b, ' ');
@@ -279,7 +281,7 @@ static char *render_sh(const Plan *pl)
     put_sh(&b, pl->asm_opt);
     buf_puts(&b, " -o ");
     put_sh(&b, pl->vbin_opt);
-    buf_puts(&b, " || abort_build\nfi\n");
+    buf_puts(&b, " || { echo \"warning: the optimized code did not assemble -- skipping the optimized (Opt) build\"; HAVE_OPT=0; }\nfi\n");
     if (pl->conv_in.len) {
         sh_section(&b, "Convert the textures and sounds");
         for (i = 0; i < pl->conv_in.len; i++) {
@@ -300,7 +302,7 @@ static char *render_sh(const Plan *pl)
     put_sh(&b, pl->xml_opt);
     buf_puts(&b, " -o ");
     put_sh(&b, pl->rom_opt);
-    buf_puts(&b, " || abort_build\nfi\n\necho\necho BUILD SUCCESSFUL\n");
+    buf_puts(&b, " || echo \"warning: the optimized cartridge was not packed\"\nfi\n\necho\necho BUILD SUCCESSFUL\n");
     return buf_take(&b);
 }
 
@@ -331,8 +333,10 @@ static char *render_bat(const Plan *pl)
         if (!i || strcmp(pl->conv_tool.data[i], pl->conv_tool.data[i - 1]))
             buf_printf(&b, "where %s >nul 2>nul\r\nif errorlevel 1 (\r\n    echo ERROR: %s is needed to build, but was not found in PATH\r\n"
                            "    goto :failed\r\n)\r\n", (char *)pl->conv_tool.data[i], (char *)pl->conv_tool.data[i]);
-    buf_puts(&b, "\r\nREM the optimizer is optional: without it (or with NO_OPT set) only the regular build is made\r\nset HAVE_OPT=0\r\n"
-                 "if not defined NO_OPT (\r\n    where v32opt >nul 2>nul\r\n    if not errorlevel 1 set HAVE_OPT=1\r\n)\r\n"
+    buf_puts(&b, "\r\nREM the optimizer is optional: without it (or with NO_OPT set) only the regular build is made;\r\n"
+                 "REM V32OPT names another v32opt, V32OPT_FLAGS changes its options (default -O3)\r\n"
+                 "if not defined V32OPT set V32OPT=v32opt\r\nif not defined V32OPT_FLAGS set V32OPT_FLAGS=-O3\r\nset HAVE_OPT=0\r\n"
+                 "if not defined NO_OPT (\r\n    where \"%V32OPT%\" >nul 2>nul\r\n    if not errorlevel 1 set HAVE_OPT=1\r\n)\r\n"
                  "if \"%HAVE_OPT%\"==\"0\" echo note: v32opt not used -- skipping the optimized Opt build\r\n");
     buf_puts(&b, "\r\nREM create the output folders, since the development tools will not\r\nif not exist bin mkdir bin\r\n");
     for (i = 0; i < pl->dirs.len; i++) {
@@ -354,11 +358,11 @@ static char *render_bat(const Plan *pl)
     buf_puts(&b, " --rom-xml ");
     put_bat(&b, pl->xml, 1);
     buf_puts(&b, " --no-build-scripts || goto :failed\r\n");
-    buf_puts(&b, "if \"%HAVE_OPT%\"==\"1\" v32opt -O3 ");
+    buf_puts(&b, "if \"%HAVE_OPT%\"==\"1\" \"%V32OPT%\" %V32OPT_FLAGS% ");
     put_bat(&b, pl->asm_, 1);
     buf_puts(&b, " -o ");
     put_bat(&b, pl->asm_opt, 1);
-    buf_puts(&b, " || goto :failed\r\n");
+    buf_puts(&b, " || (echo warning: v32opt failed -- skipping the optimized Opt build& set HAVE_OPT=0)\r\n");
     bat_section(&b, "Assemble the ASM code");
     put_bat(&b, pl->assembler, 0);
     buf_putc(&b, ' ');
@@ -378,7 +382,7 @@ static char *render_bat(const Plan *pl)
     put_bat(&b, pl->asm_opt, 1);
     buf_puts(&b, " -o ");
     put_bat(&b, pl->vbin_opt, 1);
-    buf_puts(&b, " || goto :failed\r\n");
+    buf_puts(&b, " || (echo warning: the optimized code did not assemble -- skipping the optimized Opt build& set HAVE_OPT=0)\r\n");
     if (pl->conv_in.len) {
         bat_section(&b, "Convert the textures and sounds");
         for (i = 0; i < pl->conv_in.len; i++) {
@@ -399,7 +403,7 @@ static char *render_bat(const Plan *pl)
     put_bat(&b, pl->xml_opt, 1);
     buf_puts(&b, " -o ");
     put_bat(&b, pl->rom_opt, 1);
-    buf_puts(&b, " || goto :failed\r\ngoto :succeeded\r\n\r\n:failed\r\necho.\r\necho BUILD FAILED\r\nexit /b 1\r\n\r\n"
+    buf_puts(&b, " || echo warning: the optimized cartridge was not packed\r\ngoto :succeeded\r\n\r\n:failed\r\necho.\r\necho BUILD FAILED\r\nexit /b 1\r\n\r\n"
                  ":succeeded\r\necho.\r\necho BUILD SUCCESSFUL\r\nexit /b 0\r\n");
     return buf_take(&b);
 }
@@ -419,8 +423,10 @@ static char *render_make(const Plan *pl)
     memset(&b, 0, sizeof b);
     buf_puts(&b, "# " MARKER ". Edit the sources (or use --no-build-scripts and keep a hand-written Makefile)\n"
                  "# rather than this file: it is rewritten on every v32cc run that writes the ROM definition.\n\n");
-    buf_puts(&b, "# the optimizer is optional: without v32opt in the PATH (or with NO_OPT set) only the regular cartridge is built\n"
-                 "ifeq ($(NO_OPT),)\nHAVE_OPT := $(shell command -v v32opt >/dev/null 2>&1 && echo 1)\nendif\n"
+    buf_puts(&b, "# the optimizer is optional: without v32opt in the PATH (or with NO_OPT set) only the regular cartridge is built;\n"
+                 "# V32OPT names another v32opt, V32OPT_FLAGS changes its options (default -O3)\n"
+                 "V32OPT ?= v32opt\nV32OPT_FLAGS ?= -O3\n"
+                 "ifeq ($(NO_OPT),)\nHAVE_OPT := $(shell command -v $(V32OPT) >/dev/null 2>&1 && echo 1)\nendif\n"
                  "ifneq ($(HAVE_OPT),1)\n$(info note: v32opt not used -- skipping the optimized (Opt) build)\nendif\n\n");
     buf_puts(&b, ".DELETE_ON_ERROR:\n.PHONY: all clean\n\nall: ");
     buf_puts(&b, rom);
@@ -449,7 +455,7 @@ static char *render_make(const Plan *pl)
     buf_puts(&b, " -MD -MF ");
     put_sh(&b, pl->dep);
     buf_puts(&b, " --no-build-scripts\n\n");
-    buf_printf(&b, "%s: %s\n\tv32opt -O3 ", asm_opt, asm_);
+    buf_printf(&b, "%s: %s\n\t$(V32OPT) $(V32OPT_FLAGS) ", asm_opt, asm_);
     put_sh(&b, pl->asm_);
     buf_puts(&b, " -o ");
     put_sh(&b, pl->asm_opt);
