@@ -75,6 +75,15 @@ LOOPS = ['unroll=4', 'nounroll', 'unroll=full', 'unroll=2', 'hot unroll=8', 'col
 FNS = {'kw_s0': ['inline'], 'ai_s0': ['alwaysinline'], 'ni_ai_s0': ['noinline'], 'cold_f': ['cold'], 'hot_f': ['hot'],
        'cold_hot': ['cold'], 'cold_ai_s0': ['alwaysinline', 'cold'], 'plain': []}
 
+SRC4 = r"""
+int g;
+void v_plain(int *p) { for (int i = 0; i < 8; i++) p[i] = 0; }
+void v_calls(void) { v_plain(&g); }
+int i_value(void) { return g; }
+void v_asm(void) { asm { "mov R0, 1" } }
+__attribute__((naked)) void v_naked(void) { asm { "ret" } }
+void main(void) { v_calls(); g = i_value(); v_asm(); v_naked(); }
+"""
 SRC3 = r"""
 struct P { int a, b, c, d, e, f, g, h; };
 struct P gp;
@@ -313,6 +322,12 @@ def main():
         e1 = subprocess.run([st['v32cc1'], '-O2', '-', '-o', o2], input=pp.stdout, capture_output=True)
         run([st['v32ld'], '-O2', o2, '-o', ol, '--allow-undefined'])
         check(e1.returncode == 0 and open(ol).read() == s2, 'v32cpp | v32cc1 | v32ld gives the same loop hints')
+    # returns=0: on a void function, not on one with a value, an asm statement or naked, and not without -O
+    open(os.path.join(work, 't4.c'), 'w').write(SRC4)
+    r4 = fn_hints(asm('r4', '-O1', src=os.path.join(work, 't4.c')))
+    for f, w in (('v_plain', True), ('v_calls', True), ('i_value', False), ('v_asm', False), ('v_naked', False)):
+        check(('returns=0' in r4.get('__function_' + f, [])) == w, f'{f}: returns=0 {"" if w else "not "}written')
+    check('returns=0' not in asm('r4o0', '-O0', src=os.path.join(work, 't4.c')), '-O0: no returns=0')
     # clobbers= (SRC3): exact lists, the divide helper's own line, objects and the one-step build agree
     open(os.path.join(work, 't3.c'), 'w').write(SRC3)
     c2 = asm('c2', '-O2', src=os.path.join(work, 't3.c'))

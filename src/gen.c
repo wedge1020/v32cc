@@ -57,6 +57,7 @@ static int esc_active;              /* inside the body of a function */
 static int esc_lo[ESC_MAX], esc_hi[ESC_MAX], esc_n;
 static int esc_all;                 /* the list cannot be trusted: every word may be reached through a pointer */
 static int fn_calls;                /* a call instruction was emitted (so the function is not a leaf) */
+static int fn_asm;                  /* the body has an asm statement (it may leave a value in R0) */
 
 static int obj_words(Obj *o)
 {
@@ -1412,6 +1413,7 @@ static void loop_label(Node *target, const char *suffix, char *buf)
 
 static void gen_asm(Node *n)
 {
+    fn_asm = 1;
     int i, k;
     for (i = 0; i < n->asm_parts.len; i++) {
         AsmLine *ln = n->asm_parts.data[i];
@@ -1899,6 +1901,9 @@ static void hint_fn_line(Buf *text, Obj *fn)
         buf_puts(text, " naked");
     else if (!fn_calls)
         buf_puts(text, " leaf");
+    /* void: nothing comes back in R0, so v32opt can count R0 dead at its RET (what partial unrolling needs) */
+    if (!fn->is_naked && !fn_asm && fn->ty->return_ty->kind == TY_VOID && !fn->main_args)
+        buf_puts(text, " returns=0");
     if (fn->is_naked || fn->is_variadic || fn->body == NULL) {
         buf_puts(text, " escapes=all");     /* naked: no frame of ours; variadic: va_list walks the arguments */
     } else if (esc_all) {
@@ -1952,7 +1957,7 @@ void gen_function_text(Obj *fn)
     temp_cur = temp_max = max_out = 0;
     reg_base = 0;
     need_udivmod = 0;
-    esc_n = esc_all = fn_calls = 0;
+    esc_n = esc_all = fn_calls = fn_asm = 0;
     esc_active = opt_emit_hints;
     out = &body;
     if (fn->yield_pts && opt_yield_loops && !fn->yield_decided) {

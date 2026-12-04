@@ -9,6 +9,10 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 
 From the v32opt tutorial of v32ref (chapter 12 had to add the lists by hand).
 
+- **`;@fn ... returns=0`** on a function returning `void` (none with inline asm, `naked`, or a `main` given `argc`/`argv`).
+  v32opt counted R0 live at every `ret`, so `loop-unroll-partial` refused every loop of a void function; v32ref's
+  chapter 13 example: `brighten` at `-O3` from 655 to 514 cycles per call (1272 to 1472 bytes). Scroller `-O3`: 26416 to
+  26636 bytes, 7889 to 7877 mean cycles per frame, the same frames; C Pong unchanged. `tests/hints.py` checks it.
 - **`;@fn ... clobbers=`.** docs/HINTS.md said v32opt worked the lists out itself; it does not, it only reads them, so
   every v32cc program lost the register promotion across calls that v32lua programs get. The link now computes, for every
   function, the registers a call may change (its callees' included), and writes them on its `;@fn` line (`src/clobbers.c`,

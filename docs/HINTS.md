@@ -33,6 +33,10 @@ stock callee-save convention, which only costs it some speed). The library archi
 * **`noinline`, `noreturn`, `naked`**: the function's attributes. **`inline`, `alwaysinline`, `hot`, `cold`**: requests,
   see "What the source can ask for" below. **`leaf`**: no `call` instruction in the body (counted
   from what is emitted, yield-point calls and the `v32_main_args` call of `main` included); never on a `naked` function.
+* **`returns=0`**: the function returns `void`, so nothing comes back in R0. With it `v32opt` counts R0 dead at the
+  function's `ret`, which is what `loop-unroll-partial` needs to use R0 for its guard in a void function (v32ref's
+  v32opt chapter 13: `brighten` at `-O3`, 655 to 514 cycles per call). Not written for a function with an inline-asm
+  statement (it may leave a value in R0 on purpose), a `naked` one, or a `main` that gets `argc`/`argv`.
 * **`escapes=`**: the frame words that something could reach through a pointer. Computed from the instructions
   actually emitted (`note_insn` in `gen.c`): every `lea R, [BP..]` marks the whole object (parameter, local or
   temporary) that contains the word, which covers `&x`, array indexing and decay, structs passed, returned or copied by
@@ -119,7 +123,7 @@ facts the compiler could prove (counter, bound, trip count). A function whose ad
 ## Checks
 
 `make hintstest` (also part of `make check`; `V32OPT=/path/to/v32opt` adds the optimizer at every level):
-no hints at `-O0` or with `--no-emit-hints`, the header, exact `escapes=` and `clobbers=` for a set of cases, every
+no hints at `-O0` or with `--no-emit-hints`, the header, exact `escapes=` and `clobbers=` for a set of cases, `returns=0` on void functions only, every
 `clobbers=` list against an independent checker, the `;@v` count, `-O2`
 equal to `-O0` once the comments are removed (every program in `tests/c`), every `lea` inside its list, hints surviving
 `-c` plus link, the stages and the driver, and `v32opt -O1/-O2/-O3/-Os` keeping every mark. Also the function attributes
