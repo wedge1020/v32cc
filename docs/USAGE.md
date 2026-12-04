@@ -566,7 +566,8 @@ They do not change the program. `v32opt` itself is a separate tool: the generate
 v32opt and `V32OPT_FLAGS="-O2"` other options (the default is `-O3`), in the environment of `Make.sh` and `Make.bat` or on the `make`
 command line, as in the scripts v32as writes. If an optimized step fails, `Make.sh` and `Make.bat` print a warning and still build the
 regular cartridge (`warning: v32opt failed -- skipping the optimized (Opt) build`); the Makefile stops, as make does. The scripts
-delete an older `bin/NAMEOpt.v32` first, so a twin in `bin/` is always from this build.
+delete an older `bin/NAMEOpt.v32` first, so a twin in `bin/` is always from this build; the Makefile deletes it when it builds
+no twin (`make NO_OPT=1`, no v32opt).
 
 What you can ask for in the source:
 

@@ -21,6 +21,9 @@ From the v32opt tutorial of v32ref.
   cartridge is built. The generated Makefile is unchanged: there a failed twin rule still stops `make`, as make rules do.
 - **An old optimized cartridge is removed.** `Make.sh` and `Make.bat` delete `bin/NAMEOpt.v32` before building, so after a
   build that skipped (`NO_OPT`, no v32opt) or failed the optimized steps, `bin/` never holds a twin of an older program.
+  The generated Makefile does the same for a skip: without the twin (`make NO_OPT=1`, no v32opt), `all` runs a
+  `drop-stale-opt` rule that deletes `bin/NAMEOpt.v32` (a recipe, so `make -n` and `make clean` do not). A failed twin
+  rule still stops `make`, as make rules do. `tests/outdirs.py` checks both (`make check`).
   Checked: `make test` with the console tests (248 passed).
 
 ## 2026-12-03 (version `20261203-dev`; generated scripts with `-g`, compiler-made functions in lint)

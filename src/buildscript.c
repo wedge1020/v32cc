@@ -442,7 +442,10 @@ static char *render_make(const Plan *pl)
                  "ifneq ($(HAVE_OPT),1)\n$(info note: v32opt not used -- skipping the optimized (Opt) build)\nendif\n\n");
     buf_puts(&b, ".DELETE_ON_ERROR:\n.PHONY: all clean\n\nall: ");
     buf_puts(&b, rom);
-    buf_printf(&b, "\nifeq ($(HAVE_OPT),1)\nall: %s\nendif\n\nclean:\n\trm -f ", rom_opt);
+    /* without the twin, an optimized cartridge from an earlier build is not current: a recipe of all (not $(shell),
+     * which would run on make -n and make clean too) removes it */
+    buf_printf(&b, "\nifeq ($(HAVE_OPT),1)\nall: %s\nelse\nall: drop-stale-opt\n.PHONY: drop-stale-opt\n"
+                   "drop-stale-opt:\n\t@rm -f %s\nendif\n\nclean:\n\trm -f ", rom_opt, rom_opt);
     buf_printf(&b, "%s %s %s %s %s", asm_, vbin, xml, rom, make_escape(pl->dep));
     buf_printf(&b, " %s %s %s %s", asm_opt, vbin_opt, xml_opt, rom_opt);
     for (i = 0; i < pl->conv_out.len; i++)

@@ -139,6 +139,14 @@ def main():
         sh(['make', 'clean'])
         r = sh(['make', '-j4'])
         check('make -j: still one v32cc run', r.returncode == 0 and r.stdout.count('v32cc src/main.c') == 1, r)
+        # without the twin, an optimized cartridge from an earlier build is removed by make (not by make -n)
+        r = sh(['make', '-n', 'NO_OPT=1'])
+        check('make -n NO_OPT=1 leaves an old bin/gameOpt.v32 alone', r.returncode == 0 and exists_in(lay, 'bin/gameOpt.v32'), r)
+        r = sh(['make', 'NO_OPT=1'])
+        check('make NO_OPT=1 removes an old bin/gameOpt.v32 and keeps bin/game.v32',
+              r.returncode == 0 and exists_in(lay, 'bin/game.v32') and not os.path.exists(os.path.join(lay, 'bin', 'gameOpt.v32')), r)
+        r = sh(['make'])
+        check('make with v32opt again: the twin is packed again', r.returncode == 0 and exists_in(lay, 'bin/gameOpt.v32'), r)
 
     # a #texture / #sound file that is not there: named as written, resolved from the including file's folder
     with open(os.path.join(lay, 'demos', 'missing.c'), 'w') as f:
