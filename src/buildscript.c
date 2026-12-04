@@ -246,6 +246,9 @@ static char *render_sh(const Plan *pl)
         put_sh(&b, pl->dirs.data[i]);
         buf_putc(&b, '\n');
     }
+    buf_puts(&b, "# an optimized cartridge from an earlier build is not current: it is made again below, or not at all\nrm -f ");
+    put_sh(&b, pl->rom_opt);
+    buf_putc(&b, '\n');
     sh_section(&b, "Compile the C code");
     buf_puts(&b, pl->tool);
     for (i = 0; i < pl->args.len; i++) {
@@ -302,7 +305,9 @@ static char *render_sh(const Plan *pl)
     put_sh(&b, pl->xml_opt);
     buf_puts(&b, " -o ");
     put_sh(&b, pl->rom_opt);
-    buf_puts(&b, " || echo \"warning: the optimized cartridge was not packed\"\nfi\n\necho\necho BUILD SUCCESSFUL\n");
+    buf_puts(&b, " || { echo \"warning: the optimized cartridge was not packed\"; rm -f ");
+    put_sh(&b, pl->rom_opt);
+    buf_puts(&b, "; }\nfi\n\necho\necho BUILD SUCCESSFUL\n");
     return buf_take(&b);
 }
 
@@ -346,6 +351,11 @@ static char *render_bat(const Plan *pl)
         put_bat(&b, pl->dirs.data[i], 1);
         buf_puts(&b, "\r\n");
     }
+    buf_puts(&b, "REM an optimized cartridge from an earlier build is not current: it is made again below, or not at all\r\nif exist ");
+    put_bat(&b, pl->rom_opt, 1);
+    buf_puts(&b, " del ");
+    put_bat(&b, pl->rom_opt, 1);
+    buf_puts(&b, "\r\n");
     bat_section(&b, "Compile the C code");
     buf_puts(&b, pl->tool);
     for (i = 0; i < pl->args.len; i++) {
@@ -403,7 +413,9 @@ static char *render_bat(const Plan *pl)
     put_bat(&b, pl->xml_opt, 1);
     buf_puts(&b, " -o ");
     put_bat(&b, pl->rom_opt, 1);
-    buf_puts(&b, " || echo warning: the optimized cartridge was not packed\r\ngoto :succeeded\r\n\r\n:failed\r\necho.\r\necho BUILD FAILED\r\nexit /b 1\r\n\r\n"
+    buf_puts(&b, " || (echo warning: the optimized cartridge was not packed& del ");
+    put_bat(&b, pl->rom_opt, 1);
+    buf_puts(&b, " 2>nul)\r\ngoto :succeeded\r\n\r\n:failed\r\necho.\r\necho BUILD FAILED\r\nexit /b 1\r\n\r\n"
                  ":succeeded\r\necho.\r\necho BUILD SUCCESSFUL\r\nexit /b 0\r\n");
     return buf_take(&b);
 }

@@ -19,6 +19,8 @@ From the v32opt tutorial of v32ref.
   v32lua's scripts, the twin's steps now only warn (`warning: v32opt failed -- skipping the optimized (Opt) build`,
   `warning: the optimized code did not assemble -- ...`, `warning: the optimized cartridge was not packed`) and the regular
   cartridge is built. The generated Makefile is unchanged: there a failed twin rule still stops `make`, as make rules do.
+- **An old optimized cartridge is removed.** `Make.sh` and `Make.bat` delete `bin/NAMEOpt.v32` before building, so after a
+  build that skipped (`NO_OPT`, no v32opt) or failed the optimized steps, `bin/` never holds a twin of an older program.
   Checked: `make test` with the console tests (248 passed).
 
 ## 2026-12-03 (version `20261203-dev`; generated scripts with `-g`, compiler-made functions in lint)
