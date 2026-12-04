@@ -27,7 +27,8 @@ def main():
         first = open(src).read(300)
         extra = []                              # the flags run.py gives a test with HOSTED / YIELD[=mode] in its first lines
         if 'HOSTED' in first[:200]:
-            extra.append('--hosted')
+            fm = re.search(r'HOSTED-LIBC=(\w+)', first[:200])
+            extra.append('--hosted-libc=' + fm.group(1) if fm else '--hosted')   # a flavour of the library, as run.py
         ym = re.search(r'YIELD(=\w+)?', first[:120])
         if ym:
             extra.append('--yield-points' + (ym.group(1) or ''))

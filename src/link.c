@@ -488,6 +488,11 @@ Image *link_programs(Vec *programs)
 
 /* ------------------------------------------------------------- relocation */
 
+Obj *link_def(const char *name)
+{
+    return map_get(&defs, name);
+}
+
 Obj *link_lookup(int unit, const char *key)
 {
     if (key[0] == '~') {

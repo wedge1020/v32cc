@@ -5,9 +5,21 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 (`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261204-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
 
-## 2026-12-04 (version `20261204-dev`; the optimizer in the generated scripts is configurable)
+## 2026-12-04 (version `20261204-dev`; `clobbers=` lists; the optimizer in the generated scripts is configurable)
 
-From the v32opt tutorial of v32ref.
+From the v32opt tutorial of v32ref (chapter 12 had to add the lists by hand).
+
+- **`;@fn ... clobbers=`.** docs/HINTS.md said v32opt worked the lists out itself; it does not, it only reads them, so
+  every v32cc program lost the register promotion across calls that v32lua programs get. The link now computes, for every
+  function, the registers a call may change (its callees' included), and writes them on its `;@fn` line (`src/clobbers.c`,
+  a pre-pass in `gen_image`; docs/HINTS.md says what makes a function unlisted). The divide helper gets a `;@fn` line.
+  Measured with v32opt: the chapter 12 program at `-O2` reaches the hand-edited result (656 cycles for `sum`) with no hand edit;
+  C Pong (`-O3`) 17252 to 17156 bytes, 1735 to 1724 mean and 3587 to 3576 most cycles per frame; Scroller (`-O2`) 27292 to 26588 bytes and
+  11757 to 10817 mean cycles, the same frames (signatures) in every build. New tests: exact lists and an independent check
+  of every list in `tests/hints.py`, `tests/c/t_clobbers.c` (fails when a list leaves a register out).
+- **`make optexec` builds `HOSTED-LIBC=` tests as `make test` does.** `tests/optexec.py` gave every hosted test
+  `--hosted`, so `t_libc_curses_tty` (`HOSTED-LIBC=v32nix`) was linked with the wrong library flavour and timed out at
+  every level, unoptimized too. It now passes `--hosted-libc=NAME` like `tests/run.py`.
 
 - **`V32OPT` and `V32OPT_FLAGS` in the generated scripts.** `Make.sh`, `Make.bat` and the Makefile ran `v32opt -O3` by name, so
   the only choice was the twin or no twin (`NO_OPT`). They now take the optimizer from `V32OPT` (default `v32opt`) and its options

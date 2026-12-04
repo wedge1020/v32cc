@@ -519,6 +519,9 @@ struct Obj {
     int main_argc_off, main_argv_off;
     int main_envp_off;          /* main(argc, argv, envp): the third parameter's slot (0: main has none); filled in by v32_main_envp */
     int enhanced_asm;           /* the code uses v32as .local labels (not for the stock assembler) */
+    int clob_state;             /* clobbers.c: 0 not scanned, 1 clob_mask is its clobbers= list, 2 no list */
+    unsigned clob_mask;         /* ... the registers (bit n = Rn) a call to it may change */
+    Vec clob_calls;             /* ... the functions its code calls (or jumps to) */
 };
 
 void error_obj(Obj *o, const char *fmt, ...);   /* error located at a definition, also for linked objects */
@@ -643,5 +646,14 @@ char *archive_read_member(ArchiveIndex *ai, int m);  /* the member's text (for r
 /* link.c: resolve a marker key as seen from unit `unit` (NULL when undefined) */
 Obj *link_lookup(int unit, const char *key);
 char *relocate_text(Obj *fn, const char *text);   /* resolve the markers of fn's code */
+Obj *link_def(const char *name);                  /* the canonical definition of an external name, or NULL */
+
+/* --------------------------------------------------------------- clobbers.c: `;@fn F clobbers=` (docs/HINTS.md) */
+void clob_begin(Vec *funcs);                       /* the program's functions, by label */
+void clob_scan_helper(const char *text);           /* the __v32cc_udivmod helper */
+const char *clob_helper_line(void);                /* ... its `;@fn` line, or NULL */
+void clob_scan(Obj *fn, const char *text);         /* fn's own writes and calls, from its code (markers unresolved) */
+void clob_close(Vec *funcs);                       /* the lists, closed over the call graph */
+char *clob_annotate(Obj *fn, char *code);          /* relocated code with the list on fn's ;@fn line (takes code) */
 
 #endif

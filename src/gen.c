@@ -2619,6 +2619,30 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
         buf_puts(&text, init_fn.data ? init_fn.data : "");
     }
 
+    if (opt_emit_hints && !opt_asm_objects) {
+        /* `;@fn F clobbers=` (clobbers.c): every function's list depends on its callees', so all the code is read
+         * before the first function is written.  A function compiled here is generated now (the loop below then
+         * finds its text); one from an object is unpacked twice. */
+        clob_begin(&im->funcs);
+        clob_scan_helper(udivmod_routine);
+        for (i = 0; i < im->funcs.len; i++) {
+            Obj *fn = im->funcs.data[i];
+            Arena *save = cur_arena;
+            ArenaMark mk;
+            if (!fn->asm_text && !fn->asm_packed)
+                gen_function_text(fn);
+            mk = arena_mark(&fn_scratch);
+            cur_arena = &fn_scratch;
+            if (fn->asm_text)
+                clob_scan(fn, fn->asm_text);
+            else if (fn->asm_packed)
+                clob_scan(fn, text_unpack(fn->asm_packed, fn->asm_len));
+            cur_arena = save;
+            arena_release(&fn_scratch, mk);
+        }
+        clob_close(&im->funcs);
+    }
+
     {
         int any_udivmod = 0;
         for (i = 0; i < im->funcs.len; i++) {
@@ -2638,6 +2662,8 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
             if (fn->uses_udivmod)
                 any_udivmod = 1;
             code = relocate_text(fn, fn->asm_text);
+            if (opt_emit_hints && !opt_asm_objects)
+                code = clob_annotate(fn, code);
             if (stream)
                 fputs(code, fp);
             else {
@@ -2661,11 +2687,16 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
     }
 
     if (need_udivmod) {
-        if (stream)
+        const char *hl = opt_emit_hints && !opt_asm_objects ? clob_helper_line() : NULL;
+        if (stream) {
+            if (hl)
+                fputs(hl, fp);
             fputs(udivmod_routine, fp);
-        else {
+        } else {
             if (opt_debug_info)
                 dbg_no_source(&text);
+            if (hl)
+                buf_puts(&text, hl);
             buf_puts(&text, udivmod_routine);
         }
     }

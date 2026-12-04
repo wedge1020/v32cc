@@ -182,7 +182,7 @@ override CS := $(patsubst %/DevelopmentTools,%,$(CS))
 # ---- sources ---------------------------------------------------------------
 
 SRCS     = util stages tokenize preprocess type parse_expr parse_grammar parse_decl parse_init \
-           parse_stmt parse_atomic lint buildscript link gen objfile main
+           parse_stmt parse_atomic lint buildscript link gen clobbers objfile main
 OBJS     = $(addprefix $(BUILD)/obj/,$(addsuffix .o,$(SRCS)))
 HDRS     = $(INC)/v32cc.h $(SRC)/parse.h
 DEPS     = $(OBJS:.o=.d)

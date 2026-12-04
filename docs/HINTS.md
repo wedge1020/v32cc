@@ -21,7 +21,7 @@ stock callee-save convention, which only costs it some speed). The library archi
 
 ```
 ;@hints 1 abi=caller-save                         first line of the file
-;@fn __function_f noinline noreturn leaf escapes=-5..-3,-1     before each function's label
+;@fn __function_f noinline noreturn leaf escapes=-5..-3,-1 clobbers=R0-R1,R6     before each function's label
                                                    (with -g also `lines=FIRST..LAST`, docs/DEBUG.md)
 ;@loop hot unroll=4                               before the start label of a loop that has a pragma
   mov R0, [global_flag]  ;@v                      on each volatile access
@@ -45,6 +45,24 @@ stock callee-save convention, which only costs it some speed). The library archi
   * inline asm uses `BP` or `SP` other than as a `[BP+n]` memory operand,
   * an address cannot be attributed to a known object, or there are more than 64 separate ranges.
   `main`'s `argc` and `argv` are listed when the program defines `v32_main_args` (the link passes their addresses).
+* **`clobbers=`**: the registers (R0..R13) a call of the function may leave changed, its callees' included. With
+  `abi=caller-save` nothing survives a call anyway, so the list is not about the convention: it lets `v32opt` keep a
+  caller's value in a register the callee never touches (promote-loops-calls, cold-call reloads), the gain chapter 12
+  of the v32cc1 tutorial measures. Computed when the program is linked (`src/clobbers.c`), from the text of every
+  function as it is emitted, library functions included: each instruction's destination register, `movs`/`sets`/`cmps`
+  as R11-R13 (CR, SR, DR), `in` as its destination, `call` as the callee's list. The call graph is closed to a fixed
+  point (recursion included). No list is written for a function that
+  * makes an indirect call or jump (`call Rn`, `jmp Rn`), except the jump table of a `switch` (`mov Rn, TABLE` /
+    `iadd Rn, Rx` / `mov Rn, [Rn]` / `jmp Rn`, every entry a label of the same function),
+  * writes `SP` or `BP` other than in the frame's own `push BP` / `mov BP, SP` / `isub SP, n` / `mov SP, BP` / `pop BP`,
+    or copies `SP` or `BP` into a register,
+  * uses an instruction the scan does not know, calls `setjmp`/`longjmp` (or the `_`/`sig` forms), or calls a label that
+    is not a function,
+  * or calls (directly or not) a function without a list.
+  The divide helper `__v32cc_udivmod` gets its own `;@fn` line (`clobbers=R0-R5`). With `--asm-objects` no list is
+  written (the hand-written modules are not scanned). A list is a superset of what the function can change, never a
+  subset: `tests/hints.py` checks exact lists for a set of cases and runs an independent checker
+  (`check_clobbers`) over every program of `tests/c`; `tests/c/t_clobbers.c` fails if a list leaves a register out.
 * **`;@v`**: on the `mov` of every load or store through a volatile lvalue: a volatile variable, a member of a volatile
   struct, a dereference of a pointer to volatile; so on both halves of `x++` and `x += n`. Copies of volatile structs
   mark each instruction (and the `movs`). The address computation of the access is not marked. The yield-point read of the
@@ -95,13 +113,14 @@ be unrolled is left as it is, whatever the pragma says.
 
 ## Not written (yet)
 
-`clobbers=` (needs a call-graph pass; `v32opt` sees the whole program and works that out itself), `pure`, `;@loop`
+`pure`, `;@loop`
 facts the compiler could prove (counter, bound, trip count). A function whose address is taken is not marked `noinline`.
 
 ## Checks
 
 `make hintstest` (also part of `make check`; `V32OPT=/path/to/v32opt` adds the optimizer at every level):
-no hints at `-O0` or with `--no-emit-hints`, the header, exact `escapes=` for a set of cases, the `;@v` count, `-O2`
+no hints at `-O0` or with `--no-emit-hints`, the header, exact `escapes=` and `clobbers=` for a set of cases, every
+`clobbers=` list against an independent checker, the `;@v` count, `-O2`
 equal to `-O0` once the comments are removed (every program in `tests/c`), every `lea` inside its list, hints surviving
 `-c` plus link, the stages and the driver, and `v32opt -O1/-O2/-O3/-Os` keeping every mark. Also the function attributes
 and every pragma form (the exact `;@loop` lines, the lines `-E` hands to `v32cc1`, a loop started by a macro, pragmas

@@ -184,7 +184,7 @@ endif()
 # ----------------------------------------------------------------------------
 
 set(V32CC_NAMES util stages tokenize preprocess type parse_expr parse_grammar parse_decl parse_init
-                parse_stmt parse_atomic lint buildscript link gen objfile)
+                parse_stmt parse_atomic lint buildscript link gen clobbers objfile)
 set(V32CC_SRC "")
 foreach(n IN LISTS V32CC_NAMES)
     list(APPEND V32CC_SRC "src/${n}.c")

@@ -3,7 +3,8 @@
 they are comments (the code is the code of -O0); an `escapes=` list covers every frame address the code forms; the
 volatile accesses are marked; objects compiled with hints link to the same assembly as the one-step build.  The
 optimizer requests (`inline`, `alwaysinline`, `hot`, `cold` on `;@fn`; `;@loop` from `#pragma unroll` / `nounroll` /
-`v32cc loop hot|cold`) are checked by SRC2 below.
+`v32cc loop hot|cold`) are checked by SRC2 below; the `clobbers=` lists by SRC3 (exact lists) and check_clobbers (every
+list of every test program covers what its function's code writes and calls).
 
 usage: hints.py <bin dir> <workdir> [v32opt]       No assembler or console is needed (v32opt, if given, must keep the marks).
 """
@@ -73,6 +74,92 @@ LOOPS = ['unroll=4', 'nounroll', 'unroll=full', 'unroll=2', 'hot unroll=8', 'col
          'cold unroll=7']
 FNS = {'kw_s0': ['inline'], 'ai_s0': ['alwaysinline'], 'ni_ai_s0': ['noinline'], 'cold_f': ['cold'], 'hot_f': ['hot'],
        'cold_hot': ['cold'], 'cold_ai_s0': ['alwaysinline', 'cold'], 'plain': []}
+
+SRC3 = r"""
+struct P { int a, b, c, d, e, f, g, h; };
+struct P gp;
+int g[8];
+int leaf(int x) { return x + 1; }
+int writes_r6(int x) { asm { "mov R6, 1" } return x; }
+int chain(int x) { return writes_r6(x) + leaf(x); }
+int copy(void) { struct P p = gp; p.a++; gp = p; return p.b; }
+unsigned div(unsigned a, unsigned b) { return a / b; }
+int sw(int x) { switch (x) { case 0: return 5; case 1: return 6; case 2: return 7; case 3: return 8; case 4: return x; default: return 0; } }
+int (*fp)(int) = leaf;
+int indirect(int x) { return fp(x); }
+int calls_indirect(int x) { return indirect(x) + 1; }
+int rec(int n) { return n ? rec(n - 1) + g[n] : 0; }
+int spsave(void) { int r; asm { "mov R1, SP" "mov {r}, R1" } return r; }
+int nothing(void) { return 0; }
+int main(void) { return chain(1) + copy() + (int)div(7u, 2u) + sw(1) + calls_indirect(2) + rec(3) + spsave() + nothing(); }
+"""
+# None: no list (a call through a pointer, SP copied into a register)
+CLOBBERS = {'leaf': 'R0', 'writes_r6': 'R0,R6', 'chain': 'R0-R1,R6', 'copy': 'R0-R1,R11-R13',
+            'div': 'R0-R5', 'sw': 'R0-R1', 'indirect': None, 'calls_indirect': None, 'rec': 'R0-R2',
+            'spsave': None, 'nothing': 'R0', 'main': None}
+
+W1 = set(('mov lea in pop ieq ine igt ige ilt ile feq fne fgt fge flt fle and or xor shl iadd isub imul idiv imod imin '
+          'imax fadd fsub fmul fdiv fmod fmin fmax atan2 pow isgn iabs fsgn fabs flr ceil round sin acos log cif cfi cib '
+          'cfb not bnot cmps').split())
+ALIAS = {'CR': 11, 'SR': 12, 'DR': 13}
+
+def regset(lst):
+    out = set()
+    if lst == 'none':
+        return out
+    for p in lst.split(','):
+        a, _, b = p.partition('-')
+        out.update(range(int(a[1:]), int((b or a)[1:]) + 1))
+    return out
+
+def check_clobbers(asm, label):
+    """Independently of src/clobbers.c: each `clobbers=` list contains every register its function's code writes,
+    and the list of every function it calls; a function with a list calls none without one, nor through a register."""
+    lists, bodies, cur = {}, {}, None
+    for ln in asm.split('\n'):
+        m = re.match(r';@fn (\S+)(.*)', ln)
+        if m:
+            c = re.search(r'clobbers=(\S+)', m.group(2))
+            if c:
+                lists[m.group(1)] = regset(c.group(1))
+            cur = None
+            continue
+        m = re.match(r'(__\w+):\s*$', ln)
+        if m and (m.group(1) in lists or m.group(1).startswith('__function_')):
+            cur = m.group(1)
+            bodies.setdefault(cur, [])
+            continue
+        if ln.startswith('; read-only data'):
+            cur = None
+        if cur:
+            bodies[cur].append(ln.split(';')[0].strip())
+    errs = []
+    for f, lst in lists.items():
+        need = set()
+        for ln in bodies.get(f, []):
+            p = ln.split(None, 1)
+            if not p:
+                continue
+            op, ops = p[0].lower(), [x.strip() for x in (p[1].split(',') if len(p) > 1 else [])]
+            if op in ('movs', 'sets', 'cmps'):
+                need |= {11, 12, 13}
+            if op in W1 and ops:
+                r = ops[0].upper()
+                if re.fullmatch(r'R\d+', r) and int(r[1:]) <= 13:
+                    need.add(int(r[1:]))
+                elif r in ALIAS:
+                    need.add(ALIAS[r])
+            if op == 'call' and ops:
+                t = ops[0]
+                if re.fullmatch(r'R\d+', t.upper()):
+                    errs.append(f'{label}: {f} has a list but calls through {t}')
+                elif t not in lists:
+                    errs.append(f'{label}: {f} has a list but calls {t}, which has none')
+                else:
+                    need |= lists[t]
+        if not need <= lst:
+            errs.append(f'{label}: {f}: clobbers= misses {sorted(need - lst)}')
+    return errs
 
 def parse(lst):
     out = set()
@@ -226,6 +313,22 @@ def main():
         e1 = subprocess.run([st['v32cc1'], '-O2', '-', '-o', o2], input=pp.stdout, capture_output=True)
         run([st['v32ld'], '-O2', o2, '-o', ol, '--allow-undefined'])
         check(e1.returncode == 0 and open(ol).read() == s2, 'v32cpp | v32cc1 | v32ld gives the same loop hints')
+    # clobbers= (SRC3): exact lists, the divide helper's own line, objects and the one-step build agree
+    open(os.path.join(work, 't3.c'), 'w').write(SRC3)
+    c2 = asm('c2', '-O2', src=os.path.join(work, 't3.c'))
+    hc = fn_hints(c2)
+    for f, w in CLOBBERS.items():
+        got = [t[9:] for t in hc.get('__function_' + f, []) if t.startswith('clobbers=')]
+        check(got == ([w] if w else []), f'{f}: clobbers={w} (got {got})')
+    check(re.search(r'^;@fn __v32cc_udivmod .*clobbers=R0-R5$', c2, re.M) is not None, 'the divide helper has its list')
+    check(not check_clobbers(c2, 'SRC3'), 'SRC3 lists cover their code: ' + str(check_clobbers(c2, 'SRC3')))
+    check('clobbers=' not in asm('c2ao', '-O2', '--asm-objects', src=os.path.join(work, 't3.c')),
+          '--asm-objects: no lists (modules we do not see)')
+    o3 = os.path.join(work, 't3.v32o')
+    run([cc, '-c', '-O2', os.path.join(work, 't3.c'), '-o', o3])
+    run([cc, '-O2', o3, '-o', ol, '--allow-undefined'])
+    check(open(ol).read() == c2, 'objects compiled with -O2 link to the same lists')
+
     if opt:
         for lvl in ('-O1', '-O2', '-O3', '-Os', '-O3 -floop-unroll-partial'):
             of = os.path.join(work, 'opt2.asm')
@@ -244,6 +347,8 @@ def main():
         s = re.sub(r'  ;@v$', '', s, flags=re.M)
         check(s == x0, f'{f}: -O2 differs from -O0 beyond comments')
         e = check_lea(x2, f)
+        check(not e, f'{f}: {e[:2]}')
+        e = check_clobbers(x2, f)
         check(not e, f'{f}: {e[:2]}')
         n += 1
 
