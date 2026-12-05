@@ -12,7 +12,7 @@ fichiers, indications de cartouche, la bibliothèque C, débogage et portage dep
 options :** `man v32cc` ([man/fr/man1/v32cc.1](man/fr/man1/v32cc.1) en français, [man/man1/v32cc.1](man/man1/v32cc.1) en
 anglais).
 
-`v32cc --version` affiche `20261204-dev`. La version est définie une seule fois, sous le nom `V32CC_VERSION` dans
+`v32cc --version` affiche `20261205-dev`. La version est définie une seule fois, sous le nom `V32CC_VERSION` dans
 `inc/v32cc.h` ; `make version VERSION=...` l'inscrit dans les pages de manuel et dans ces documents.
 
 *Les liens vers `docs/USAGE.md` pointent ici vers la traduction française `docs/USAGE.fr.md` ; les autres documents
@@ -104,7 +104,7 @@ construisent toute la cartouche. Voir [docs/USAGE.fr.md](docs/USAGE.fr.md). Un d
   `.v32a` avec fichiers de dépendances (`-MD`). L'édition de liens supprime le code mort et signale, avec fichier et ligne,
   les symboles non définis, en double ou dont la qualification `const` ne concorde pas.
 * **Indications de cartouche.** `#title`, `#version`, `#texture`, `#sound` dans la source ; `--rom-xml` écrit la définition de
-  ROM de `packrom` et `--build-scripts` les scripts qui convertissent les ressources et empaquettent la cartouche.
+  ROM de `packrom` et `--build-scripts` les scripts (`Make.sh`, `Make.bat`, un `Makefile`) qui convertissent les ressources (PNG et WAV, ou d'autres formats avec MEDIAtoVIRCON) et empaquettent la cartouche.
 * **Indications pour l'optimiseur.** v32cc n'optimise pas. `-O1` et au-delà (ou `--emit-hints`) annotent l'assembleur avec ce
   que le compilateur sait, à l'intention de l'optimiseur distinct `v32opt` ; la source peut en demander davantage avec
   `#pragma unroll`, `inline` et `__attribute__((always_inline, hot, cold))` ([docs/HINTS.md](docs/HINTS.md)).

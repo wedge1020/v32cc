@@ -6,6 +6,7 @@
  * Macro expansion follows the usual hide-set algorithm so that a macro is
  * never re-expanded inside its own expansion. */
 #include "v32cc.h"
+#include "v32build.h"
 #include <time.h>
 #include <ctype.h>
 
@@ -1817,10 +1818,9 @@ static Token *preprocess_run(Token *tok, Stream *st)
                         if (!strcmp(list->data[k], hint)) { id = k; break; }     /* the same file again: one id */
                     if (id < 0) {
                         Arena *sv = perm_enter();       /* the lists outlive the stream's arena */
-                        const char *ext = list == &rom_textures ? ".png" : ".wav";
-                        size_t hl = strlen(hint);
+                        int kind = v32b_kind(hint, list == &rom_sounds);
                         char *where = found ? xstrdup(found) : NULL;
-                        if (!found && start->file && hl >= 4 && !strcmp(hint + hl - 4, ext)) {
+                        if (!found && start->file && (kind == V32B_STOCK || kind == V32B_MEDIA)) {
                             /* not found: the scripts name the file where the including file's folder would have it, and
                              * the user is told what was written and where it was looked for */
                             where = path_absolute(path_join(path_dir(start->file->name), fix_slashes(hint)));

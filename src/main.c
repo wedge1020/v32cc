@@ -3,6 +3,7 @@
 /* main.c -- v32cc driver.  The command line is a superset of the stock
  * Vircon32 `compile` tool's:  compile [options] file [-o out.asm]  */
 #include "v32cc.h"
+#include "v32build.h"
 #include <errno.h>
 
 #if defined(__linux__) || defined(V32CC_HAVE_REALPATH)
@@ -339,13 +340,17 @@ static void usage(void)
     help_opt("--rom-xml-ext",
              "  --rom-xml-ext   In --rom-xml, name converted resources by changing the extension of the source's path "
              "(x.png -> x.vtex, x.wav -> x.vsnd)");
+    help_opt("--title-opt",
+             "  --title-opt=TEXT  The title of the optimized cartridge's definition (default: <title> [optimized])\n"
+             "  --no-diff-opt-title  Give the optimized cartridge the same title as the regular one");
     help_opt("--build-scripts",
              "  --build-scripts[=sh,bat,make]  Write Make.sh, Make.bat (and a Makefile with `make`) that rebuild the\n"
-             "                  cartridge: compile, assemble, png2vircon / wav2vircon for each #texture / #sound, packrom.\n"
+             "                  cartridge: compile, assemble, convert each #texture / #sound (png2vircon / wav2vircon for\n"
+             "                  .png / .wav, MEDIAtoVIRCON for jpg, gif, mp3, ogg ...), packrom.\n"
              "                  Written whenever --rom-xml is (as sh,bat), next to the first source (or in its parent for\n"
              "                  a src/ + obj/ layout), to be run from there; never over a file v32cc did not write\n"
              "  --no-build-scripts  Do not write them\n"
-             "  --build-script-dir=DIR  The directory to write them in\n"
+             "  --build-script-dir=DIR  The directory to write them in (also: --build-script-dir DIR)\n"
              "  --assembler=CMD  The assembler the scripts run");
 
     help_group("Accepted for compatibility, no effect:");
@@ -436,6 +441,9 @@ static char *replace_ext(const char *path, const char *ext)
         len = (int)(dot - path);
     return xformat("%.*s.%s", len, path, ext);
 }
+
+static const char *rom_title_opt;      /* --title-opt=TEXT */
+static int rom_same_opt_title;         /* --no-diff-opt-title */
 
 #if WITH_LD
 /* Archive members are linked only when they define something that is used and
@@ -581,7 +589,9 @@ static void write_rom_xml(const char *xml_path, const char *output, int optimize
     title[strlen(title) - 1] = 0;           /* replace_ext(.., "") leaves the dot */
     if (rom_title)
         title = rom_title;
-    if (optimized)
+    if (optimized && rom_title_opt)
+        title = xstrdup(rom_title_opt);
+    else if (optimized && !rom_same_opt_title)
         title = xformat("%.51s [optimized]", title);
     if (strlen(title) > 63)
         title[63] = 0;
@@ -1028,9 +1038,21 @@ int main(int argc, char **argv)
         }
         if (!strcmp(a, "--asm-objects")) { opt_asm_objects = 1; opt_allow_undefined = 1; continue; }
         if (!strcmp(a, "--build-scripts")) { build_scripts = 1; continue; }
-        if (!strncmp(a, "--build-scripts=", 16)) { build_scripts = 1; script_formats = a + 16; continue; }
+        if (!strncmp(a, "--build-scripts=", 16)) {
+            int sh, bat, mk;
+            const char *bad = v32b_formats(a + 16, &sh, &bat, &mk);
+            if (bad)
+                fatal("unknown build script format '%s' (use sh, bat and/or make)", bad);
+            build_scripts = 1;
+            script_formats = a + 16;
+            continue;
+        }
         if (!strcmp(a, "--no-build-scripts")) { build_scripts = -1; continue; }
         if (!strncmp(a, "--build-script-dir=", 19)) { script_dir_opt = a + 19; continue; }
+        if (!strcmp(a, "--build-script-dir") && i + 1 < argc) { script_dir_opt = argv[++i]; continue; }
+        if (!strncmp(a, "--title-opt=", 12)) { rom_title_opt = a + 12; continue; }
+        if (!strcmp(a, "--title-opt") && i + 1 < argc) { rom_title_opt = argv[++i]; continue; }
+        if (!strcmp(a, "--no-diff-opt-title")) { rom_same_opt_title = 1; continue; }
         if (!strncmp(a, "--assembler=", 12)) { opt_assembler = a + 12; continue; }
         if (!strcmp(a, "--nostdinc")) { nostdinc = 1; continue; }
         if (!strcmp(a, "--rom-xml") && i + 1 < argc) { rom_xml = argv[++i]; continue; }
@@ -1490,6 +1512,7 @@ int main(int argc, char **argv)
             if (!strcmp(a, "-MD") || !strcmp(a, "-MMD") || !strncmp(a, "--build-scripts", 15) ||
                 !strcmp(a, "--no-build-scripts") || !strncmp(a, "--build-script-dir=", 19) || !strncmp(a, "--assembler=", 12))
                 continue;
+            if (!strcmp(a, "--build-script-dir")) { k++; continue; }
             if (!strcmp(a, "-I") && k + 1 < argc) {
                 vec_push(&sargs, (void *)a); vec_push(&spath, (void *)0);
                 vec_push(&sargs, (void *)argv[++k]); vec_push(&spath, (void *)1);
@@ -1501,7 +1524,7 @@ int main(int argc, char **argv)
                 continue;
             }
             if ((!strcmp(a, "-D") || !strcmp(a, "-U") || !strcmp(a, "-e") || !strcmp(a, "-k") || !strcmp(a, "--null") ||
-                 !strcmp(a, "--data-base")) && k + 1 < argc) {
+                 !strcmp(a, "--data-base") || !strcmp(a, "--title-opt")) && k + 1 < argc) {
                 vec_push(&sargs, (void *)a); vec_push(&spath, (void *)0);
                 vec_push(&sargs, (void *)argv[++k]); vec_push(&spath, (void *)0);
                 continue;

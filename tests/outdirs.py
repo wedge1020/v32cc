@@ -5,6 +5,7 @@ and .debug files), and a plain file where a folder should be still fails with th
 usage: outdirs.py <v32cc> <workdir>
 """
 import os, shutil, subprocess, sys
+import time
 
 def exists_in(base, *p):
     return all(os.path.isfile(os.path.join(base, x)) for x in p)
@@ -81,6 +82,7 @@ def main():
         'v32as': 'out=; in=; while [ $# -gt 0 ]; do case $1 in -o) out=$2; shift;; -*) ;; *) in=$1;; esac; shift; done\n'
                  '[ -f "$in" ] || { echo "v32as: cannot open input file \\"$in\\"" >&2; exit 1; }\n: > "$out"\n',
         'v32opt': 'out=; in=; while [ $# -gt 0 ]; do case $1 in -o) out=$2; shift;; -*) ;; *) in=$1;; esac; shift; done\n'
+                  '[ -z "$OPTFAIL" ] || exit 1\n'
                   '[ -f "$in" ] || { echo "v32opt: cannot open input file \\"$in\\"" >&2; exit 1; }\n: > "$out"\n',
         'png2vircon': '[ -f "$1" ] || { echo "png2vircon: cannot open input file \\"$1\\"" >&2; exit 1; }\n: > "$3"\n',
         'wav2vircon': '[ -f "$1" ] || { echo "wav2vircon: cannot open input file \\"$1\\"" >&2; exit 1; }\n: > "$3"\n',
@@ -89,13 +91,17 @@ def main():
                    '  [ -f "$d/$p" ] || { echo "packrom: cannot open input file \\"$d/$p\\"" >&2; exit 1; }; done\n'
                    ': > "$out" || { echo "packrom: cannot open output file \\"$out\\"" >&2; exit 1; }\n',
     }
+    stub['MEDIAtoVIRCON'] = ('echo "MEDIAtoVIRCON $*"\n[ -f "$1" ] || { echo "MEDIAtoVIRCON: cannot open \\"$1\\"" >&2; exit 1; }\n'
+                             ': > "$3"\n')
     for name, body in stub.items():
         fp = os.path.join(fake, name)
         with open(fp, 'w') as f:
             f.write('#!/bin/sh\n' + body)
         os.chmod(fp, 0o755)
     env = dict(os.environ, PATH=os.path.dirname(v32cc) + os.pathsep + fake + os.pathsep + os.environ['PATH'])
-    env.pop('NO_OPT', None)
+    for v in ('NO_OPT', 'OPTFAIL', 'V32OPT', 'V32OPT_FLAGS', 'V32CC', 'PACKROM', 'PNG2VIRCON', 'WAV2VIRCON', 'MEDIACONV',
+              'FORCE_MEDIACONV', 'V32CC_ASSEMBLER', 'MAKEFLAGS', 'MFLAGS', 'MAKELEVEL'):
+        env.pop(v, None)
 
     def sh(cmd, cwd=lay):
         return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, env=env)
@@ -157,7 +163,7 @@ def main():
           r.returncode == 0 and '#texture file "nothere.png" not found (looked in \'demos\', \'inc\', \'.\') [-Wrom-hint]' in r.stderr
           and '#sound file "gone/snd.wav" not found' in r.stderr, r)
     check('missing #texture / #sound: the script converts from the including file\'s folder, not the current one',
-          'png2vircon nothere.png -o ../obj2/nothere.vtex' in script and 'wav2vircon gone/snd.wav -o ../obj2/snd.vsnd' in script, r)
+          '"$TEXCONV" nothere.png -o ../obj2/nothere.vtex' in script and '"$SNDCONV" gone/snd.wav -o ../obj2/snd.vsnd' in script, r)
     r = sh([v32cc, 'demos/missing.c', '-o', 'obj2/m.asm', '--no-build-scripts', '-Wno-rom-hint'])
     check('-Wno-rom-hint silences the missing file warning', r.returncode == 0 and 'not found' not in r.stderr, r)
 
@@ -183,8 +189,8 @@ def main():
         d = 'obj4' if label == 'whole' else 'obj5'
         scripts[label] = open(os.path.join(lay, d, 'Make.sh')).read() if r.returncode == 0 else ''
     check('-c, then the link from another folder: the script converts from the including file\'s folder, as the whole-program build does',
-          'png2vircon ../demos/nothere.png' in scripts['whole'] and 'wav2vircon ../demos/gone/snd.wav' in scripts['whole']
-          and 'png2vircon ../demos/nothere.png' in scripts['linked'] and 'wav2vircon ../demos/gone/snd.wav' in scripts['linked'], r)
+          '"$TEXCONV" ../demos/nothere.png' in scripts['whole'] and '"$SNDCONV" ../demos/gone/snd.wav' in scripts['whole']
+          and '"$TEXCONV" ../demos/nothere.png' in scripts['linked'] and '"$SNDCONV" ../demos/gone/snd.wav' in scripts['linked'], r)
 
     # --assembler=assemble without --standard
     r = sh([v32cc, 'src/main.c', '-o', 'obj3/a.asm', '--rom-xml', 'obj3/a.xml', '--assembler=assemble', '--build-script-dir=demos'])
@@ -206,6 +212,89 @@ def main():
         r = sh([v32cc, 'ver.c', '-o', 'ver.asm'])
         check('#version %s: %s' % (ver, 'warns (rom-hint)' if warns else 'no warning'),
               r.returncode == 0 and (('#version "3" has no \'.\'' in r.stderr and '[-Wrom-hint]' in r.stderr) == warns), r)
+
+    # ---- other media through MEDIAtoVIRCON, the messages shared by the community tools, --title-opt
+    med = os.path.join(work, 'med')
+    os.makedirs(med)
+    for name in ('a.png', 'a.jpg', 's.wav', 's.mp3'):
+        with open(os.path.join(med, name), 'w') as f:
+            f.write('x')
+    with open(os.path.join(med, 'm.c'), 'w') as f:
+        f.write('#texture A "a.png"\n#texture J "a.jpg"\n#sound W "s.wav"\n#sound M "s.mp3"\nint main(void) { return 0; }\n')
+    r = sh([v32cc, 'm.c', '-o', 'm.asm', '--rom-xml', 'm.xml', '--build-scripts=sh,bat,make', '--build-script-dir', '.',
+            '--title-opt=My Opt'], med)
+    x = open(os.path.join(med, 'm.xml')).read() if r.returncode == 0 else ''
+    check('a.png and a.jpg get different names in the definition',
+          '"a.vtex"' in x and '"a_2.vtex"' in x and '"s.vsnd"' in x and '"s_2.vsnd"' in x, r)
+    check('--title-opt: the title of the Opt definition', 'title="My Opt"' in open(os.path.join(med, 'mOpt.xml')).read(), r)
+    r = sh([v32cc, 'm.c', '-o', 'm.asm', '--rom-xml', 'm.xml', '--build-scripts=zsh'], med)
+    check('--build-scripts=zsh is refused', r.returncode != 0 and "unknown build script format 'zsh' (use sh, bat and/or make)" in r.stderr, r)
+    note = 'note: v32opt not used -- skipping the optimized (Opt) build'
+    failed = 'warning: v32opt failed -- skipping the optimized (Opt) build'
+    missing = 'ERROR: nosuchconv is needed to convert media other than PNG and WAV, but was not found in PATH'
+    bat = open(os.path.join(med, 'Make.bat'), newline='').read()
+    check('Make.bat: the note, MEDIAtoVIRCON for the .jpg',
+          'echo note: v32opt not used -- skipping the optimized ^(Opt^) build\r\n' in bat and '"%MEDIACONV%" a.jpg -o a_2.vtex' in bat, r)
+
+    def build(cmd, **extra):
+        return subprocess.run(cmd, cwd=med, capture_output=True, text=True, env=dict(env, **extra))
+
+    tools = [['./Make.sh']] + ([['make']] if shutil.which('make') else [])
+    for tool in tools:
+        name = 'Make.sh' if tool[0] != 'make' else 'make'
+        if name == 'make':
+            build(['make', 'clean'])
+        r = build(tool)
+        check(name + ': .jpg and .mp3 are converted by MEDIAtoVIRCON, .png and .wav are not',
+              r.returncode == 0 and 'MEDIAtoVIRCON a.jpg -o a_2.vtex' in r.stdout and 'MEDIAtoVIRCON s.mp3 -o s_2.vsnd' in r.stdout
+              and 'MEDIAtoVIRCON a.png' not in r.stdout and exists_in(med, 'bin/m.v32', 'bin/mOpt.v32'), r)
+        r = build(tool, NO_OPT='1')
+        check(name + ' NO_OPT=1: the note, no Opt cartridge', r.returncode == 0 and note in r.stdout.splitlines()
+              and not os.path.exists(os.path.join(med, 'bin', 'mOpt.v32')), r)
+        if name == 'make':
+            build(['make', 'clean'])
+        r = build(tool, OPTFAIL='1')
+        check(name + ': a failing v32opt is a warning', r.returncode == 0 and failed in r.stdout.splitlines()
+              and exists_in(med, 'bin/m.v32') and not os.path.exists(os.path.join(med, 'bin', 'mOpt.v32')), r)
+        if name == 'make':
+            build(['make', 'clean'])
+        r = build(tool, MEDIACONV='nosuchconv')
+        check(name + ': a missing MEDIAtoVIRCON is reported', r.returncode != 0 and missing in r.stdout + r.stderr, r)
+    # the run that writes the Makefile writes no dependency file: the first make must still learn the headers
+    if shutil.which('make'):
+        dm = os.path.join(work, 'depmk')
+        os.makedirs(dm)
+
+        def put(name, text):
+            with open(os.path.join(dm, name), 'w') as f:
+                f.write(text)
+
+        def mk(cmd=('make',)):
+            return subprocess.run(list(cmd), cwd=dm, capture_output=True, text=True, env=dict(env, NO_OPT='1'))
+
+        put('d.h', '#define D 1\n')
+        put('d.c', '#include "d.h"\nint main(void) { return D - 1; }\n')
+        r = sh([v32cc, 'd.c', '-o', 'd.asm', '--rom-xml', 'd.xml', '--build-scripts=sh,make'], dm)
+        r = mk()
+        check('the first make after generating compiles', r.returncode == 0 and '-MF d.d' in r.stdout, r)
+        r = mk()
+        check('a second make does not compile', r.returncode == 0 and '-MF d.d' not in r.stdout, r)
+        time.sleep(1)
+        os.utime(os.path.join(dm, 'd.h'))
+        r = mk()
+        check('make: a header touched after the first make', r.returncode == 0 and '-MF d.d' in r.stdout, r)
+        time.sleep(1)
+        put('e.h', '#define E 0\n')
+        put('d.c', '#include "d.h"\n#include "e.h"\nint main(void) { return D - 1 + E; }\n')
+        mk(['./Make.sh'])
+        mk()
+        time.sleep(1)
+        os.utime(os.path.join(dm, 'e.h'))
+        r = mk()
+        check('make after Make.sh: a new header', r.returncode == 0 and '-MF d.d' in r.stdout, r)
+        mk(['make', 'clean'])
+        check('make clean removes the dependency file and its stamp',
+              not os.path.exists(os.path.join(dm, 'd.d')) and not os.path.exists(os.path.join(dm, 'd.d.made')), r)
     sys.exit(1 if bad else 0)
 
 main()

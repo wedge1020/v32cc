@@ -11,7 +11,7 @@ compilador de serie se compilan sin cambios, con las cabeceras de serie.
 indicaciones de cartucho, la biblioteca de C, depuración y portado desde el compilador de serie. **Todas las opciones:**
 `man v32cc` ([man/man1/v32cc.1](man/man1/v32cc.1)).
 
-`v32cc --version` imprime `20261204-dev`. La versión se define una sola vez, como `V32CC_VERSION` en `inc/v32cc.h`; `make version VERSION=...`
+`v32cc --version` imprime `20261205-dev`. La versión se define una sola vez, como `V32CC_VERSION` en `inc/v32cc.h`; `make version VERSION=...`
 la estampa en las páginas de manual y en estos documentos.
 
 Los demás documentos a los que enlaza este archivo (`docs/*.md`, `NOTES.md`, `CHANGES.md`) permanecen en inglés, igual que
@@ -102,7 +102,7 @@ cartucho completo. Véase [docs/USAGE.es.md](docs/USAGE.es.md). Una carpeta que 
   archivos de dependencias (`-MD`). El enlazado elimina el código muerto e informa de símbolos indefinidos, duplicados y con
   `const` incoherente, con archivo y línea.
 * **Indicaciones de cartucho.** `#title`, `#version`, `#texture`, `#sound` en el código fuente; `--rom-xml` escribe la
-  definición de ROM de `packrom` y `--build-scripts` los scripts que convierten los recursos y empaquetan el cartucho.
+  definición de ROM de `packrom` y `--build-scripts` los scripts (`Make.sh`, `Make.bat`, un `Makefile`) que convierten los recursos (PNG y WAV, u otros formatos con MEDIAtoVIRCON) y empaquetan el cartucho.
 * **Indicaciones para el optimizador.** v32cc no optimiza. `-O1` y superiores (o `--emit-hints`) anotan el ensamblador con lo
   que el compilador sabe, para el optimizador independiente `v32opt`; el código fuente puede pedir más con `#pragma unroll`,
   `inline` y `__attribute__((always_inline, hot, cold))` ([docs/HINTS.md](docs/HINTS.md)).

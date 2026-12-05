@@ -1,11 +1,17 @@
 /* buildscript.c -- Make.sh, Make.bat (and a Makefile) that rebuild what one v32cc run built.
+ * What these scripts share with the ones of v32as, v32c++ and v32lua (messages, tool variables, the converters,
+ * MEDIAtoVIRCON) is in v32build.h.
+ *
  *
  * Written next to the sources the way v32c++ does it (see v32cxx's buildscript.c): the script re-runs v32cc with the
- * same options, assembles, converts the #texture / #sound images with png2vircon / wav2vircon, and packs the cartridge
- * with packrom.  When v32opt is on the PATH when a script runs, the script also optimizes the assembly ($V32OPT_FLAGS, -O3) and
- * builds a second cartridge, bin/NAMEOpt.v32, from it; without v32opt only the regular cartridge is made.  Every path in a script is relative to the script's own directory (run it from there).  A script that
- * v32cc did not write (no marker line) is never overwritten; one whose text would not change is left untouched. */
+ * same options, assembles, converts the #texture / #sound files (png2vircon / wav2vircon for .png / .wav,
+ * MEDIAtoVIRCON for other formats), and packs the cartridge with packrom.  When v32opt is on the PATH when a script
+ * runs, the script also optimizes the assembly ($V32OPT_FLAGS, -O3) and builds a second cartridge, bin/NAMEOpt.v32,
+ * from it; without v32opt only the regular cartridge is made.  Every path in a script is relative to the script's own
+ * directory (Make.sh and Make.bat change into it; run make there).  A script that v32cc did not write (no marker
+ * line) is never overwritten; one whose text would not change is left untouched. */
 #include "v32cc.h"
+#include "v32build.h"
 #if !defined(_WIN32) && !defined(__V32CC__)    /* chmod: every POSIX host, macOS and the BSDs too */
 #include <sys/stat.h>
 #endif
@@ -31,48 +37,85 @@ static const char *base_name(const char *p)
     return s ? s + 1 : p;
 }
 
-/* What packrom is told for hint i of a list: a .png / .wav hint is converted (png2vircon, wav2vircon) to a .vtex /
- * .vsnd file next to the XML, named after the image (a clash gets _2, _3, ...); any other hint is used as written. */
+/* file names that differ only in case are one file on Windows and macOS */
+static int same_name(const char *a, const char *b)
+{
+    for (; *a && *b; a++, b++) {
+        int x = (unsigned char) *a, y = (unsigned char) *b;
+        if (x >= 'A' && x <= 'Z')
+            x += 'a' - 'A';
+        if (y >= 'A' && y <= 'Z')
+            y += 'a' - 'A';
+        if (x != y)
+            return 0;
+    }
+    return *a == *b;
+}
+
+static int converted(const char *hint, int texture)
+{
+    int k = v32b_kind(hint, !texture);
+    return k == V32B_STOCK || k == V32B_MEDIA;
+}
+
+/* What packrom is told for hint i of a list: a file to convert (.png, .jpg ... / .wav, .mp3 ...) becomes a .vtex /
+ * .vsnd file next to the XML, named after it (a name already in use gets _2, _3, ...); any other hint is used as
+ * written. */
 char *resource_xml_name(int texture, int i)
 {
     Vec *list = texture ? &rom_textures : &rom_sounds;
-    const char *hint = list->data[i];
-    const char *in = texture ? ".png" : ".wav", *out = texture ? ".vtex" : ".vsnd";
-    char *name;
-    int j, n = 1, clash;
-    if (!ends_with(hint, in))
-        return xstrdup(hint);
-    if (opt_rom_xml_ext)                /* --rom-xml-ext: the source's own path, extension changed */
-        return xformat("%.*s%s", (int)(strlen(hint) - strlen(in)), hint, out);
-    name = xformat("%.*s%s", (int)(strlen(base_name(hint)) - strlen(in)), base_name(hint), out);
-    do {
-        clash = 0;
-        for (j = 0; j < i; j++) {
-            const char *h2 = list->data[j];
-            if (ends_with(h2, in) && strcmp(h2, hint) != 0) {
-                char *nm2 = xformat("%.*s%s", (int)(strlen(base_name(h2)) - strlen(in)), base_name(h2), out);
-                if (n == 1 ? !strcmp(nm2, name) : 0)
-                    clash = 1;
-            }
+    const char *out = texture ? ".vtex" : ".vsnd";
+    Vec taken;
+    char *name = NULL;
+    int j, k, n, clash;
+
+    memset(&taken, 0, sizeof taken);
+    for (j = 0; j < list->len; j++)             /* the names used as written come first */
+        if (!converted(list->data[j], texture))
+            vec_push(&taken, list->data[j]);
+    for (j = 0; j <= i; j++) {
+        const char *hint = list->data[j], *stem;
+        int len;
+        if (!converted(hint, texture)) {
+            name = xstrdup(hint);
+            continue;
         }
-        if (clash)
-            name = xformat("%.*s_%d%s", (int)(strlen(base_name(hint)) - strlen(in)), base_name(hint), ++n, out);
-    } while (clash && n < 100);
+        stem = opt_rom_xml_ext ? hint : base_name(hint);     /* --rom-xml-ext: the source's own path */
+        len = (int) (strrchr(stem, '.') - stem);
+        n = 1;
+        do {
+            name = n == 1 ? xformat("%.*s%s", len, stem, out) : xformat("%.*s_%d%s", len, stem, n, out);
+            clash = 0;
+            for (k = 0; k < taken.len; k++)
+                if (same_name(taken.data[k], name))
+                    clash = 1;
+            n++;
+        } while (clash);
+        vec_push(&taken, name);
+    }
     return name;
 }
 
 /* ------------------------------------------------------------------ the plan */
 
 typedef struct {
+    int kind, sound;            /* V32B_STOCK or V32B_MEDIA */
+    char *in, *out;
+} Conv;
+
+typedef struct {
     const char *tool;           /* v32cc as it was invoked */
+    const char *var;            /* the variable that names it in the scripts */
     int bios, standard, debug;
     char *dir;                  /* absolute directory the scripts live in */
     char *prog;                 /* the name of the cartridge: bin/NAME.v32 */
     char *asm_, *vbin, *xml, *rom, *dbg;
     char *asm_opt, *vbin_opt, *xml_opt, *rom_opt, *dbg_opt;   /* the v32opt twin of each */
     Vec args;                   /* the compile command's options and inputs, relative to dir */
+    char *src;                  /* the first source, relative to dir */
     Vec dirs;                   /* directories to create */
-    Vec conv_tool, conv_in, conv_out;   /* png2vircon / wav2vircon: tool, input, output */
+    Vec conv;                   /* Conv*: the files to convert */
+    v32b_assets assets;
     const char *assembler;
     int assembler_is_v32as;
     int has_deps;               /* the Makefile can use the -MD file */
@@ -207,6 +250,27 @@ static const char *assembler_flags(const Plan *pl, const char *dbg, char **extra
 
 /* ------------------------------------------------------------------ Make.sh */
 
+static void put_text(void *ud, const char *s)
+{
+    buf_puts(ud, s);
+}
+
+static char *quoted_sh(const char *s)
+{
+    Buf b;
+    memset(&b, 0, sizeof b);
+    put_sh(&b, s);
+    return buf_take(&b);
+}
+
+static char *quoted_bat(const char *s)
+{
+    Buf b;
+    memset(&b, 0, sizeof b);
+    put_bat(&b, s, 1);
+    return buf_take(&b);
+}
+
 static void sh_section(Buf *b, const char *title)
 {
     buf_printf(b, "\necho\necho %s\necho --------------------------\n", title);
@@ -219,27 +283,14 @@ static char *render_sh(const Plan *pl)
     char *flags;
     memset(&b, 0, sizeof b);
     buf_puts(&b, "#!/bin/bash\n# " MARKER ". Edit the sources (or use --no-build-scripts and keep a hand-written script)\n"
-                 "# rather than this file: it is rewritten on every v32cc run that writes the ROM definition.\n"
-                 "# Run it from this directory.\n\n");
-    buf_puts(&b, "abort_build()\n{\n    echo\n    echo BUILD FAILED\n    exit 1\n}\n\n"
-                 "# the tools this build needs\nneed_tool()\n{\n"
-                 "    command -v \"$1\" >/dev/null 2>&1 || { echo \"ERROR: $1 is needed to build, but was not found in PATH\"; abort_build; }\n}\n\n");
-    buf_printf(&b, "need_tool %s\nneed_tool ", pl->tool);
+                 "# rather than this file: it is rewritten on every v32cc run that writes the ROM definition.\n\n");
+    v32b_sh_start(put_text, &b);
+    v32b_sh_tool(put_text, &b, pl->var, pl->tool);
+    buf_puts(&b, "need_tool ");
     put_sh(&b, pl->assembler);
-    buf_puts(&b, "\nneed_tool packrom\n");
-    for (i = 0; i < pl->conv_tool.len; i++) {
-        int seen = 0, j;
-        for (j = 0; j < i; j++)
-            if (!strcmp(pl->conv_tool.data[j], pl->conv_tool.data[i]))
-                seen = 1;
-        if (!seen)
-            buf_printf(&b, "need_tool %s\n", (char *)pl->conv_tool.data[i]);
-    }
-    buf_puts(&b, "\n# the optimizer is optional: without it (or with NO_OPT set) only the regular build is made;\n"
-                 "# V32OPT names another v32opt, V32OPT_FLAGS changes its options (default -O3)\n"
-                 "V32OPT=\"${V32OPT:-v32opt}\"\nV32OPT_FLAGS=\"${V32OPT_FLAGS:--O3}\"\nHAVE_OPT=0\n"
-                 "if [ -z \"$NO_OPT\" ] && command -v \"$V32OPT\" >/dev/null 2>&1; then\n    HAVE_OPT=1\nelse\n"
-                 "    echo \"note: v32opt not used -- skipping the optimized (Opt) build\"\nfi\n");
+    buf_putc(&b, '\n');
+    v32b_sh_tools(put_text, &b, &pl->assets);
+    v32b_sh_opt(put_text, &b);
     buf_puts(&b, "\n# create the output folders, since the development tools will not\nmkdir -p bin\n");
     for (i = 0; i < pl->dirs.len; i++) {
         buf_puts(&b, "mkdir -p ");
@@ -250,7 +301,7 @@ static char *render_sh(const Plan *pl)
     put_sh(&b, pl->rom_opt);
     buf_putc(&b, '\n');
     sh_section(&b, "Compile the C code");
-    buf_puts(&b, pl->tool);
+    buf_printf(&b, "\"$%s\"", pl->var);
     for (i = 0; i < pl->args.len; i++) {
         buf_putc(&b, ' ');
         put_sh(&b, pl->args.data[i]);
@@ -264,7 +315,7 @@ static char *render_sh(const Plan *pl)
     put_sh(&b, pl->asm_);
     buf_puts(&b, " -o ");
     put_sh(&b, pl->asm_opt);
-    buf_puts(&b, " || { echo \"warning: v32opt failed -- skipping the optimized (Opt) build\"; HAVE_OPT=0; }\nfi\n");
+    buf_puts(&b, " || { echo \"" V32B_MSG_OPT_FAIL "\"; HAVE_OPT=0; }\nfi\n");
     sh_section(&b, "Assemble the ASM code");
     put_sh(&b, pl->assembler);
     buf_putc(&b, ' ');
@@ -284,28 +335,25 @@ static char *render_sh(const Plan *pl)
     put_sh(&b, pl->asm_opt);
     buf_puts(&b, " -o ");
     put_sh(&b, pl->vbin_opt);
-    buf_puts(&b, " || { echo \"warning: the optimized code did not assemble -- skipping the optimized (Opt) build\"; HAVE_OPT=0; }\nfi\n");
-    if (pl->conv_in.len) {
+    buf_puts(&b, " || { echo \"" V32B_MSG_ASM_FAIL "\"; HAVE_OPT=0; }\nfi\n");
+    if (pl->conv.len) {
         sh_section(&b, "Convert the textures and sounds");
-        for (i = 0; i < pl->conv_in.len; i++) {
-            buf_printf(&b, "%s ", (char *)pl->conv_tool.data[i]);
-            put_sh(&b, pl->conv_in.data[i]);
-            buf_puts(&b, " -o ");
-            put_sh(&b, pl->conv_out.data[i]);
-            buf_puts(&b, " || abort_build\n");
+        for (i = 0; i < pl->conv.len; i++) {
+            const Conv *c = pl->conv.data[i];
+            v32b_sh_convert(put_text, &b, c->kind, c->sound, pl->bios, quoted_sh(c->in), quoted_sh(c->out));
         }
     }
     sh_section(&b, "Pack the ROM");
-    buf_puts(&b, "packrom ");
+    buf_puts(&b, "\"$PACKROM\" ");
     put_sh(&b, pl->xml);
     buf_puts(&b, " -o ");
     put_sh(&b, pl->rom);
     buf_puts(&b, " || abort_build\n");
-    buf_puts(&b, "if [ \"$HAVE_OPT\" = 1 ]; then\n    packrom ");
+    buf_puts(&b, "if [ \"$HAVE_OPT\" = 1 ]; then\n    \"$PACKROM\" ");
     put_sh(&b, pl->xml_opt);
     buf_puts(&b, " -o ");
     put_sh(&b, pl->rom_opt);
-    buf_puts(&b, " || { echo \"warning: the optimized cartridge was not packed\"; rm -f ");
+    buf_puts(&b, " || { echo \"" V32B_MSG_PACK_FAIL "\"; rm -f ");
     put_sh(&b, pl->rom_opt);
     buf_puts(&b, "; }\nfi\n\necho\necho BUILD SUCCESSFUL\n");
     return buf_take(&b);
@@ -321,28 +369,16 @@ static void bat_section(Buf *b, const char *title)
 static char *render_bat(const Plan *pl)
 {
     Buf b;
-    int i, k;
+    int i;
     char *flags;
-    const char *need[3];
     memset(&b, 0, sizeof b);
     buf_puts(&b, "@echo off\r\nREM " MARKER ". Edit the sources (or use --no-build-scripts and keep a hand-written script)\r\n"
-                 "REM rather than this file: it is rewritten on every v32cc run that writes the ROM definition.\r\n\r\n"
-                 "REM the tools this build needs\r\n");
-    need[0] = pl->tool;
-    need[1] = pl->assembler;
-    need[2] = "packrom";
-    for (k = 0; k < 3; k++)
-        buf_printf(&b, "where %s >nul 2>nul\r\nif errorlevel 1 (\r\n    echo ERROR: %s is needed to build, but was not found in PATH\r\n"
-                       "    goto :failed\r\n)\r\n", need[k], need[k]);
-    for (i = 0; i < pl->conv_tool.len; i++)
-        if (!i || strcmp(pl->conv_tool.data[i], pl->conv_tool.data[i - 1]))
-            buf_printf(&b, "where %s >nul 2>nul\r\nif errorlevel 1 (\r\n    echo ERROR: %s is needed to build, but was not found in PATH\r\n"
-                           "    goto :failed\r\n)\r\n", (char *)pl->conv_tool.data[i], (char *)pl->conv_tool.data[i]);
-    buf_puts(&b, "\r\nREM the optimizer is optional: without it (or with NO_OPT set) only the regular build is made;\r\n"
-                 "REM V32OPT names another v32opt, V32OPT_FLAGS changes its options (default -O3)\r\n"
-                 "if not defined V32OPT set V32OPT=v32opt\r\nif not defined V32OPT_FLAGS set V32OPT_FLAGS=-O3\r\nset HAVE_OPT=0\r\n"
-                 "if not defined NO_OPT (\r\n    where \"%V32OPT%\" >nul 2>nul\r\n    if not errorlevel 1 set HAVE_OPT=1\r\n)\r\n"
-                 "if \"%HAVE_OPT%\"==\"0\" echo note: v32opt not used -- skipping the optimized Opt build\r\n");
+                 "REM rather than this file: it is rewritten on every v32cc run that writes the ROM definition.\r\n\r\n");
+    v32b_bat_start(put_text, &b);
+    v32b_bat_tool(put_text, &b, pl->var, pl->tool);
+    v32b_bat_need(put_text, &b, pl->assembler);
+    v32b_bat_tools(put_text, &b, &pl->assets);
+    v32b_bat_opt(put_text, &b);
     buf_puts(&b, "\r\nREM create the output folders, since the development tools will not\r\nif not exist bin mkdir bin\r\n");
     for (i = 0; i < pl->dirs.len; i++) {
         buf_puts(&b, "if not exist ");
@@ -357,11 +393,11 @@ static char *render_bat(const Plan *pl)
     put_bat(&b, pl->rom_opt, 1);
     buf_puts(&b, "\r\n");
     bat_section(&b, "Compile the C code");
-    buf_puts(&b, pl->tool);
+    buf_printf(&b, "\"%%%s%%\"", pl->var);
     for (i = 0; i < pl->args.len; i++) {
         const char *a = pl->args.data[i];
         buf_putc(&b, ' ');
-        put_bat(&b, a, a[0] != '-' || strchr(a, '/') != NULL);
+        put_bat(&b, a, a[0] != '-' || (strchr(a, '/') != NULL && strncmp(a, "--title-opt=", 12) != 0));
     }
     buf_puts(&b, " -o ");
     put_bat(&b, pl->asm_, 1);
@@ -372,7 +408,7 @@ static char *render_bat(const Plan *pl)
     put_bat(&b, pl->asm_, 1);
     buf_puts(&b, " -o ");
     put_bat(&b, pl->asm_opt, 1);
-    buf_puts(&b, " || (echo warning: v32opt failed -- skipping the optimized Opt build& set HAVE_OPT=0)\r\n");
+    buf_puts(&b, " || (echo " V32B_BAT_OPT_FAIL "& set HAVE_OPT=0)\r\n");
     bat_section(&b, "Assemble the ASM code");
     put_bat(&b, pl->assembler, 0);
     buf_putc(&b, ' ');
@@ -392,125 +428,128 @@ static char *render_bat(const Plan *pl)
     put_bat(&b, pl->asm_opt, 1);
     buf_puts(&b, " -o ");
     put_bat(&b, pl->vbin_opt, 1);
-    buf_puts(&b, " || (echo warning: the optimized code did not assemble -- skipping the optimized Opt build& set HAVE_OPT=0)\r\n");
-    if (pl->conv_in.len) {
+    buf_puts(&b, " || (echo " V32B_BAT_ASM_FAIL "& set HAVE_OPT=0)\r\n");
+    if (pl->conv.len) {
         bat_section(&b, "Convert the textures and sounds");
-        for (i = 0; i < pl->conv_in.len; i++) {
-            buf_printf(&b, "%s ", (char *)pl->conv_tool.data[i]);
-            put_bat(&b, pl->conv_in.data[i], 1);
-            buf_puts(&b, " -o ");
-            put_bat(&b, pl->conv_out.data[i], 1);
-            buf_puts(&b, " || goto :failed\r\n");
+        for (i = 0; i < pl->conv.len; i++) {
+            const Conv *c = pl->conv.data[i];
+            v32b_bat_convert(put_text, &b, c->kind, c->sound, pl->bios, quoted_bat(c->in), quoted_bat(c->out));
         }
     }
     bat_section(&b, "Pack the ROM");
-    buf_puts(&b, "packrom ");
+    buf_puts(&b, "\"%PACKROM%\" ");
     put_bat(&b, pl->xml, 1);
     buf_puts(&b, " -o ");
     put_bat(&b, pl->rom, 1);
     buf_puts(&b, " || goto :failed\r\n");
-    buf_puts(&b, "if \"%HAVE_OPT%\"==\"1\" packrom ");
+    buf_puts(&b, "if \"%HAVE_OPT%\"==\"1\" \"%PACKROM%\" ");
     put_bat(&b, pl->xml_opt, 1);
     buf_puts(&b, " -o ");
     put_bat(&b, pl->rom_opt, 1);
-    buf_puts(&b, " || (echo warning: the optimized cartridge was not packed& del ");
+    buf_puts(&b, " || (echo " V32B_BAT_PACK_FAIL "& del ");
     put_bat(&b, pl->rom_opt, 1);
-    buf_puts(&b, " 2>nul)\r\ngoto :succeeded\r\n\r\n:failed\r\necho.\r\necho BUILD FAILED\r\nexit /b 1\r\n\r\n"
-                 ":succeeded\r\necho.\r\necho BUILD SUCCESSFUL\r\nexit /b 0\r\n");
+    buf_puts(&b, " 2>nul)\r\n");
+    v32b_bat_end(put_text, &b);
     return buf_take(&b);
 }
 
 /* ------------------------------------------------------------------ Makefile */
+
+/* a word of a recipe: quoted for the shell, and '$' doubled for make */
+static char *recipe_word(const char *s)
+{
+    const char *q = quoted_sh(s), *p;
+    Buf b;
+    memset(&b, 0, sizeof b);
+    for (p = q; *p; p++) {
+        if (*p == '$')
+            buf_putc(&b, '$');
+        buf_putc(&b, *p);
+    }
+    return b.len ? buf_take(&b) : xstrdup("");
+}
+
+static char *assembler_command(const Plan *pl, int twin)
+{
+    char *flags;
+    assembler_flags(pl, twin ? NULL : pl->dbg, &flags);
+    return xformat("%s %s%s%s -o %s", recipe_word(pl->assembler), flags, *flags ? " " : "",
+                   recipe_word(twin ? pl->asm_opt : pl->asm_), recipe_word(twin ? pl->vbin_opt : pl->vbin));
+}
 
 /* A Makefile that rebuilds only what changed: the compile step depends on every file the last compile read (the -MD
  * file this rule asks v32cc for, included on the next run), the assembly on the compile, the ROM on the rest. */
 static char *render_make(const Plan *pl)
 {
     Buf b;
-    int i;
-    char *flags, *asm_ = make_escape(pl->asm_), *vbin = make_escape(pl->vbin), *xml = make_escape(pl->xml);
+    int i, k;
+    char *asm_ = make_escape(pl->asm_), *vbin = make_escape(pl->vbin), *xml = make_escape(pl->xml);
     char *rom = make_escape(pl->rom);
-    char *asm_opt = make_escape(pl->asm_opt), *vbin_opt = make_escape(pl->vbin_opt), *xml_opt = make_escape(pl->xml_opt);
+    char *xml_opt = make_escape(pl->xml_opt);
     char *rom_opt = make_escape(pl->rom_opt);
     memset(&b, 0, sizeof b);
     buf_puts(&b, "# " MARKER ". Edit the sources (or use --no-build-scripts and keep a hand-written Makefile)\n"
                  "# rather than this file: it is rewritten on every v32cc run that writes the ROM definition.\n\n");
-    buf_puts(&b, "# the optimizer is optional: without v32opt in the PATH (or with NO_OPT set) only the regular cartridge is built;\n"
-                 "# V32OPT names another v32opt, V32OPT_FLAGS changes its options (default -O3)\n"
-                 "V32OPT ?= v32opt\nV32OPT_FLAGS ?= -O3\n"
-                 "ifeq ($(NO_OPT),)\nHAVE_OPT := $(shell command -v $(V32OPT) >/dev/null 2>&1 && echo 1)\nendif\n"
-                 "ifneq ($(HAVE_OPT),1)\n$(info note: v32opt not used -- skipping the optimized (Opt) build)\nendif\n\n");
-    buf_puts(&b, ".DELETE_ON_ERROR:\n.PHONY: all clean\n\nall: ");
-    buf_puts(&b, rom);
-    /* without the twin, an optimized cartridge from an earlier build is not current: a recipe of all (not $(shell),
-     * which would run on make -n and make clean too) removes it */
-    buf_printf(&b, "\nifeq ($(HAVE_OPT),1)\nall: %s\nelse\nall: drop-stale-opt\n.PHONY: drop-stale-opt\n"
-                   "drop-stale-opt:\n\t@rm -f %s\nendif\n\nclean:\n\trm -f ", rom_opt, rom_opt);
-    buf_printf(&b, "%s %s %s %s %s", asm_, vbin, xml, rom, make_escape(pl->dep));
-    buf_printf(&b, " %s %s %s %s", asm_opt, vbin_opt, xml_opt, rom_opt);
-    for (i = 0; i < pl->conv_out.len; i++)
-        buf_printf(&b, " %s", make_escape(pl->conv_out.data[i]));
+    v32b_mk_tool(put_text, &b, pl->var, pl->tool);
+    v32b_mk_head(put_text, &b, &pl->assets);
+    v32b_mk_opt(put_text, &b);
+    v32b_mk_all(put_text, &b, rom, rom_opt, recipe_word(pl->rom_opt));
+    buf_puts(&b, "clean:\n\trm -f ");
+    buf_printf(&b, "%s %s %s %s %s", recipe_word(pl->asm_), recipe_word(pl->vbin), recipe_word(pl->xml),
+               recipe_word(pl->rom), recipe_word(pl->dep));
+    buf_printf(&b, " %s", recipe_word(xformat("%s.made", pl->dep)));
+    buf_printf(&b, " %s %s %s %s", recipe_word(pl->asm_opt), recipe_word(pl->vbin_opt), recipe_word(pl->xml_opt),
+               recipe_word(pl->rom_opt));
+    for (i = 0; i < pl->conv.len; i++)
+        buf_printf(&b, " %s", recipe_word(((Conv *) pl->conv.data[i])->out));
+    if (pl->debug) {                    /* -g: what v32cc, v32opt and the assembler write beside their outputs */
+        const char *base[4], *ext[3] = { ".debug", ".sym", ".vars" };
+        int k;
+        base[0] = pl->asm_, base[1] = pl->asm_opt, base[2] = pl->vbin, base[3] = pl->vbin_opt;
+        for (i = 0; i < 4; i++)
+            for (k = 0; k < 3; k++)
+                buf_printf(&b, " %s", recipe_word(xformat("%s%s", base[i], ext[k])));
+    }
     buf_puts(&b, "\n\n");
     /* one compile writes the assembly and both definitions: the XML files depend on the assembly and have no recipe of
      * their own, so a parallel or repeated make runs v32cc once (a grouped target, &:, needs GNU make 4.3) */
     buf_printf(&b, "%s %s: %s\n\n", xml, xml_opt, asm_);
-    buf_printf(&b, "%s: ", asm_);
-    buf_puts(&b, "\n\t@mkdir -p bin");
+    buf_printf(&b, "%s: %s\n\t$(call need,$(%s))\n\t@mkdir -p bin", asm_, make_escape(pl->src), pl->var);
     for (i = 0; i < pl->dirs.len; i++)
-        buf_printf(&b, " %s", make_escape(pl->dirs.data[i]));
-    buf_printf(&b, "\n\t%s", pl->tool);
-    for (i = 0; i < pl->args.len; i++) {
-        buf_putc(&b, ' ');
-        put_sh(&b, pl->args.data[i]);
+        buf_printf(&b, " %s", recipe_word(pl->dirs.data[i]));
+    buf_printf(&b, "\n\t$(%s)", pl->var);
+    for (i = 0; i < pl->args.len; i++)
+        buf_printf(&b, " %s", recipe_word(pl->args.data[i]));
+    buf_printf(&b, " -o %s --rom-xml %s", recipe_word(pl->asm_), recipe_word(pl->xml));
+    buf_printf(&b, " -MD -MF %s --no-build-scripts\n\t@touch %s\n\n", recipe_word(pl->dep),
+               recipe_word(xformat("%s.made", pl->dep)));
+    buf_printf(&b, "%s: %s\n\t$(call need,%s)\n\t%s\n\n", vbin, asm_, recipe_word(pl->assembler), assembler_command(pl, 0));
+    for (i = 0; i < pl->conv.len; i++) {
+        const Conv *c = pl->conv.data[i];
+        v32b_mk_convert(put_text, &b, c->kind, c->sound, pl->bios, make_escape(c->out), make_escape(c->in),
+                        recipe_word(c->in), recipe_word(c->out), recipe_word(path_dir(c->out)));
     }
-    buf_puts(&b, " -o ");
-    put_sh(&b, pl->asm_);
-    buf_puts(&b, " --rom-xml ");
-    put_sh(&b, pl->xml);
-    buf_puts(&b, " -MD -MF ");
-    put_sh(&b, pl->dep);
-    buf_puts(&b, " --no-build-scripts\n\n");
-    buf_printf(&b, "%s: %s\n\t$(V32OPT) $(V32OPT_FLAGS) ", asm_opt, asm_);
-    put_sh(&b, pl->asm_);
-    buf_puts(&b, " -o ");
-    put_sh(&b, pl->asm_opt);
-    buf_puts(&b, "\n\n");
-    for (i = 0; i < 2; i++) {
-        buf_printf(&b, "%s: %s\n\t", i ? vbin_opt : vbin, i ? asm_opt : asm_);
-        put_sh(&b, pl->assembler);
-        buf_putc(&b, ' ');
-        assembler_flags(pl, i ? NULL : pl->dbg, &flags);
-        buf_puts(&b, flags);
-        buf_putc(&b, ' ');
-        put_sh(&b, i ? pl->asm_opt : pl->asm_);
-        buf_puts(&b, " -o ");
-        put_sh(&b, i ? pl->vbin_opt : pl->vbin);
-        buf_puts(&b, "\n\n");
+    buf_printf(&b, "%s: %s %s", rom, vbin, xml);
+    for (k = 0; k < pl->conv.len; k++)
+        buf_printf(&b, " %s", make_escape(((Conv *) pl->conv.data[k])->out));
+    buf_printf(&b, "\n\t$(call need,$(PACKROM))\n\t@mkdir -p %s\n\t$(PACKROM) %s -o %s\n\n",
+               recipe_word(path_dir(pl->rom)), recipe_word(pl->xml), recipe_word(pl->rom));
+    buf_puts(&b, "# the optimized cartridge: a step that fails is a warning, as in Make.sh, and make goes on\n");
+    buf_printf(&b, "%s: %s %s", rom_opt, asm_, xml_opt);
+    for (k = 0; k < pl->conv.len; k++)
+        buf_printf(&b, " %s", make_escape(((Conv *) pl->conv.data[k])->out));
+    buf_printf(&b, "\n\t@mkdir -p %s %s\n", recipe_word(path_dir(pl->rom_opt)), recipe_word(path_dir(pl->vbin_opt)));
+    {
+        const char *cmd[3], *msg[3];
+        cmd[0] = xformat("$(V32OPT) $(V32OPT_FLAGS) %s -o %s", recipe_word(pl->asm_), recipe_word(pl->asm_opt));
+        cmd[1] = assembler_command(pl, 1);
+        cmd[2] = xformat("$(PACKROM) %s -o %s", recipe_word(pl->xml_opt), recipe_word(pl->rom_opt));
+        msg[0] = V32B_MSG_OPT_FAIL;
+        msg[1] = V32B_MSG_ASM_FAIL;
+        msg[2] = V32B_MSG_PACK_FAIL;
+        v32b_mk_twin(put_text, &b, 3, cmd, msg, recipe_word(pl->rom_opt));
     }
-    for (i = 0; i < pl->conv_in.len; i++) {
-        buf_printf(&b, "%s: %s\n\t%s ", make_escape(pl->conv_out.data[i]), make_escape(pl->conv_in.data[i]),
-                   (char *)pl->conv_tool.data[i]);
-        put_sh(&b, pl->conv_in.data[i]);
-        buf_puts(&b, " -o ");
-        put_sh(&b, pl->conv_out.data[i]);
-        buf_puts(&b, "\n\n");
-    }
-    for (i = 0; i < 2; i++) {
-        int k;
-        buf_printf(&b, "%s: %s %s", i ? rom_opt : rom, i ? vbin_opt : vbin, i ? xml_opt : xml);
-        for (k = 0; k < pl->conv_out.len; k++)
-            buf_printf(&b, " %s", make_escape(pl->conv_out.data[k]));
-        buf_puts(&b, "\n\t@mkdir -p ");
-        {
-            char *rd = path_dir(i ? pl->rom_opt : pl->rom);
-            put_sh(&b, rd);
-        }
-        buf_puts(&b, "\n\tpackrom ");
-        put_sh(&b, i ? pl->xml_opt : pl->xml);
-        buf_puts(&b, " -o ");
-        put_sh(&b, i ? pl->rom_opt : pl->rom);
-        buf_puts(&b, "\n\n");
-    }
+    v32b_mk_deps(put_text, &b, asm_, recipe_word(pl->asm_), recipe_word(xformat("%s.made", pl->dep)));
     buf_printf(&b, "-include %s\n", make_escape(pl->dep));
     return buf_take(&b);
 }
@@ -542,7 +581,7 @@ static void write_script(const char *dir, const char *name, const char *text, in
     }
     if (old && n == strlen(text) && !memcmp(old, text, n))
         return;                         /* unchanged: keep the file (and its time stamp) */
-    fp = fopen(path, "wb");
+    fp = fopen_out(path, "wb");
     if (!fp) {
         warn_kind(NULL, "build-script", "could not write the build script '%s'", path);
         return;
@@ -563,16 +602,19 @@ void emit_build_scripts(const char *tool, const char *output, const char *xml_pa
                         const char *formats)
 {
     Plan pl;
-    int i;
+    int i, want_sh, want_bat, want_make;
     char *asm_abs = path_absolute(output), *base;
     const char *dot;
     memset(&pl, 0, sizeof pl);
     pl.tool = tool;
+    pl.var = "V32CC";
     pl.bios = is_bios;
+    pl.assets.bios = is_bios;
     pl.standard = standard;
     pl.debug = debug;
     pl.dir = dir_override ? path_absolute(dir_override) : script_dir(output, first_source);
     pl.asm_ = rel(pl.dir, output);
+    pl.src = rel(pl.dir, first_source);
     pl.xml = rel(pl.dir, xml_path);
     pl.vbin = xformat("%.*s.vbin", (int)(strlen(pl.asm_) - (ends_with(pl.asm_, ".asm") ? 4 : 0)), pl.asm_);
     pl.dbg = xformat("%s.debug", pl.asm_);
@@ -603,30 +645,32 @@ void emit_build_scripts(const char *tool, const char *output, const char *xml_pa
     {
         char *xdir = path_dir(pl.xml);
         int t;
-        for (t = 0; t < 2; t++) {
+        for (t = 1; t >= 0; t--) {              /* the textures, then the sounds */
             Vec *list = t ? &rom_textures : &rom_sounds;
-            const char *in = t ? ".png" : ".wav";
             for (i = 0; i < list->len; i++) {
                 const char *hint = list->data[i];
-                char *out;
-                if (!ends_with(hint, in))
+                const char *found = (t ? &rom_texture_src : &rom_sound_src)->data[i];
+                int kind = v32b_kind(hint, !t);
+                Conv *c;
+                if (kind != V32B_STOCK && kind != V32B_MEDIA)
                     continue;
-                out = path_normalize(path_join(xdir, resource_xml_name(t, i)));
-                vec_push(&pl.conv_tool, t ? "png2vircon" : "wav2vircon");
-                {
-                    const char *found = (t ? &rom_texture_src : &rom_sound_src)->data[i];
-                    vec_push(&pl.conv_in, rel(pl.dir, found ? found : hint));
-                }
-                vec_push(&pl.conv_out, out);
-                add_dir_of(&pl, out);
+                c = xalloc(sizeof *c);
+                c->kind = kind;
+                c->sound = !t;
+                c->in = rel(pl.dir, found ? found : hint);
+                c->out = path_normalize(path_join(xdir, resource_xml_name(t, i)));
+                vec_push(&pl.conv, c);
+                v32b_count(&pl.assets, kind, !t);
+                add_dir_of(&pl, c->out);
             }
         }
     }
-    if (strstr(formats, "sh"))
+    v32b_formats(formats, &want_sh, &want_bat, &want_make);     /* (main.c has checked the list) */
+    if (want_sh)
         write_script(pl.dir, "Make.sh", render_sh(&pl), 1);
-    if (strstr(formats, "bat"))
+    if (want_bat)
         write_script(pl.dir, "Make.bat", render_bat(&pl), 0);
-    if (strstr(formats, "make"))
+    if (want_make)
         write_script(pl.dir, "Makefile", render_make(&pl), 0);
     if (opt_verbose)
         fprintf(stderr, "wrote build scripts (%s) to %s\n", formats, pl.dir);

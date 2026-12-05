@@ -149,7 +149,9 @@ them (mark the code in between `no_yield`, or have `yield` return at once while 
   Like v32cxx's, they use `v32opt` when it is on the PATH at build time: `v32opt -O3 NAME.asm -o NAMEOpt.asm`, assembled and packed from
   `NAMEOpt.xml` (written beside `NAME.xml`, binary `NAMEOpt.vbin`, title `<title> [optimized]`) into a second cartridge `bin/NAMEOpt.v32`.
   Without `v32opt` a note is printed and only `bin/NAME.v32` is built. `NO_OPT=1` skips the twin, `V32OPT` names another optimizer
-  and `V32OPT_FLAGS` replaces `-O3` (from 20261204-dev; the same variables as v32as's scripts).
+  and `V32OPT_FLAGS` replaces `-O3` (from 20261204-dev; the same variables as v32as's scripts). From 20261205-dev the scripts and the
+  Makefile convert other media through MEDIAtoVIRCON (`MEDIACONV`, `FORCE_MEDIACONV`) and print the messages that v32as's,
+  v32c++'s and v32lua's print (`src/v32build.h`; USAGE.md section 4).
 
 - **VC-11 installed compiler**: `libc.v32a` is built against the source tree's headers and a program against the installed copy, so
   the link step now treats a header function as one definition when the names below the include directory agree

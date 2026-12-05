@@ -10,7 +10,7 @@ headers.
 **User guide:** [docs/USAGE.md](docs/USAGE.md): installing, a first cartridge, multi-file projects, cartridge hints, the C
 library, debugging, and porting from the stock compiler. **Every option:** `man v32cc` ([man/man1/v32cc.1](man/man1/v32cc.1)).
 
-`v32cc --version` prints `20261204-dev`. The version is defined once, as `V32CC_VERSION` in `inc/v32cc.h`; `make version VERSION=...`
+`v32cc --version` prints `20261205-dev`. The version is defined once, as `V32CC_VERSION` in `inc/v32cc.h`; `make version VERSION=...`
 stamps it into the man pages and these documents.
 
 ---
@@ -97,7 +97,7 @@ v32cc also writes the ROM definition for `packrom` and `Make.sh` / `Make.bat` sc
   dependency files (`-MD`). The link removes dead code and reports undefined, duplicate and const-mismatched symbols with
   file and line.
 * **Cartridge hints.** `#title`, `#version`, `#texture`, `#sound` in the source; `--rom-xml` writes the `packrom` ROM
-  definition and `--build-scripts` the scripts that convert the assets and pack the cartridge.
+  definition and `--build-scripts` the scripts (`Make.sh`, `Make.bat`, a `Makefile`) that convert the assets (PNG and WAV, or other media through MEDIAtoVIRCON) and pack the cartridge.
 * **Optimizer hints.** v32cc does not optimize. `-O1` and up (or `--emit-hints`) annotate the assembly with what the compiler
   knows, for the separate `v32opt` optimizer; the source can ask for more with `#pragma unroll`, `inline`, and
   `__attribute__((always_inline, hot, cold))` ([docs/HINTS.md](docs/HINTS.md)).

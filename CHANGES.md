@@ -2,8 +2,30 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261204-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261205-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-12-05 (version `20261205-dev`; other media formats and one set of messages in the build scripts)
+
+- **Makefile: the first `make` learns the included files.** The run that writes the `Makefile` writes no dependency file, so the first `make` took the output as current and a changed include went unnoticed. The compile rule now touches a stamp (`NAME.d.made`), and `make` compiles again whenever something else wrote the output last (the generating run, `Make.sh`, a command typed by hand).
+- **MEDIAtoVIRCON in the asset conversion.** PNG and WAV are converted by `png2vircon` and `wav2vircon` as before;
+  MEDIAtoVIRCON stands in when the stock converter is not found (`FORCE_MEDIACONV=1`: always). Other media (`.jpg`,
+  `.gif`, `.bmp`, `.tga`, `.webp`, `.mp3`, `.ogg`, `.flac`, ...) are converted by it; `MEDIACONV` names the program. In
+  a BIOS build the sounds it converts get `--bios`. A project with only PNG and WAV does not need it.
+- **The same messages in every tool's scripts**: `note: v32opt not used -- skipping the optimized (Opt) build`,
+  `warning: v32opt failed -- skipping the optimized (Opt) build`, `warning: the optimized code did not assemble --
+  skipping the optimized (Opt) build`, `warning: the optimized cartridge was not packed`, `ERROR: NAME is needed to
+  build, but was not found in PATH`, `ERROR: NAME is needed to convert media other than PNG and WAV, but was not found
+  in PATH`. The shared part of the generators is `v32build.h`, the same file in v32as, v32cc, v32c++ and v32lua.
+- **Media paths.** Assets that would become the same `.vtex` / `.vsnd` file (`a.png`, `a.jpg`) get `_2`, `_3`.
+- **`--title-opt=TEXT` and `--no-diff-opt-title`** set the title of the optimized cartridge.
+- **`Make.sh` and `Make.bat`** change into their own folder first and take `V32CC`, `PACKROM`, `PNG2VIRCON` and
+  `WAV2VIRCON`.
+- **`Makefile`.** A failing optimized step is now a warning and `make` succeeds with the regular cartridge, as the
+  scripts do (it used to stop). The assembly rule lists the first source as a prerequisite. `make clean` removes the
+  `-g` debug files too.
+- `src/buildscript.c`, `src/v32build.h`, `src/main.c`, `src/preprocess.c`; `--help`, README, `docs/USAGE*.md` and man
+  pages (en/es/fr). Tests: `tests/outdirs.py`.
 
 ## 2026-12-04 (version `20261204-dev`; `clobbers=` lists; the optimizer in the generated scripts is configurable)
 
