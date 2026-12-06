@@ -1220,6 +1220,7 @@ static void layout_struct(Type *ty, int is_union)
     }
     ty->size = is_union ? maxsz : off;
     ty->is_incomplete = 0;
+    complete_qualified(ty);
 }
 
 static Type *struct_union_decl(Token **rest, Token *tok, int is_union)
@@ -1269,11 +1270,17 @@ static Type *struct_union_decl(Token **rest, Token *tok, int is_union)
         if (prev && prev->is_incomplete) {
             /* complete the forward-declared type in place */
             Type tmp;
+            Type *pcq, *pptr;
             struct_members(rest, tok, ty);
             layout_struct(ty, is_union);
+            pcq = prev->cq;             /* made while the members were read (`const struct S *` inside S): the copy below must not lose them */
+            pptr = prev->ptr;
             tmp = *ty;
             *prev = tmp;
             prev->kind = is_union ? TY_UNION : TY_STRUCT;
+            prev->cq = pcq;
+            prev->ptr = pptr;
+            complete_qualified(prev);
             return prev;
         }
         if (prev)

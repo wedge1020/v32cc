@@ -327,6 +327,7 @@ Type *array_of(Type *base, int len);
 Type *enum_type(void);
 Type *struct_type(void);
 Type *qualify(Type *t, int is_const, int is_volatile);
+void complete_qualified(Type *t);       /* a struct/union has just been completed: update its const copy made while it was incomplete */
 int is_const_object(Type *ty);          /* const-qualified (or array of const) */
 Type *get_common_type(Type *a, Type *b);
 char *type_name(Type *t);               /* for diagnostics */

@@ -139,6 +139,23 @@ Type *qualify(Type *t, int is_const, int is_volatile)
     return c;
 }
 
+/* A struct or union is completed in place, but `const struct X *` written inside X's own body made a qualified copy (qualify above)
+ * while X was still incomplete, and the copy kept saying so: `n->next->kind` was "member access on incomplete type const struct X".
+ * Called when X has its members and its size: brings the shared const copy up to date (keeping what makes it a copy). */
+void complete_qualified(Type *t)
+{
+    Type *q = t->cq, c;
+    if (!q)
+        return;
+    c = *t;
+    c.is_const = q->is_const;
+    c.is_volatile = q->is_volatile;
+    c.cq = NULL;
+    c.ptr = q->ptr;
+    c.origin = q->origin;
+    *q = c;
+}
+
 /* The same for the function types themselves: `int (int)` is one Type however many functions have it. */
 typedef struct { Type *ret, *params; int flags; Type *node; } FuncEnt;
 static FuncEnt *func_tab;
