@@ -2,7 +2,7 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261205-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261206-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
 
 ## 2026-12-05 (version `20261205-dev`; other media formats and one set of messages in the build scripts)
