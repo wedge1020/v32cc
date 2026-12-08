@@ -19,4 +19,5 @@ typedef unsigned int u_int;
 typedef unsigned int u_long;
 typedef unsigned int u_short;
 typedef unsigned int u_char;
+typedef unsigned short ushort;          /* (as glibc: union semun is usually written with it) */
 #endif

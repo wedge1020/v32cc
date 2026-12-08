@@ -79,7 +79,7 @@
 #define SYS_nice      69
 /* 70 is v32nix's yield; 71..74 are v32nix's (D61): the effective ids alone, and the supplementary groups; 75 and 76 are
  * v32nix's too; 77 and 78 are its FIFOs and file locks (D79); 79..91 are its sockets (D80) and 92..98 its threads and
- * futexes (D81) */
+ * futexes (D81); 99 is mountinfo and 100..106 System V shared memory and semaphores (D94) */
 #define SYS_seteuid   71
 #define SYS_setegid   72
 #define SYS_getgroups 73                /* getgroups(n, list): the count; n = 0 only counts */
@@ -107,5 +107,13 @@
 #define SYS_gettid        96            /* gettid(what): 0 the thread id, 1 the thread word (tls) */
 #define SYS_futex_wait    97            /* futex_wait(int *addr, expected, ticks): ticks 0 = no limit */
 #define SYS_futex_wake    98            /* futex_wake(int *addr, n): how many it woke */
+#define SYS_mountinfo     99            /* v32nix's: mountinfo(int *buf, max); df uses it, the library does not */
+#define SYS_shmget       100            /* System V shared memory and semaphores (<sys/shm.h>, <sys/sem.h>) */
+#define SYS_shmat        101            /* shmat(id, addr, flags): the address */
+#define SYS_shmdt        102
+#define SYS_shmctl       103
+#define SYS_semget       104
+#define SYS_semop        105            /* semop(id, struct sembuf *, n) */
+#define SYS_semctl       106            /* semctl(int *blk): id, num, cmd, arg */
 
 #endif

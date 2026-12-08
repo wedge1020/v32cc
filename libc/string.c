@@ -282,6 +282,7 @@ char *strerror(int e)
     case ENOSYS: return "function not implemented";
     case ENOTEMPTY: return "directory not empty";
     case ELOOP: return "too many levels of symbolic links";
+    case EIDRM: return "identifier removed";
     case EOVERFLOW: return "value too large for defined data type";
     case EILSEQ: return "invalid or incomplete multibyte or wide character";
     case ENOTSOCK: return "socket operation on non-socket";

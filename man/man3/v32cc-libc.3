@@ -259,9 +259,22 @@ In
 .B <sys/ioctl.h>
 .B <sys/utsname.h>
 .B <sys/param.h>
+.B <sys/ipc.h>
+.B <sys/shm.h>
+.B <sys/sem.h>
 .B <sys/socket.h>
 .B <sys/un.h>
 .B <sys/syscall.h>
+.PP
+.BR <sys/shm.h> " and " <sys/sem.h>
+are System V shared memory and semaphores
+.RB ( ftok ", " shmget ", " shmat ", " shmdt ", " shmctl ", " semget ", " semop ", " semctl ).
+They need a kernel that has them (v32nix); on a bare console every call fails with
+.BR ENOSYS .
+There are no message queues.
+As on Linux the program defines
+.B union semun
+itself.
 .PP
 .B <sched.h>
 declares

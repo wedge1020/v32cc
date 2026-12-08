@@ -63,6 +63,8 @@ unlink link mkdir close`) works as it is; these are the changes and additions (C
 | `alarm(seconds)`, `setitimer`, `getitimer`, `pause`, `sigaction`, `sigprocmask`, `sigpending`, `sigsuspend`, `sigreturn` | signals 1..31, a set is one word; `struct sigaction` is `{handler, mask, flags, restorer}`; the kernel pushes a frame, calls `handler(sig)` and arranges for it to return to `sa_restorer`, which calls `sigreturn`.  The library sets `sa_restorer` itself.  `SIGALRM` granularity is a frame (1/60 s).  `^C` on the console should deliver `SIGINT` to the foreground process |
 | `select(int *block)`, `poll(fds, n, ms)` | block = `{nfds, readfds*, writefds*, exceptfds*, timeout*}`; an `fd_set` is one word |
 | `getuid geteuid getgid getegid setuid setgid`, `getpgrp setpgid setsid`, `nice`, `uname(struct utsname *)` | as POSIX |
+| `shmget(key, size, flags)` (100), `shmat(id, addr, flags)` (101), `shmdt(addr)` (102), `shmctl(id, cmd, buf)` (103) | v32nix D94: System V shared memory; sizes in words; `addr` 0 or the segment's one address; `shmat` returns the address; `struct shmid_ds` of `<sys/shm.h>`, a word per member |
+| `semget(key, n, flags)` (104), `semop(id, struct sembuf *, n)` (105), `semctl(int *block)` (106) | v32nix D94: semaphore sets, all-or-nothing `semop`, `IPC_NOWAIT`, `SEM_UNDO`, `-EIDRM` when the set is removed; block = `{semid, semnum, cmd, arg}`, where `arg` is the one word of the caller's `union semun`.  `ftok` has no call of its own (it uses `stat`) |
 
 Further things the library reads rather than calls:
 
@@ -100,6 +102,7 @@ document in the style of the book, not copies.)
 | Processes, shells | `smsh.c env_demo.c` | `fork exec* execvp (PATH) wait waitpid system environ getenv setenv putenv getopt` | `fork exec wait` (exist), env block |
 | Redirection, pipes | `pipedemo.c` | `pipe dup dup2 popen pclose` | `dup2` |
 | Sockets | `timeclnt.c` | `socket bind listen accept connect send* recv* shutdown get/setsockopt getsockname getpeername socketpair gethostbyname` | v32nix: `AF_UNIX` and loopback `AF_INET` (calls 79-91); bare console: `ENOSYS` |
+| System V IPC | (v32nix: `/usr/share/cc/shm_*.c sem*.c`) | `ftok shmget shmat shmdt shmctl semget semop semctl` | v32nix: calls 100-106; bare console: `ENOSYS` |
 | Threads | `threads.c` | `pthread.h` (`create join detach exit self equal`, attributes, mutexes, condition variables with `timedwait`, `once`, `sigmask`), `sched_yield` | v32nix: calls 92-98 (`libc/pthread.c`; `errno` per thread, a lock around `malloc`, one per `FILE`, one around curses); bare console: `pthread_create` fails with `EAGAIN` |
 | `select`, `poll`, ioctl | `select_demo.c` | `select poll FD_*` | `select`, `poll` |
 
@@ -136,7 +139,7 @@ Headers of the C standard library: `assert ctype errno float limits math setjmp 
 gmtime localtime mktime`; no time zones (UTC); `long long` and `double` are 32 bits.
 
 POSIX: `unistd fcntl dirent pwd grp utmp termios signal sys/types sys/stat sys/wait sys/time sys/times sys/select
-sys/file sys/ioctl sys/utsname sys/param sys/socket sys/un netinet/in arpa/inet netdb poll pthread strings libgen utime`.
+sys/file sys/ioctl sys/utsname sys/param sys/ipc sys/shm sys/sem sys/socket sys/un netinet/in arpa/inet netdb poll pthread strings libgen utime`.
 
 Console extras: `v32term curses v32card`.
 
@@ -145,7 +148,7 @@ normalized), `truncf`/`roundf` and the `int_least*_t`/`int_fast*_t` types were a
 `malloc` takes its heap from `sbrk` as it needs it, unless `v32_set_heap` set a region.
 
 **Not provided** (so far): `regex.h`, `glob.h`/`fnmatch.h`, wide characters (`wchar.h`, `wctype.h`), `dlfcn`,
-System V IPC (`shmget msgget semget`), `mmap`, `syslog`, `ftw/nftw`, `hsearch`, `langinfo`, `iconv`, `fenv`, `complex`,
+System V message queues (`msgget`), `semtimedop`, `mmap`, `syslog`, `ftw/nftw`, `hsearch`, `langinfo`, `iconv`, `fenv`, `complex`,
 sockets beyond one machine (no `sendmsg`/`recvmsg`, `getservbyname` fails), and in `<pthread.h>`: cancellation, thread-specific keys,
 `pthread_kill`, `sigwait`, mutex attributes, read-write locks, barriers and spin locks.
 
@@ -155,5 +158,6 @@ sockets beyond one machine (no `sendmsg`/`recvmsg`, `getservbyname` fails), and 
   `v32_set_syscall`; over 100 `CHECK`s on stdio on descriptors, `exec*`, `system`, `popen`, `wait`, signals, termios, time
   formatting, the user databases, `utmp`, `getopt`, the environment and the string additions.
 * `tests/c/t_libc_posix_bare.c`: the same calls with no kernel.
+* `tests/c/t_libc_ipc.c`: System V IPC on a fake kernel (call numbers, arguments, `errno`, `semctl`'s optional argument, `ftok`).
 * `tests/c/t_libc_hexfloat.c`: `%a`.
 * `tests/molay.py`: the example programs compile, link and assemble.

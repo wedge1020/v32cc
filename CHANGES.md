@@ -5,6 +5,15 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 (`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261208-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
 
+## 2026-12-08 (version `20261208b-dev`; System V shared memory and semaphores)
+
+- **New headers `<sys/ipc.h>`, `<sys/shm.h>`, `<sys/sem.h>`** and `libc/ipc.c`: `ftok shmget shmat shmdt shmctl semget
+  semop semctl`, for v32nix's system calls 100-106 (its D94; Molay chapter 15). Constants are Linux's; records are a word
+  per member; sizes are in words. The program defines `union semun`, as on Linux; `semctl` reads its fourth argument only
+  for the commands that have one. No message queues. Without a kernel every call fails with `ENOSYS`.
+- `<errno.h>` has `EIDRM` (43), and `strerror` knows it. `<sys/types.h>` has `ushort`. `<sys/syscall.h>` has 99-106.
+- Test: `tests/c/t_libc_ipc.c` (a fake kernel). `docs/POSIX.md`, `man 3 v32cc-libc`.
+
 ## 2026-12-08 (version `20261208-dev`; a small link stage for the console)
 
 - **`-DV32CC_SMALL_LINK`** builds the compiler without the `clobbers=` analysis (`clobbers.c`) and without the

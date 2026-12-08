@@ -44,6 +44,7 @@ int *__errno(void);
 #define ENOSYS          38
 #define ENOTEMPTY       39
 #define ELOOP           40
+#define EIDRM           43
 #define EOVERFLOW       75
 #define EILSEQ          84
 #define ENOTSOCK        88
