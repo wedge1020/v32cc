@@ -2,8 +2,17 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261207-release`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261208-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-12-08 (version `20261208-dev`; a small link stage for the console)
+
+- **`-DV32CC_SMALL_LINK`** builds the compiler without the `clobbers=` analysis (`clobbers.c`) and without the
+  build-script writer (`--build-scripts`, `buildscript.c`, now an error in such a build). It is for the `v32ld` stage
+  that runs on v32nix, where there is no v32opt to read the lists and every word of code is a word of heap the link does
+  not get: the stage had grown from 88,938 to 105,193 words of image, and linking `examples/molay/twebserv.c` with
+  `socklib.c` on the system failed with `v32ld: error: out of memory`. With the switch the image is 82,630 words and the
+  link works. Host builds do not set it and are unchanged. `src/clobbers.c`, `src/buildscript.c`.
 
 ## 2026-12-05 (version `20261205-dev`; other media formats and one set of messages in the build scripts)
 

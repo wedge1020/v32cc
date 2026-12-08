@@ -96,6 +96,19 @@ char *resource_xml_name(int texture, int i)
     return name;
 }
 
+/* -DV32CC_SMALL_LINK (see clobbers.c): everything below writes host build scripts, which the console's link stage is
+ * never asked for. */
+#ifdef V32CC_SMALL_LINK
+void emit_build_scripts(const char *tool, const char *output, const char *xml_path, const char *first_source,
+                        int is_bios, int standard, int debug, Vec *args, Vec *is_path, const char *dir_override,
+                        const char *formats)
+{
+    (void)tool; (void)output; (void)xml_path; (void)first_source; (void)is_bios; (void)standard; (void)debug;
+    (void)args; (void)is_path; (void)dir_override; (void)formats;
+    fatal("this build of v32cc has no --build-scripts (it was built with -DV32CC_SMALL_LINK)");
+}
+#else
+
 /* ------------------------------------------------------------------ the plan */
 
 typedef struct {
@@ -675,3 +688,4 @@ void emit_build_scripts(const char *tool, const char *output, const char *xml_pa
     if (opt_verbose)
         fprintf(stderr, "wrote build scripts (%s) to %s\n", formats, pl.dir);
 }
+#endif /* V32CC_SMALL_LINK */

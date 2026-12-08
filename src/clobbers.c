@@ -19,6 +19,19 @@
  *   - is setjmp, _setjmp, sigsetjmp or longjmp (setjmp returns twice: what was kept in a register across its call
  *     is whatever the longjmp left there). */
 #include "v32cc.h"
+
+/* -DV32CC_SMALL_LINK leaves the analysis out: no function gets a list (always safe: v32opt then assumes that a call
+ * changes every register).  For a build of the link stage that runs where there is no v32opt to read the lists and
+ * where code size is heap that the link does not get: v32nix builds its on-system v32ld this way (it also leaves out
+ * the build-script writer, buildscript.c). */
+#ifdef V32CC_SMALL_LINK
+void clob_begin(Vec *funcs) { (void)funcs; }
+void clob_scan_helper(const char *text) { (void)text; }
+const char *clob_helper_line(void) { return NULL; }
+void clob_scan(Obj *fn, const char *text) { (void)fn; (void)text; }
+void clob_close(Vec *funcs) { (void)funcs; }
+char *clob_annotate(Obj *fn, char *code) { (void)fn; return code; }
+#else
 #include <ctype.h>
 
 #define CLOB_REGS 0x3FFFu       /* R0..R13; BP and SP are the frame, not a value a caller keeps */
@@ -466,3 +479,4 @@ done:
     xfree(code, strlen(code) + 1);
     return res;
 }
+#endif /* V32CC_SMALL_LINK */
