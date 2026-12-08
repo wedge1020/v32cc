@@ -1,4 +1,4 @@
-.TH V32CC-LIBC 3 "December 8, 2026" "v32cc 20261208c-dev" "v32cc hosted C library"
+.TH V32CC-LIBC 3 "December 8, 2026" "v32cc 20261208d-dev" "v32cc hosted C library"
 .SH NAME
 v32cc\-libc \- the C library that v32cc links with \-\-hosted
 .SH SYNOPSIS
@@ -259,6 +259,7 @@ In
 .B <sys/ioctl.h>
 .B <sys/utsname.h>
 .B <sys/param.h>
+.B <aio.h>
 .B <sys/ipc.h>
 .B <sys/msg.h>
 .B <sys/shm.h>
@@ -266,6 +267,20 @@ In
 .B <sys/socket.h>
 .B <sys/un.h>
 .B <sys/syscall.h>
+.PP
+Asynchronous input comes two ways.
+.BR fcntl ()
+with
+.B F_SETOWN
+and
+.B O_ASYNC
+has a kernel that does it (v32nix) send
+.B SIGIO
+when input arrives.
+.B <aio.h>
+.RB ( aio_read ", " aio_write ", " aio_error ", " aio_return ", " aio_suspend ", " aio_cancel )
+is done by the library with a few helper threads, as in glibc; what has already started cannot be cancelled, and there is no
+.BR lio_listio .
 .PP
 .BR <sys/msg.h> ", " <sys/shm.h> " and " <sys/sem.h>
 are System V message queues, shared memory and semaphores
@@ -321,8 +336,7 @@ and need to be provided by the program (or avoided):
 C99:     <complex.h>  <tgmath.h>
 C11:     <threads.h>
 POSIX:   <regex.h>  <glob.h>  <fnmatch.h>  <dlfcn.h>  <langinfo.h>  <iconv.h>
-         <syslog.h>  <ftw.h>  <search.h>  <sys/mman.h>  <sys/shm.h>
-         <sys/msg.h>  <sys/sem.h>  <sys/ipc.h>
+         <syslog.h>  <ftw.h>  <search.h>  <sys/mman.h>
 .fi
 .PP
 Some headers are present with less than the standard asks.

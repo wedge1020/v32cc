@@ -286,7 +286,7 @@ static void usage(void)
 
     help_group("Warnings:");
     help_opt("-w",    "  -w              Inhibit all warnings");
-    help_opt("-pthread", "  -pthread -lpthread -lm -lc  Accepted and ignored: all of it is in the one C library");
+    help_opt("-pthread", "  -pthread -lpthread -lm -lc -lrt -lcurses  Accepted and ignored: all of it is in the one C library");
     help_opt("-W",    "  -Wkind, -Wno-kind  Switch one warning kind on or off; --list-warnings shows the kinds and which "
                       "are off by default");
     help_opt("-W",    "  -Wall, -Wextra  Both switch on unused-variable, unused-function, uninitialized, "
@@ -997,7 +997,8 @@ int main(int argc, char **argv)
             continue;
         }
         if (!strcmp(a, "-w")) { opt_warn_disable = 1; continue; }
-        if (!strcmp(a, "-pthread") || !strcmp(a, "-lpthread") || !strcmp(a, "-lm") || !strcmp(a, "-lc"))
+        if (!strcmp(a, "-pthread") || !strcmp(a, "-lpthread") || !strcmp(a, "-lm") || !strcmp(a, "-lc") ||
+            !strcmp(a, "-lrt") || !strcmp(a, "-lcurses") || !strcmp(a, "-lncurses"))
             continue;                   /* the threads, the maths and the rest are all in the one C library */
         if (!strcmp(a, "-Werror") || !strcmp(a, "--warn-error")) { warn_error_list("all"); continue; }
         if (!strncmp(a, "--warn-error=", 13)) { warn_error_list(a + 13); continue; }

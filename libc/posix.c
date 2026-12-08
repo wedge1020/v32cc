@@ -119,6 +119,10 @@ int fcntl(int fd, int cmd, ...)
     arg = (int)va_arg(ap, void *);      /* an integer or the address of a struct flock: one word either way */
     va_end(ap);
     NOKERNEL(-1);
+    if (cmd == F_GETOWN) {              /* the owner may be negative (a process group): the kernel stores it at an address */
+        int owner = 0;
+        return CALL(EBADF, SYS_fcntl, fd, cmd, &owner) < 0 ? -1 : owner;
+    }
     return CALL(EBADF, SYS_fcntl, fd, cmd, arg);
 }
 
@@ -788,6 +792,7 @@ char *strsignal(int sig)
     case SIGUSR2: return "User defined signal 2";
     case SIGPIPE: return "Broken pipe";
     case SIGALRM: return "Alarm clock";
+    case SIGIO: return "I/O possible";
     case SIGTERM: return "Terminated";
     case SIGCHLD: return "Child exited";
     case SIGCONT: return "Continued";

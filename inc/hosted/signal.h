@@ -34,7 +34,27 @@ typedef sighandler_t __sighandler_t;
 #define SIGTTIN  21
 #define SIGTTOU  22
 #define SIGWINCH 28
+#define SIGIO    29          /* input is ready on a descriptor with O_ASYNC set (<fcntl.h>) */
+#define SIGPOLL  SIGIO
 #define NSIG     32
+
+/* how <aio.h> says that an operation is over */
+union sigval {
+    int   sival_int;
+    void *sival_ptr;
+};
+
+struct sigevent {
+    union sigval sigev_value;
+    int sigev_signo;
+    int sigev_notify;                           /* SIGEV_SIGNAL, SIGEV_NONE or SIGEV_THREAD */
+    void (*sigev_notify_function)(union sigval);
+    void *sigev_notify_attributes;              /* ignored */
+};
+
+#define SIGEV_SIGNAL 0
+#define SIGEV_NONE   1
+#define SIGEV_THREAD 2
 
 #define SA_NOCLDSTOP 1
 #define SA_RESTART   0x10000000

@@ -14,6 +14,8 @@
 #define O_APPEND    02000
 #define O_NONBLOCK  04000
 #define O_SYNC      010000
+#define O_ASYNC     020000      /* SIGIO to the descriptor's owner (F_SETOWN) when input arrives */
+#define FASYNC      O_ASYNC
 
 #define F_DUPFD   0
 #define F_GETFD   1
@@ -23,6 +25,8 @@
 #define F_GETLK   5
 #define F_SETLK   6
 #define F_SETLKW  7
+#define F_SETOWN  8             /* a process id, or minus a process group */
+#define F_GETOWN  9
 #define F_RDLCK   0
 #define F_WRLCK   1
 #define F_UNLCK   2

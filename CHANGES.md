@@ -2,8 +2,20 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261208c-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261208d-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-12-08 (version `20261208d-dev`; asynchronous input)
+
+- **`<aio.h>`** and `libc/aio.c`: `aio_read aio_write aio_error aio_return aio_suspend aio_cancel`, done with up to four
+  helper threads as glibc does it (v32nix D97; Molay chapter 7). `SIGEV_SIGNAL`, `SIGEV_NONE` and `SIGEV_THREAD` (the
+  function runs on the helper). A signal handler may start the next request. Only a request that has not started can be
+  cancelled; no `lio_listio`, no `aio_fsync`.
+- `<signal.h>`: `SIGIO`/`SIGPOLL` (29), `union sigval`, `struct sigevent`. `<fcntl.h>`: `O_ASYNC`/`FASYNC`, `F_SETOWN`,
+  `F_GETOWN` (a negative owner, a process group, is not mistaken for an error). `<errno.h>`: `EINPROGRESS`, `ECANCELED`.
+- `-lrt`, `-lcurses` and `-lncurses` are accepted and ignored, like `-lm`.
+- The man page `v32cc-libc(3)` no longer lists the System V IPC headers as missing.
+- Test: `tests/c/t_libc_async.c` (a fake kernel). The helper threads themselves are tested on v32nix.
 
 ## 2026-12-08 (version `20261208c-dev`; System V message queues)
 

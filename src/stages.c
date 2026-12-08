@@ -9,7 +9,7 @@ int option_stages(const char *a)
 {
     static const struct { const char *s; int prefix; int mask; } t[] = {
         { "--help", 0, 7 }, { "--version", 0, 7 }, { "-v", 0, 7 }, { "--stats", 0, 7 }, { "-w", 0, 7 }, { "-W", 1, 7 },
-        { "--warn-error", 1, 7 }, { "--list-warnings", 0, 7 }, { "--hosted", 0, 7 }, { "--hosted-libc=", 1, 7 }, { "-pthread", 0, 7 }, { "-lpthread", 0, 7 }, { "-lm", 0, 7 }, { "-lc", 0, 7 }, { "--freestanding", 0, 7 },
+        { "--warn-error", 1, 7 }, { "--list-warnings", 0, 7 }, { "--hosted", 0, 7 }, { "--hosted-libc=", 1, 7 }, { "-pthread", 0, 7 }, { "-lpthread", 0, 7 }, { "-lm", 0, 7 }, { "-lc", 0, 7 }, { "-lrt", 0, 7 }, { "-lcurses", 0, 7 }, { "-lncurses", 0, 7 }, { "--freestanding", 0, 7 },
         { "--null", 0, 7 }, { "--target-compat=", 1, 7 }, { "--standard", 0, 7 }, { "--asm-syntax=", 1, 7 },
         { "-o", 0, 7 }, { "-s", 0, 7 }, { "-S", 0, 7 }, { "-O", 1, 7 }, { "--debugmode", 0, 7 },
         { "-I", 1, S_CPP | S_CC1 }, { "-D", 1, S_CPP }, { "-U", 1, S_CPP }, { "-E", 0, S_CPP },

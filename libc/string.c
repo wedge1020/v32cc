@@ -293,6 +293,8 @@ char *strerror(int e)
     case ECONNRESET: return "connection reset by peer";
     case ENOTCONN: return "transport endpoint is not connected";
     case ETIMEDOUT: return "connection timed out";
+    case EINPROGRESS: return "operation in progress";
+    case ECANCELED: return "operation canceled";
     case ECONNREFUSED: return "connection refused";
     case EDESTADDRREQ: return "destination address required";
     case EMSGSIZE: return "message too long";
