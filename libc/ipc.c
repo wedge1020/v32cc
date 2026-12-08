@@ -1,8 +1,9 @@
-/* ipc.c -- System V shared memory and semaphores (<sys/ipc.h>, <sys/shm.h>, <sys/sem.h>): wrappers over the system calls of
+/* ipc.c -- System V IPC (<sys/ipc.h>, <sys/msg.h>, <sys/shm.h>, <sys/sem.h>): wrappers over the system calls of
  * <sys/syscall.h>, and ftok.  Without a kernel every call fails with ENOSYS. */
 #include <errno.h>
 #include <stdarg.h>
 #include <sys/ipc.h>
+#include <sys/msg.h>
 #include <sys/shm.h>
 #include <sys/sem.h>
 #include <sys/stat.h>
@@ -49,4 +50,32 @@ int semctl(int semid, int semnum, int cmd, ...)
         va_end(ap);
     }
     return CALL(EPERM, SYS_semctl, block, 0, 0);
+}
+
+int msgget(key_t key, int msgflg) { NOKERNEL(-1); return CALL(EINVAL, SYS_msgget, key, msgflg, 0); }
+int msgctl(int msqid, int cmd, struct msqid_ds *buf) { NOKERNEL(-1); return CALL(EPERM, SYS_msgctl, msqid, cmd, buf); }
+
+int msgsnd(int msqid, const void *msgp, size_t msgsz, int msgflg)
+{
+    int block[4];
+
+    NOKERNEL(-1);
+    block[0] = msqid;
+    block[1] = (int)msgp;
+    block[2] = msgsz;
+    block[3] = msgflg;
+    return CALL(EINVAL, SYS_msgsnd, block, 0, 0);
+}
+
+ssize_t msgrcv(int msqid, void *msgp, size_t msgsz, long msgtyp, int msgflg)
+{
+    int block[5];
+
+    NOKERNEL(-1);
+    block[0] = msqid;
+    block[1] = (int)msgp;
+    block[2] = msgsz;
+    block[3] = msgtyp;
+    block[4] = msgflg;
+    return CALL(EINVAL, SYS_msgrcv, block, 0, 0);
 }

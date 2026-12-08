@@ -1,7 +1,7 @@
 #ifndef _V32CC_HOSTED_SYS_IPC_H
 #define _V32CC_HOSTED_SYS_IPC_H
-/* System V IPC: keys and permissions.  The values are Linux's; a record is a word per member.  Shared memory (<sys/shm.h>) and
- * semaphores (<sys/sem.h>) need a kernel that has them (v32nix); there are no message queues (<sys/msg.h>). */
+/* System V IPC: keys and permissions.  The values are Linux's; a record is a word per member.  Message queues (<sys/msg.h>),
+ * shared memory (<sys/shm.h>) and semaphores (<sys/sem.h>) need a kernel that has them (v32nix). */
 #include <sys/types.h>
 
 #define IPC_PRIVATE ((key_t)0)

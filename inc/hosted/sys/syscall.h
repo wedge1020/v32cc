@@ -79,7 +79,8 @@
 #define SYS_nice      69
 /* 70 is v32nix's yield; 71..74 are v32nix's (D61): the effective ids alone, and the supplementary groups; 75 and 76 are
  * v32nix's too; 77 and 78 are its FIFOs and file locks (D79); 79..91 are its sockets (D80) and 92..98 its threads and
- * futexes (D81); 99 is mountinfo and 100..106 System V shared memory and semaphores (D94) */
+ * futexes (D81); 99 is mountinfo, 100..106 System V shared memory and semaphores (D94) and 107..110
+ * message queues (D95) */
 #define SYS_seteuid   71
 #define SYS_setegid   72
 #define SYS_getgroups 73                /* getgroups(n, list): the count; n = 0 only counts */
@@ -115,5 +116,9 @@
 #define SYS_semget       104
 #define SYS_semop        105            /* semop(id, struct sembuf *, n) */
 #define SYS_semctl       106            /* semctl(int *blk): id, num, cmd, arg */
+#define SYS_msgget       107            /* System V message queues (<sys/msg.h>) */
+#define SYS_msgsnd       108            /* msgsnd(int *blk): id, msgp, size, flags */
+#define SYS_msgrcv       109            /* msgrcv(int *blk): id, msgp, size, type, flags */
+#define SYS_msgctl       110
 
 #endif

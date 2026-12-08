@@ -1,8 +1,9 @@
-/* HOSTED -- System V IPC (<sys/ipc.h>, <sys/shm.h>, <sys/sem.h>) on a fake kernel: the system call numbers and arguments, errno,
+/* HOSTED -- System V IPC (<sys/ipc.h>, <sys/msg.h>, <sys/shm.h>, <sys/sem.h>) on a fake kernel: the system call numbers and arguments, errno,
  * semctl's optional argument, ftok. */
 #include <errno.h>
 #include <string.h>
 #include <sys/ipc.h>
+#include <sys/msg.h>
 #include <sys/shm.h>
 #include <sys/sem.h>
 #include <sys/stat.h>
@@ -14,7 +15,7 @@ void v32_set_syscall(int (*fn)(int n, int a, int b, int c));
 union semun { int val; struct semid_ds *buf; ushort *array; };
 
 static int last_n, last_a, last_b, last_c, blk[4], reply;
-static int segment[16];
+static int segment[16], mblk[5];
 
 static int fake(int n, int a, int b, int c)
 {
@@ -24,6 +25,10 @@ static int fake(int n, int a, int b, int c)
     last_c = c;
     if (n == SYS_semctl)
         memcpy(blk, (int *)a, 4);
+    if (n == SYS_msgsnd)
+        memcpy(mblk, (int *)a, 4);
+    if (n == SYS_msgrcv)
+        memcpy(mblk, (int *)a, 5);
     if (n == SYS_stat) {
         struct stat *st = (struct stat *)b;
 
@@ -47,6 +52,7 @@ int main(void)
 
     CHECK(shmget(1, 10, 0) == -1 && errno == ENOSYS);           /* no kernel yet */
     CHECK(shmat(1, 0, 0) == (void *)-1 && errno == ENOSYS);
+    CHECK(msgget(1, 0) == -1 && errno == ENOSYS);
     v32_set_syscall(fake);
 
     reply = 33;
@@ -81,6 +87,20 @@ int main(void)
     CHECK(shmget(77, 1, IPC_CREAT | IPC_EXCL) == -1 && errno == EEXIST);
     reply = -EACCES;
     CHECK(shmat(33, 0, 0) == (void *)-1 && errno == EACCES);
+
+    reply = 11;
+    CHECK(msgget(8, IPC_CREAT | 0600) == 11 && last_n == SYS_msgget && last_a == 8 && last_b == (IPC_CREAT | 0600));
+    reply = 0;
+    CHECK(msgsnd(11, segment, 12, IPC_NOWAIT) == 0 && last_n == SYS_msgsnd);
+    CHECK(mblk[0] == 11 && mblk[1] == (int)segment && mblk[2] == 12 && mblk[3] == IPC_NOWAIT);
+    reply = 7;
+    CHECK(msgrcv(11, segment, 12, -3L, MSG_NOERROR) == 7 && last_n == SYS_msgrcv);
+    CHECK(mblk[0] == 11 && mblk[2] == 12 && mblk[3] == -3 && mblk[4] == MSG_NOERROR);
+    reply = -ENOMSG;
+    CHECK(msgrcv(11, segment, 12, 1, IPC_NOWAIT) == -1 && errno == ENOMSG);
+    CHECK(strcmp(strerror(ENOMSG), "no message of desired type") == 0);
+    reply = -1;
+    CHECK(msgctl(11, IPC_RMID, 0) == -1 && errno == EPERM && last_n == SYS_msgctl);
 
     k = ftok("/etc/motd", 'a');
     CHECK(k == (('a' << 24) | (3 << 16) | 0x1234));

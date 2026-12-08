@@ -1,4 +1,4 @@
-.TH V32CC-LIBC 3 "December 8, 2026" "v32cc 20261208-dev" "v32cc hosted C library"
+.TH V32CC-LIBC 3 "December 8, 2026" "v32cc 20261208c-dev" "v32cc hosted C library"
 .SH NAME
 v32cc\-libc \- the C library that v32cc links with \-\-hosted
 .SH SYNOPSIS
@@ -260,18 +260,18 @@ In
 .B <sys/utsname.h>
 .B <sys/param.h>
 .B <sys/ipc.h>
+.B <sys/msg.h>
 .B <sys/shm.h>
 .B <sys/sem.h>
 .B <sys/socket.h>
 .B <sys/un.h>
 .B <sys/syscall.h>
 .PP
-.BR <sys/shm.h> " and " <sys/sem.h>
-are System V shared memory and semaphores
-.RB ( ftok ", " shmget ", " shmat ", " shmdt ", " shmctl ", " semget ", " semop ", " semctl ).
+.BR <sys/msg.h> ", " <sys/shm.h> " and " <sys/sem.h>
+are System V message queues, shared memory and semaphores
+.RB ( ftok ", " msgget ", " msgsnd ", " msgrcv ", " msgctl ", " shmget ", " shmat ", " shmdt ", " shmctl ", " semget ", " semop ", " semctl ).
 They need a kernel that has them (v32nix); on a bare console every call fails with
 .BR ENOSYS .
-There are no message queues.
 As on Linux the program defines
 .B union semun
 itself.

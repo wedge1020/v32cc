@@ -2,8 +2,13 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261208-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261208c-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-12-08 (version `20261208c-dev`; System V message queues)
+
+- **`<sys/msg.h>`** and `msgget msgsnd msgrcv msgctl` in `libc/ipc.c`, for v32nix's system calls 107-110 (its D95). Sizes
+  are words of text, not counting `mtype`. `<errno.h>` has `ENOMSG` (42). `tests/c/t_libc_ipc.c` covers them.
 
 ## 2026-12-08 (version `20261208b-dev`; System V shared memory and semaphores)
 
