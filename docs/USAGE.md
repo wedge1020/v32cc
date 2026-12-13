@@ -229,7 +229,7 @@ F,util_unused_c,@__function_util_unused_c,0,util.c,3
 
 Rules to remember:
 
-* Options that affect parsing and code generation (`-I -D -U --hosted --freestanding --null --standard -g --yield-points -O --emit-hints`)
+* Options that affect parsing and code generation (`-I -D -U --hosted --freestanding --null --standard --long-long= --malloc= -g --yield-points -O --emit-hints`)
   belong to the `-c` step; link options (`-b -e -k --data-base --keep-data --allow-undefined`) belong to the link.
   `--hosted` is given again at the link, which is where the library is added. `-g` and `--emit-hints` go to both steps.
 * An object records the assembly syntax it was compiled for: an enhanced object cannot be linked into a `--standard` program.
@@ -511,7 +511,9 @@ What is there (see [inc/hosted/README.md](../inc/hosted/README.md) and [CONFORMA
 | `<v32card.h>` | files on the memory card behind `fopen` ([`man v32card`](../man/man3/v32card.3)) |
 | POSIX layer | `unistd.h`, `fcntl.h`, `pthread.h`, ... for programs under an operating system; system calls go through the kernel's gate when there is one ([POSIX.md](POSIX.md)) |
 | `<v32arena.h>` | an experimental arena allocator ([ARENA.md](ARENA.md)) |
-| not there | `complex.h`, `tgmath.h`, `threads.h`, wide-character I/O, real 64-bit `long long` and `double` |
+| `<v32tlsf.h>` | an experimental constant-time heap; `--malloc=tlsf` puts `malloc`/`free` on it, bare or hosted ([TLSF.md](TLSF.md)) |
+| `--long-long=64` | 64-bit `long long`, `int64_t`, `%lld`, `strtoll` (experimental, [LONGLONG.md](LONGLONG.md)) |
+| not there | `complex.h`, `tgmath.h`, `threads.h`, wide-character I/O, 64-bit `double` |
 
 For a program that runs under the **v32nix** kernel, use the other flavour of the library: `--hosted-libc=v32nix` (the same library without the terminal, with
 curses writing escape sequences to a tty). It is `--hosted` plus `libc-v32nix.v32a`; there is no run-time switch.
@@ -716,7 +718,7 @@ behave the same; `tests/realcheck_expect.txt` explains the rest.
 
 * **Everything is a 32-bit word.** `sizeof(char) == sizeof(short) == sizeof(int) == sizeof(long) == sizeof(long long) == sizeof(double) == 1`, and so is every pointer; `sizeof` counts words,
   a pointer difference is a word difference, `CHAR_BIT` is 32. Strings are arrays of words (hence `int*` in the stock headers). Bytes of a file format or a network packet must be packed and unpacked by hand.
-* **`long long` is 32 bits** (warning kind `long-long`); `int64_t`, `uint64_t`, `intmax_t` are silent 32-bit typedefs. `double` and `long double` are the same 32-bit float as `float`
+* **`long long` is 32 bits** (warning kind `long-long`) unless every file is built with `--long-long=64` ([LONGLONG.md](LONGLONG.md)); `int64_t`, `uint64_t`, `intmax_t` are then silent 32-bit typedefs. `double` and `long double` are the same 32-bit float as `float`
   (`DBL_DIG` is 6).
 * **Narrow types:** plain `char` never wraps; `short`, `signed char`, `unsigned char` and the 8/16-bit fixed-width types wrap (`short s = 70000` gives 4464) but take a whole word. `limits.h` gives
   them their 8/16-bit limits (`UCHAR_MAX` 255, `SHRT_MAX` 32767, ...), while `CHAR_BIT` stays 32 and `CHAR_MIN`/`CHAR_MAX` are the `int` range ([CONFORMANCE.md](CONFORMANCE.md)).

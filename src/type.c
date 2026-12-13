@@ -7,6 +7,9 @@ static Type t_int   = { TY_INT,   1 };
 static Type t_uint  = { TY_INT,   1, 1 };
 static Type t_float = { TY_FLOAT, 1 };
 
+static Type t_llong  = { TY_INT,   2 };     /* --long-long=64 (spell is set in ty_spelled) */
+static Type t_ullong = { TY_INT,   2, 1 };
+
 static Type t_int8   = { TY_INT, 1, 0, 8 };
 static Type t_uint8  = { TY_INT, 1, 1, 8 };
 static Type t_int16  = { TY_INT, 1, 0, 16 };
@@ -43,6 +46,14 @@ Type *ty_spelled(Type *t, int spell)
     Type *c;
     if (!spell || t->bits || (t->kind != TY_INT && t->kind != TY_FLOAT))
         return t;
+    if (opt_ll64 && t->kind == TY_INT && (spell == SP_LLONG || t->size == 2)) {
+        /* --long-long=64: long long is its own two-word type; long long spelled again stays itself */
+        Type *w = t->is_unsigned ? &t_ullong : &t_llong;
+        if (spell != SP_LLONG)
+            return t;                   /* (no other spelling of a two-word integer) */
+        w->spell = SP_LLONG;
+        return qualify(w, t->is_const, t->is_volatile);
+    }
     if (t->spell == spell && !t->is_const && !t->is_volatile)
         return t;
     if (t->is_const || t->is_volatile)
@@ -103,6 +114,16 @@ int is_scalar(Type *t)
 int is_aggregate(Type *t)
 {
     return t->kind == TY_STRUCT || t->kind == TY_UNION;
+}
+
+int is_wide(Type *t)
+{
+    return t->kind == TY_INT && t->size == 2;
+}
+
+int is_byaddr(Type *t)
+{
+    return t->kind == TY_STRUCT || t->kind == TY_UNION || (t->kind == TY_INT && t->size == 2);
 }
 
 int type_words(Type *t)
@@ -304,6 +325,11 @@ Type *get_common_type(Type *a, Type *b)
     if (b->spell == SP_CHAR)
         rb = 0;
     r = ra > rb ? ra : rb;
+    if (opt_ll64 && !is_float(a) && !is_float(b) && (is_wide(a) || is_wide(b))) {
+        /* C99 6.3.1.8: a long long can hold every unsigned int, so it is unsigned only if a long long operand is */
+        int u = (is_wide(a) && a->is_unsigned) || (is_wide(b) && b->is_unsigned);
+        return ty_spelled(u ? ty_uint : ty_int, SP_LLONG);
+    }
     if (is_float(a) || is_float(b))
         return ty_spelled(ty_float, r >= SP_DOUBLE ? r : 0);
     if ((a->kind == TY_INT && a->is_unsigned) || (b->kind == TY_INT && b->is_unsigned))
@@ -364,6 +390,8 @@ int is_compatible(Type *a, Type *b)
         return 1;
     if (b->origin && b->origin == a)
         return 1;
+    if (is_integer(a) && is_integer(b) && a->size != b->size)
+        return 0;                       /* --long-long=64: a long long is not an int */
     if (a->kind != b->kind) {
         /* integers of every flavour are the same word */
         return is_integer(a) && is_integer(b);
@@ -402,7 +430,12 @@ static void append_type_name(Buf *b, Type *t)
     switch (t->kind) {
     case TY_VOID: buf_puts(b, "void"); break;
     case TY_BOOL: buf_puts(b, "bool"); break;
-    case TY_INT: buf_puts(b, t->is_unsigned ? "unsigned int" : "int"); break;
+    case TY_INT:
+        if (t->size == 2)
+            buf_puts(b, t->is_unsigned ? "unsigned long long" : "long long");
+        else
+            buf_puts(b, t->is_unsigned ? "unsigned int" : "int");
+        break;
     case TY_FLOAT: buf_puts(b, "float"); break;
     case TY_ENUM: buf_puts(b, "enum"); break;
     case TY_PTR:

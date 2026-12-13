@@ -81,6 +81,10 @@ static int scan(struct src *in, const char *fmt, va_list ap)
 {
     int assigned = 0, c, width, suppress, base, neg, digits, n;
     unsigned int value;
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+    int wide;                           /* ll, j: store a two-word long long */
+    unsigned long long wvalue;
+#endif
     char *out;
     char num[80];
 
@@ -110,8 +114,21 @@ static int scan(struct src *in, const char *fmt, va_list ap)
         }
         while (*fmt >= '0' && *fmt <= '9')
             width = width * 10 + (*fmt++ - '0');
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+        {
+            int nl = 0;
+            wide = 0;
+            while (*fmt == 'h' || *fmt == 'l' || *fmt == 'L' || *fmt == 'j' || *fmt == 'z' || *fmt == 't' || *fmt == 'q') {
+                if (*fmt == 'l') nl++;
+                else if (*fmt == 'j' || *fmt == 'q') wide = 1;
+                fmt++;
+            }
+            if (nl >= 2) wide = 1;
+        }
+#else
         while (*fmt == 'h' || *fmt == 'l' || *fmt == 'L' || *fmt == 'j' || *fmt == 'z' || *fmt == 't')
             fmt++;
+#endif
         if (*fmt == '%') {
             while (isspace(c = next(in)))
                 ;
@@ -123,6 +140,11 @@ static int scan(struct src *in, const char *fmt, va_list ap)
             continue;
         }
         if (*fmt == 'n') {
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+            if (!suppress && wide)
+                *va_arg(ap, long long *) = in->count;
+            else
+#endif
             if (!suppress)
                 *va_arg(ap, int *) = in->count;
             fmt++;
@@ -193,6 +215,9 @@ static int scan(struct src *in, const char *fmt, va_list ap)
             base = *fmt == 'o' ? 8 : (*fmt == 'x' || *fmt == 'X' || *fmt == 'p') ? 16 : (*fmt == 'i' ? 0 : 10);
             neg = 0;
             value = 0;
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+            wvalue = 0;
+#endif
             digits = 0;
             n = 0;                       /* characters used, against width */
             c = next(in);
@@ -221,6 +246,10 @@ static int scan(struct src *in, const char *fmt, va_list ap)
                 base = 10;
             while (c != EOF && digit_value(c) < base && (!width || n <= width)) {
                 value = value * base + digit_value(c);
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+                if (wide)
+                    wvalue = wvalue * (unsigned)base + (unsigned)digit_value(c);
+#endif
                 digits++;
                 c = next(in);
                 n++;
@@ -228,6 +257,12 @@ static int scan(struct src *in, const char *fmt, va_list ap)
             back(in, c);
             if (digits == 0)
                 return assigned;
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+            if (!suppress && wide) {
+                *va_arg(ap, long long *) = neg ? -(long long)wvalue : (long long)wvalue;
+                assigned++;
+            } else
+#endif
             if (!suppress) {
                 *va_arg(ap, int *) = neg ? -(int)value : (int)value;
                 assigned++;

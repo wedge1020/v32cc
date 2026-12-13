@@ -684,6 +684,23 @@ static void write_leaf(struct InitData *d, Initializer *init, Type *ty, int off)
     }
     if (e->ty && e->ty->kind != TY_ARRAY && e->ty->kind != TY_FUNC)
         e = new_cast(e, ty);
+    if (is_wide(ty)) {
+        /* --long-long=64: two words, the low one first */
+        Obj *label = NULL;
+        unsigned long long v = (unsigned long long)eval2(e, &label);
+        InitCell *h;
+        if (label)
+            error_tok(e->tok, "an address does not fit a long long initializer here: initialize it at run time");
+        c->kind = IC_INT;
+        c->ival = (long long)(int)(unsigned)(v & 0xFFFFFFFFu);
+        emit_cell(d, c);
+        h = xalloc(sizeof(InitCell));
+        h->offset = off + 1;
+        h->kind = IC_INT;
+        h->ival = (long long)(int)(unsigned)(v >> 32);
+        emit_cell(d, h);
+        return;
+    }
     if (ty->kind == TY_FLOAT) {
         c->kind = IC_FLOAT;
         c->fval = eval_double(e);

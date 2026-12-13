@@ -1,4 +1,4 @@
-.TH V32CC 1 "December 8, 2026" "v32cc 20261208d-dev" "v32cc Manual"
+.TH V32CC 1 "December 13, 2026" "v32cc 20261213-dev" "v32cc Manual"
 .SH NAME
 v32cc \- C compiler and linker for the Vircon32 console
 .SH SYNOPSIS
@@ -253,6 +253,52 @@ and
 imply 0 unless
 .B \-\-null
 is given.
+.TP
+.BI \-\-long\-long= bits
+.B 64
+makes
+.B long long
+two words (64 bits), with
+.BR int64_t ,
+.BR uint64_t ,
+.BR intmax_t ,
+.B %lld
+and
+.B strtoll
+to match; every operation on it is a call to a helper in
+.BR libv32ll.v32a ,
+which is linked in.
+.B 32
+(the default) keeps it one word.
+Experimental; give the same value to every file of a program and to the link.
+Not with
+.BR \-\-stock\-mode .
+See docs/LONGLONG.md.
+.TP
+.BI \-\-malloc= kind
+.B tlsf
+makes
+.BR malloc ,
+.BR calloc ,
+.B realloc
+and
+.B free
+a constant-time heap with checked
+.B free
+.RB ( v32\-tlsf (3)),
+in a bare program (in place of the stock
+.BR misc.h 's)
+and with
+.B \-\-hosted
+(in place of the library's).
+.B default
+keeps the usual one.
+Experimental; give it when compiling and when linking.
+In a bare program it needs
+.B \-\-null
+\-1 or 0; not with
+.BR \-\-stock\-mode .
+See docs/TLSF.md.
 .TP
 .BI \-\-target\-compat= convention
 .B v32cxx
@@ -1106,7 +1152,9 @@ Strings are arrays of words, which is why the stock headers use
 .PP
 .B long long
 is 32 bits (the warning
-.BR long\-long ).
+.BR long\-long ),
+or 64 with
+.BR \-\-long\-long=64 .
 .B float
 and
 .B double
@@ -1557,7 +1605,9 @@ stages (docs/STAGES.md), the hints (docs/HINTS.md), the debug markers
 (docs/DEBUG.md), the other tools (docs/TOOLS.md) and the POSIX layer (docs/POSIX.md).
 .SH LIMITATIONS
 .B long long
-is 32 bits, and plain
+is 32 bits unless
+.B \-\-long\-long=64
+is given, and plain
 .B char
 is a whole word that does not wrap (the other narrow types wrap at 8 or 16 bits).
 Objects are tied to the version of the compiler that wrote them; there is no compatibility promise between versions.
@@ -1575,4 +1625,5 @@ Vircon32 tools),
 .BR v32cpp (1),
 .BR v32cc1 (1),
 .BR v32ld (1),
-.BR v32cc\-libc (3)
+.BR v32cc\-libc (3),
+.BR v32\-tlsf (3)

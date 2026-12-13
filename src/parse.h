@@ -113,6 +113,17 @@ Node *new_incdec(Node *lhs, int delta, int is_post, Token *tok);
 Node *new_num_typed(long long val, Type *ty, Token *tok);
 int is_boolish(Node *n);
 
+/* ---- 64-bit long long, --long-long=64 (parse_wide.c) -------------------------- */
+
+Obj *helper_symbol(const char *name, Type *fty);
+Node *wide_cast(Node *e, Type *ty);                     /* a conversion to or from long long, not a constant */
+Node *wide_binary(NodeKind kind, Node *lhs, Node *rhs, Token *tok);
+Node *wide_unary(NodeKind kind, Node *e, Token *tok);   /* ND_NEG, ND_BITNOT */
+Node *wide_bool(Node *e);                               /* e != 0, as an int */
+Node *wide_opassign(NodeKind op, Node *lhs, Node *rhs, Token *tok);
+Node *wide_incdec(Node *lhs, int delta, int is_post, Token *tok);
+void wide_finish(Node *body);                           /* the constants left in a function body go to ROM */
+
 /* ---- initializers ------------------------------------------------------------ */
 
 typedef struct Initializer Initializer;

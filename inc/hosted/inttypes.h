@@ -163,6 +163,98 @@
 #define SCNxMAX "x"
 #define SCNxPTR "x"
 
+#ifdef __V32_INT64
+/* --long-long=64: the 64-bit types and intmax_t are long long, printed and read with ll */
+#undef PRId64
+#define PRId64 "lld"
+#undef PRIdLEAST64
+#define PRIdLEAST64 "lld"
+#undef PRIdFAST64
+#define PRIdFAST64 "lld"
+#undef PRIdMAX
+#define PRIdMAX "lld"
+#undef PRIi64
+#define PRIi64 "lli"
+#undef PRIiLEAST64
+#define PRIiLEAST64 "lli"
+#undef PRIiFAST64
+#define PRIiFAST64 "lli"
+#undef PRIiMAX
+#define PRIiMAX "lli"
+#undef PRIo64
+#define PRIo64 "llo"
+#undef PRIoLEAST64
+#define PRIoLEAST64 "llo"
+#undef PRIoFAST64
+#define PRIoFAST64 "llo"
+#undef PRIoMAX
+#define PRIoMAX "llo"
+#undef PRIx64
+#define PRIx64 "llx"
+#undef PRIxLEAST64
+#define PRIxLEAST64 "llx"
+#undef PRIxFAST64
+#define PRIxFAST64 "llx"
+#undef PRIxMAX
+#define PRIxMAX "llx"
+#undef PRIu64
+#define PRIu64 "llu"
+#undef PRIuLEAST64
+#define PRIuLEAST64 "llu"
+#undef PRIuFAST64
+#define PRIuFAST64 "llu"
+#undef PRIuMAX
+#define PRIuMAX "llu"
+#undef PRIX64
+#define PRIX64 "llX"
+#undef PRIXLEAST64
+#define PRIXLEAST64 "llX"
+#undef PRIXFAST64
+#define PRIXFAST64 "llX"
+#undef PRIXMAX
+#define PRIXMAX "llX"
+#undef SCNd64
+#define SCNd64 "lld"
+#undef SCNdLEAST64
+#define SCNdLEAST64 "lld"
+#undef SCNdFAST64
+#define SCNdFAST64 "lld"
+#undef SCNdMAX
+#define SCNdMAX "lld"
+#undef SCNi64
+#define SCNi64 "lli"
+#undef SCNiLEAST64
+#define SCNiLEAST64 "lli"
+#undef SCNiFAST64
+#define SCNiFAST64 "lli"
+#undef SCNiMAX
+#define SCNiMAX "lli"
+#undef SCNo64
+#define SCNo64 "llo"
+#undef SCNoLEAST64
+#define SCNoLEAST64 "llo"
+#undef SCNoFAST64
+#define SCNoFAST64 "llo"
+#undef SCNoMAX
+#define SCNoMAX "llo"
+#undef SCNx64
+#define SCNx64 "llx"
+#undef SCNxLEAST64
+#define SCNxLEAST64 "llx"
+#undef SCNxFAST64
+#define SCNxFAST64 "llx"
+#undef SCNxMAX
+#define SCNxMAX "llx"
+#undef SCNu64
+#define SCNu64 "llu"
+#undef SCNuLEAST64
+#define SCNuLEAST64 "llu"
+#undef SCNuFAST64
+#define SCNuFAST64 "llu"
+#undef SCNuMAX
+#define SCNuMAX "llu"
+#endif
+
 typedef struct { intmax_t quot, rem; } imaxdiv_t;
 intmax_t imaxabs(intmax_t v);
 imaxdiv_t imaxdiv(intmax_t numer, intmax_t denom);

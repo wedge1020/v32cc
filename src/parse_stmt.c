@@ -315,6 +315,8 @@ static Node *stmt_impl(Token **rest, Token *tok)
         n->cond = expr(&tok, tok);
         if (n->cond->ty && !is_integer(n->cond->ty))
             error_tok(start, "switch quantity is not an integer");
+        else if (is_wide(n->cond->ty))
+            error_tok(start, "switch on a 64-bit long long is not supported: cast it to int or compare it with if / else");
         else
             n->cond = new_cast(n->cond, n->cond->ty && n->cond->ty->is_unsigned ? ty_uint : ty_int);
         tok = tok_skip(tok, ")");

@@ -9,7 +9,9 @@ is built again with the default (enhanced) syntax and assembled by v32as ("name.
 
 A test whose first lines contain WHOLE-ONLY is not built separately.
 A test whose first lines contain STOCK-MODE is built with --stock-mode (the `compile` drop-in dialect, which ignores -c: whole program only).
-A test whose first lines contain HOSTED is built with --hosted (the ISO C library), one with YIELD with --yield-points.
+A test whose first lines contain HOSTED is built with --hosted (the ISO C library), one with YIELD with --yield-points,
+one with LONG-LONG=64 with --long-long=64,
+one with MALLOC=TLSF with --malloc=tlsf, one with NULL=<n> with --null <n>.
 
 With V32_SIM, V32_PACKROM and V32_BIOS set in the environment, each test is also
 built as a cartridge (no -b; assemble, packrom) and run in v32sim under the
@@ -181,6 +183,13 @@ def main():
         hosted = hosted + (['--yield-points' + (ym.group(1) or '')] if ym else [])
         if stock_mode:
             hosted = hosted + ['--stock-mode']
+        if any('LONG-LONG=64' in open(x).read(200) for x in srcs):
+            hosted = hosted + ['--long-long=64']       # a 64-bit long long (docs/LONGLONG.md)
+        if any('MALLOC=TLSF' in open(x).read(200) for x in srcs):
+            hosted = hosted + ['--malloc=tlsf']        # malloc is the <v32tlsf.h> heap (docs/TLSF.md)
+        nm = re.search(r'NULL=(-?\d+)', ''.join(open(x).read(200) for x in srcs))
+        if nm:
+            hosted = hosted + ['--null', nm.group(1)]
         if not enhanced_only:
             build('', ['--standard', *hosted], None)
         if v32as or enhanced_only:

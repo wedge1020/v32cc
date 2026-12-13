@@ -317,7 +317,8 @@ static int is_unsigned_int(Type *t)
 
 static int is_agg_like(Type *t)
 {
-    return t->kind == TY_ARRAY || t->kind == TY_STRUCT || t->kind == TY_UNION || t->kind == TY_FUNC;
+    return t->kind == TY_ARRAY || t->kind == TY_STRUCT || t->kind == TY_UNION || t->kind == TY_FUNC ||
+           (t->kind == TY_INT && t->size == 2);         /* --long-long=64: a long long's value is its address */
 }
 
 static int need_udivmod;
@@ -929,7 +930,7 @@ static int has_call(Node *n)
 static void gen_funcall(Node *n, int r)
 {
     Type *rt = n->func_ty->return_ty;
-    int hidden = is_aggregate(rt);
+    int hidden = is_byaddr(rt);
     int total = hidden ? 1 : 0;
     int t0 = temp_cur;
     int saved_off[LAST_REG + 2];
@@ -983,7 +984,7 @@ static void gen_funcall(Node *n, int r)
     for (a = n->args, i = 0; a; a = a->next, i++) {
         if (!has_call(a))
             continue;
-        if (is_aggregate(a->ty)) {
+        if (is_byaddr(a->ty)) {
             int w = a->ty->size;
             gen_expr(a, base);
             arg_tmp[i] = alloc_temp(w);
@@ -1006,7 +1007,7 @@ static void gen_funcall(Node *n, int r)
     for (a = n->args, i = 0; a; a = a->next, i++) {
         int w = type_words(a->ty);
         if (!has_call(a)) {
-            if (is_aggregate(a->ty)) {
+            if (is_byaddr(a->ty)) {
                 int k;
                 gen_expr(a, base);
                 if (w <= 4) {
@@ -1127,6 +1128,8 @@ static void gen_expr_core(Node *n, int r)
         return;
 
     case ND_NUM:
+        if (n->ty && n->ty->size == 2)
+            error_tok(n->tok, "internal error: a 64-bit constant was not placed in memory");
         fmt_imm(n->val, ib);
         emit("mov R%d, %s", r, ib);
         return;
@@ -1176,7 +1179,7 @@ static void gen_expr_core(Node *n, int r)
         return;
 
     case ND_ASSIGN:
-        if (is_aggregate(n->ty)) {
+        if (is_byaddr(n->ty)) {
             Mem d;
             gen_expr(n->rhs, r);
             lvalue_mem(n->lhs, r + 1, &d);
@@ -1839,7 +1842,7 @@ static void gen_stmt(Node *n, int is_tail)
     case ND_RETURN: {
         int b = reg_base;
         if (n->lhs) {
-            if (is_aggregate(n->ty)) {
+            if (is_byaddr(n->ty)) {
                 gen_expr(n->lhs, b);
                 emit("mov R%d, [BP%+d]", b + 1, cur_fn->retbuf->offset);
                 check_reg(b + 2, n);
@@ -2213,7 +2216,10 @@ static void gen_rom_object(Obj *o)
                 int v = i < o->slen ? o->sdata[i] : 0;
                 if (col == 0)
                     buf_puts(&rodata, "  integer ");
-                buf_printf(&rodata, "%d", v);
+                if (v == (-2147483647 - 1))          /* (the stock assembler takes no -2147483648) */
+                    buf_puts(&rodata, "0x80000000");
+                else
+                    buf_printf(&rodata, "%d", v);
                 col++;
                 if (col == 12 || i == o->slen) {
                     buf_putc(&rodata, '\n');

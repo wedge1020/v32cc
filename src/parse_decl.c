@@ -789,7 +789,7 @@ Type *declspec(Token **rest, Token *tok, VarAttr *attr)
             ty = ty_int;
             break;
         }
-        if ((counter & ~(SIGNED | UNSIGNED)) == (LONG + LONG) || (counter & ~(SIGNED | UNSIGNED)) == (LONG + LONG + INT))
+        if (!opt_ll64 && ((counter & ~(SIGNED | UNSIGNED)) == (LONG + LONG) || (counter & ~(SIGNED | UNSIGNED)) == (LONG + LONG + INT)))
             warn_once(tok, "long-long", "'long long' is a 32-bit word on Vircon32");
         tok = tok->next;
     }
@@ -1431,6 +1431,26 @@ static Obj *yield_symbol(const char *name, int kind)
     return o;
 }
 
+/* --long-long=64: a function of the run-time library libv32ll (parse_wide.c), found by name or declared here with type fty */
+Obj *helper_symbol(const char *name, Type *fty)
+{
+    VarScope *vs = map_get(&file_scope->vars, (char *)name);
+    Scope *saved = scope;
+    Arena *sv;
+    Obj *o;
+    if (vs && vs->var && !vs->var->is_local && vs->var->is_function)
+        return vs->var;
+    sv = perm_enter();
+    scope = file_scope;
+    o = new_gvar(name, fty, 0);
+    scope = saved;
+    o->is_function = 1;
+    o->is_extern = 1;
+    o->line = 0;
+    perm_leave(sv);
+    return o;
+}
+
 /* C23 constexpr: an initializer is required; an integer object's value is remembered for constant expressions
  * (array bounds, case labels, enumerators, static initializers).  tok is at the '=' (or wherever the declarator ended). */
 static void constexpr_note(VarAttr *attr, Obj *var, Token *tok, Token *name)
@@ -1740,6 +1760,24 @@ static void finish_region(Obj *fn, ArenaMark region)
     fn_arena_on = 0;
 }
 
+/* --malloc=tlsf: the allocator functions defined in the stock header misc.h, which the archive replaces */
+static int replaced_by_tlsf(Obj *fn)
+{
+    static const char *names[] = { "malloc", "free", "calloc", "realloc" };
+    const char *path = fn->src_file;
+    size_t len;
+    int i;
+    if (!opt_malloc_tlsf || !fn->is_header || fn->is_static || !path)
+        return 0;
+    len = strlen(path);
+    if (len < 6 || strcmp(path + len - 6, "misc.h") || (len > 6 && path[len - 7] != '/' && path[len - 7] != '\\'))
+        return 0;
+    for (i = 0; i < 4; i++)
+        if (!strcmp(fn->name, names[i]))
+            return 1;
+    return 0;
+}
+
 static void function_definition(Token **rest, Token *tok, Type *ty, Token *name, VarAttr *attr)
 {
     Obj *fn = declare_global(name, ty, attr);
@@ -1785,7 +1823,7 @@ static void function_definition(Token **rest, Token *tok, Type *ty, Token *name,
 
     enter_scope();
 
-    if (is_aggregate(ty->return_ty)) {
+    if (is_byaddr(ty->return_ty)) {
         Obj *rb = new_local_obj("__retbuf", pointer_to(ty->return_ty));
         rb->is_local = 1;
         rb->is_param = 1;
@@ -1839,6 +1877,19 @@ static void function_definition(Token **rest, Token *tok, Type *ty, Token *name,
         return;
     }
     body = compound_stmt(rest, tok->next);
+    if (opt_ll64)
+        wide_finish(body);              /* 64-bit long long constants become words in ROM (parse_wide.c) */
+    if (replaced_by_tlsf(fn)) {
+        /* --malloc=tlsf: misc.h's malloc, free, calloc and realloc stay declared; their bodies are dropped and the
+         * definitions come from libv32tlsf.v32a (docs/TLSF.md) */
+        fn->is_definition = 0;
+        fn->is_extern = 1;
+        fn->body = NULL;
+        leave_scope();
+        current_fn = NULL;
+        finish_region(NULL, region);
+        return;
+    }
     fn->body = body;
     fn->end_line = body->end_;
     fn->stack_size = max_off;

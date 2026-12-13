@@ -8,7 +8,7 @@ edition**, and `__STDC_VERSION__` stays `199901L`. This file says exactly where 
 | Edition | Syntax | Library | Blocking deviations (cannot be closed cheaply) |
 |---|---|---|---|
 | C89/C90 | complete (all probes compile) | complete, hosted | bit-field widths not enforced; `DBL_DIG` is 6 (needs 10); `true`/`false`/`bool` always reserved |
-| C99 | all but VLAs and `_Complex` | all but `<complex.h>`, `<tgmath.h>`, wide I/O, `wcsto*` | `long long` is 32 bits (needs 64); `double` is binary32; no VLAs; no `_Complex` |
+| C99 | all but VLAs and `_Complex` | all but `<complex.h>`, `<tgmath.h>`, wide I/O, `wcsto*` | `long long` is 32 bits by default (64 with `--long-long=64`, see [LONGLONG.md](LONGLONG.md)); `double` is binary32; no VLAs; no `_Complex` |
 | C11 | all but `_Thread_local` semantics and `<threads.h>` | no `<threads.h>`, no Annex K | same as C99 |
 | C23 | about three quarters of the probes | no `<stdbit.h>`, no `<stdckdint.h>` | same, plus `_BitInt`, `_Decimal*`, keyword forms `alignas`/`thread_local`/`static_assert` |
 
@@ -21,8 +21,11 @@ construct that starts or stops compiling fails the build until this file is upda
 Everything is one 32-bit word: `sizeof` of every scalar and pointer is 1, `CHAR_BIT` is 32. That is a legal C
 implementation as far as sizes go. The real deviations from the standards:
 
-* **`long long` is 32 bits.** C99 and later require at least 64. Every use warns (`-Wlong-long`), but `int64_t`,
+* **`long long` is 32 bits by default.** C99 and later require at least 64. Every use warns (`-Wlong-long`), but `int64_t`,
   `uint64_t`, `intmax_t` and `uintmax_t` are silent 32-bit typedefs, so portable code using them compiles and misbehaves.
+  Since `20261213-dev`, `--long-long=64` makes `long long` (and those typedefs, `strtoll`, `%lld`...) two words, with every
+  operation a call to a run-time helper ([LONGLONG.md](LONGLONG.md)). With it, the integer side of C99 is met; the
+  other deviations listed here remain, which is why the option is not called `-std=c99`.
 * **`double` and `long double` are binary32**, the same as `float`; `DBL_DIG` is 6 where C89 onwards need 10. `__STDC_IEC_559__` is not defined.
 * **Narrow types and `limits.h`.** Every type takes one word and `CHAR_BIT` is 32. Plain `char` never wraps, so
   `CHAR_MIN`/`CHAR_MAX` are the `int` range. `short`, `unsigned short`, `signed char` and `unsigned char` (and
@@ -100,9 +103,8 @@ Effort is a rough estimate of work in this code base (S: a day, M: a few days, L
 * `<threads.h>` mapped onto the existing `<pthread.h>` layer, for v32nix only.
 
 ### Large (L) — decide whether they are goals
-* **Real 64-bit `long long`** (and `int64_t`, `intmax_t`, `strtoll`, `%lld`): two-word values in the code generator
-  (arguments, returns, spills, constants), runtime helpers for add/sub/mul/div/shift/compare, `printf`/`scanf`. This is
-  the one change that makes C99 and later honestly claimable on the integer side.
+* **Real 64-bit `long long`**: done as an option, `--long-long=64` (`20261213-dev`, [LONGLONG.md](LONGLONG.md)). Left:
+  `switch` on `long long`, `long long` bit-fields, address initializers of `long long` globals, and making it the default.
 * **64-bit `double`**: soft-float (the CPU only has binary32) plus a rewritten `libm`, `printf` and `strtod`. Without it
   the floating-point requirements of every edition stay violated (as on other targets with a 32-bit `double`; document it, as here).
 * `_Complex`, `_BitInt`, `_Decimal*`: low value for this target. Keep the `__STDC_NO_*` macros.
@@ -111,7 +113,7 @@ Effort is a rough estimate of work in this code base (S: a day, M: a few days, L
 
 1. **`__STDC_VERSION__`.** Syntax now covers most of C11, so many programs test for `>= 201112L` to enable `_Generic`/`_Static_assert`. Raising it is a
    claim; leaving it at `199901L` hides working features. A `-std=` option (above) resolves this.
-2. **Silent 64-bit typedefs.** At minimum make `int64_t`/`uint64_t`/`intmax_t` warn like `long long` does, or implement `long long`.
+2. **Silent 64-bit typedefs.** At minimum make `int64_t`/`uint64_t`/`intmax_t` warn like `long long` does by default (with `--long-long=64` they are 64 bits).
 3. **`true`/`false`/`bool` always reserved** (C89 compatibility), via `-std=`.
 
 ## Added during the audit

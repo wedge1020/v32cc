@@ -182,7 +182,7 @@ override CS := $(patsubst %/DevelopmentTools,%,$(CS))
 # ---- sources ---------------------------------------------------------------
 
 SRCS     = util stages tokenize preprocess type parse_expr parse_grammar parse_decl parse_init \
-           parse_stmt parse_atomic lint buildscript link gen clobbers objfile main
+           parse_stmt parse_atomic parse_wide lint buildscript link gen clobbers objfile main
 OBJS     = $(addprefix $(BUILD)/obj/,$(addsuffix .o,$(SRCS)))
 HDRS     = $(INC)/v32cc.h $(SRC)/parse.h
 DEPS     = $(OBJS:.o=.d)
@@ -208,6 +208,19 @@ LIBC_HDRS    = $(filter-out $(INC)/v32cc.h,$(wildcard inc/*.h)) $(wildcard inc/h
                $(wildcard inc/hosted/*/*.h) $(wildcard inc/vircon32/*.h)
 LIBC_A       = $(LIBOUT)/libc.v32a $(LIBOUT)/libc-std.v32a $(LIBOUT)/libc-v32nix.v32a $(LIBOUT)/libc-v32nix-std.v32a
 
+# --long-long=64 (docs/LONGLONG.md): the run-time library of the long long operations, and the C library once more
+# compiled with a 64-bit long long (printf's %lld, strtoll, ...)
+LIBV32LL_A   = $(LIBOUT)/libv32ll.v32a $(LIBOUT)/libv32ll-std.v32a
+# --malloc=tlsf (docs/TLSF.md): bare console, for NULL -1 and NULL 0, and the hosted entry points (core in libc/tlsf.c)
+LIBV32TLSF_A = $(LIBOUT)/libv32tlsf.v32a $(LIBOUT)/libv32tlsf-std.v32a $(LIBOUT)/libv32tlsf-null0.v32a \
+               $(LIBOUT)/libv32tlsf-null0-std.v32a $(LIBOUT)/libv32tlsf-hosted.v32a $(LIBOUT)/libv32tlsf-hosted-std.v32a
+LIBC_LL64_OBJS         = $(addprefix $(BUILD)/libc/ll64/,$(addsuffix .v32o,$(LIBC_NAMES)))
+LIBC_LL64_STD_OBJS     = $(addprefix $(BUILD)/libc/ll64-standard/,$(addsuffix .v32o,$(LIBC_NAMES)))
+LIBC_NIX_LL64_OBJS     = $(addprefix $(BUILD)/libc/ll64/,$(addsuffix .v32o,$(LIBC_NIX_NAMES)))
+LIBC_NIX_LL64_STD_OBJS = $(addprefix $(BUILD)/libc/ll64-standard/,$(addsuffix .v32o,$(LIBC_NIX_NAMES)))
+LIBC_LL64_A  = $(LIBOUT)/libc-ll64.v32a $(LIBOUT)/libc-ll64-std.v32a $(LIBOUT)/libc-v32nix-ll64.v32a \
+               $(LIBOUT)/libc-v32nix-ll64-std.v32a
+
 V32CC        = $(BIN)/$(PROJ)
 
 # ---- build -----------------------------------------------------------------
@@ -216,7 +229,7 @@ all: compiler libc
 
 compiler: $(V32CC)
 
-libc: $(LIBC_A)
+libc: $(LIBC_A) $(LIBV32LL_A) $(LIBC_LL64_A) $(LIBV32TLSF_A)
 
 debug: override CFLAGS += -g -O0 -DDEBUG
 debug: all
@@ -297,6 +310,94 @@ $(LIBOUT)/libc-v32nix.v32a: $(LIBC_NIX_OBJS) | $(V32CC)
 $(LIBOUT)/libc-v32nix-std.v32a: $(LIBC_NIX_STD_OBJS) | $(V32CC)
 	@mkdir -p $(LIBOUT)
 	$(V32CC) --archive -o $@ $(LIBC_NIX_STD_OBJS)
+
+$(LIBOUT)/libv32ll.v32a: $(BUILD)/rtlib/enhanced/v32ll.v32o | $(V32CC)
+	@mkdir -p $(LIBOUT)
+	$(V32CC) --archive -o $@ $<
+
+$(LIBOUT)/libv32ll-std.v32a: $(BUILD)/rtlib/standard/v32ll.v32o | $(V32CC)
+	@mkdir -p $(LIBOUT)
+	$(V32CC) --archive -o $@ $<
+
+$(LIBOUT)/libv32tlsf.v32a: $(BUILD)/rtlib/tlsf/bare/tlsf_bare.v32o | $(V32CC)
+	@mkdir -p $(LIBOUT)
+	$(V32CC) --archive -o $@ $<
+
+$(BUILD)/rtlib/tlsf/bare/tlsf_bare.v32o: rtlib/tlsf_bare.c inc/v32tlsf.h libc/v32lock.h $(V32CC)
+	@mkdir -p $(dir $@)
+	$(V32CC) -c -w $< -o $@
+
+$(LIBOUT)/libv32tlsf-std.v32a: $(BUILD)/rtlib/tlsf/bare-std/tlsf_bare.v32o | $(V32CC)
+	@mkdir -p $(LIBOUT)
+	$(V32CC) --archive -o $@ $<
+
+$(BUILD)/rtlib/tlsf/bare-std/tlsf_bare.v32o: rtlib/tlsf_bare.c inc/v32tlsf.h libc/v32lock.h $(V32CC)
+	@mkdir -p $(dir $@)
+	$(V32CC) -c --standard  -w $< -o $@
+
+$(LIBOUT)/libv32tlsf-null0.v32a: $(BUILD)/rtlib/tlsf/null0/tlsf_bare.v32o | $(V32CC)
+	@mkdir -p $(LIBOUT)
+	$(V32CC) --archive -o $@ $<
+
+$(BUILD)/rtlib/tlsf/null0/tlsf_bare.v32o: rtlib/tlsf_bare.c inc/v32tlsf.h libc/v32lock.h $(V32CC)
+	@mkdir -p $(dir $@)
+	$(V32CC) -c --null 0  -w $< -o $@
+
+$(LIBOUT)/libv32tlsf-null0-std.v32a: $(BUILD)/rtlib/tlsf/null0-std/tlsf_bare.v32o | $(V32CC)
+	@mkdir -p $(LIBOUT)
+	$(V32CC) --archive -o $@ $<
+
+$(BUILD)/rtlib/tlsf/null0-std/tlsf_bare.v32o: rtlib/tlsf_bare.c inc/v32tlsf.h libc/v32lock.h $(V32CC)
+	@mkdir -p $(dir $@)
+	$(V32CC) -c --null 0 --standard  -w $< -o $@
+
+$(LIBOUT)/libv32tlsf-hosted.v32a: $(BUILD)/rtlib/tlsf/hosted/tlsf_hosted.v32o | $(V32CC)
+	@mkdir -p $(LIBOUT)
+	$(V32CC) --archive -o $@ $<
+
+$(BUILD)/rtlib/tlsf/hosted/tlsf_hosted.v32o: rtlib/tlsf_hosted.c inc/v32tlsf.h libc/v32lock.h $(V32CC)
+	@mkdir -p $(dir $@)
+	$(V32CC) -c --hosted --null 0  -w $< -o $@
+
+$(LIBOUT)/libv32tlsf-hosted-std.v32a: $(BUILD)/rtlib/tlsf/hosted-std/tlsf_hosted.v32o | $(V32CC)
+	@mkdir -p $(LIBOUT)
+	$(V32CC) --archive -o $@ $<
+
+$(BUILD)/rtlib/tlsf/hosted-std/tlsf_hosted.v32o: rtlib/tlsf_hosted.c inc/v32tlsf.h libc/v32lock.h $(V32CC)
+	@mkdir -p $(dir $@)
+	$(V32CC) -c --hosted --null 0 --standard  -w $< -o $@
+
+$(BUILD)/rtlib/enhanced/%.v32o: rtlib/%.c $(V32CC)
+	@mkdir -p $(dir $@)
+	$(V32CC) -c --long-long=64 -w $< -o $@
+
+$(BUILD)/rtlib/standard/%.v32o: rtlib/%.c $(V32CC)
+	@mkdir -p $(dir $@)
+	$(V32CC) -c --long-long=64 --standard -w $< -o $@
+
+$(LIBOUT)/libc-ll64.v32a: $(LIBC_LL64_OBJS) | $(V32CC)
+	@mkdir -p $(LIBOUT)
+	$(V32CC) --archive -o $@ $(LIBC_LL64_OBJS)
+
+$(LIBOUT)/libc-ll64-std.v32a: $(LIBC_LL64_STD_OBJS) | $(V32CC)
+	@mkdir -p $(LIBOUT)
+	$(V32CC) --archive -o $@ $(LIBC_LL64_STD_OBJS)
+
+$(LIBOUT)/libc-v32nix-ll64.v32a: $(LIBC_NIX_LL64_OBJS) | $(V32CC)
+	@mkdir -p $(LIBOUT)
+	$(V32CC) --archive -o $@ $(LIBC_NIX_LL64_OBJS)
+
+$(LIBOUT)/libc-v32nix-ll64-std.v32a: $(LIBC_NIX_LL64_STD_OBJS) | $(V32CC)
+	@mkdir -p $(LIBOUT)
+	$(V32CC) --archive -o $@ $(LIBC_NIX_LL64_STD_OBJS)
+
+$(BUILD)/libc/ll64/%.v32o: libc/%.c $(V32CC) $(LIBC_HDRS) $(wildcard libc/*.h)
+	@mkdir -p $(dir $@)
+	$(V32CC) -c --hosted --null 0 --long-long=64 -w $< -o $@
+
+$(BUILD)/libc/ll64-standard/%.v32o: libc/%.c $(V32CC) $(LIBC_HDRS) $(wildcard libc/*.h)
+	@mkdir -p $(dir $@)
+	$(V32CC) -c --hosted --null 0 --long-long=64 --standard -w $< -o $@
 
 $(BUILD)/libc/enhanced/%.v32o: libc/%.c $(V32CC) $(LIBC_HDRS) $(wildcard libc/*.h)
 	@mkdir -p $(dir $@)
@@ -548,7 +649,7 @@ mancheck:
 install: all
 	@install -d "$(USRLIB)/bin" "$(USRLIB)/bin/lib" "$(USRLIB)/inc"
 	install -m 755 $(V32CC) "$(USRLIB)/bin/$(PROJ)"
-	install -m 644 $(LIBC_A) "$(USRLIB)/bin/lib/"
+	install -m 644 $(LIBC_A) $(LIBC_LL64_A) $(LIBV32LL_A) $(LIBV32TLSF_A) "$(USRLIB)/bin/lib/"
 	cp -R inc/. "$(USRLIB)/inc/"
 	rm -f "$(USRLIB)/inc/v32cc.h"
 	@if [ -d "$(HOME)/bin/bin.$(ARCH)" ]; then d="$(HOME)/bin/bin.$(ARCH)"; \
@@ -573,7 +674,7 @@ sysinstall: all
 	install -m 755 $(V32CC) "$(DESTDIR)$(SYSBIN)/$(PROJ)"
 	cp -R inc/. "$(DESTDIR)$(SYSINC)/"
 	rm -f "$(DESTDIR)$(SYSINC)/v32cc.h"
-	install -m 644 $(LIBC_A) "$(DESTDIR)$(SYSLIBD)/"
+	install -m 644 $(LIBC_A) $(LIBC_LL64_A) $(LIBV32LL_A) $(LIBV32TLSF_A) "$(DESTDIR)$(SYSLIBD)/"
 	install -m 644 LICENSE "$(DESTDIR)$(PREFIX)/share/doc/$(PROJ)/"
 	sh scripts/install_docs.sh $(DEST_LANG) "$(DESTDIR)$(PREFIX)/share/doc/$(PROJ)"
 	@$(MAKE) --no-print-directory man-install

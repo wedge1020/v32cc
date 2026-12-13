@@ -2,8 +2,32 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261208d-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261213-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-12-13 (version `20261213-dev`; 64-bit `long long` and a constant-time heap, both opt-in)
+
+- **`--long-long=64`** (experimental; [docs/LONGLONG.md](docs/LONGLONG.md)): `long long` becomes two words, low word first,
+  carried by address like a struct; every operation is a call to `libv32ll.v32a` (`rtlib/v32ll.c`, linked automatically),
+  constants are folded in 64 bits, C99 constant typing, `LLONG_MAX`/`ULLONG_MAX`, `int64_t`/`uint64_t`/`intmax_t` and
+  `PRId64`/`SCNd64` follow. Hosted: `libc-ll64*.v32a` with `printf`/`scanf` `ll j q`, `strtoll strtoull atoll llabs lldiv
+  strtoimax strtoumax llrint llround`. Predefines `__V32CC_LONG_LONG__` 64 and `__SIZEOF_LONG_LONG__` 2. Not supported:
+  `switch` on `long long`, `long long` bit-fields, address initializers; not with `--stock-mode`. The option is not
+  called `-std=c99`: `double` is still binary32, and there are no VLAs, `_Complex`, `<tgmath.h>` or wide I/O
+  ([docs/CONFORMANCE.md](docs/CONFORMANCE.md)). Tests `t_longlong64` (69 checks), `t_longlong64_hosted` (23).
+- **`<v32tlsf.h>` and `--malloc=tlsf`** (experimental; [docs/TLSF.md](docs/TLSF.md), `v32-tlsf(3)`): a two-level
+  segregated-fit heap, constant time for `alloc` and `free`, one word of overhead per block, immediate merging, several
+  regions and a grow hook, double-free and bad-pointer detection, `V32_TLSF_CHECK` poisoning, `v32_tlsf_check` and
+  statistics. `--malloc=tlsf` puts the `malloc` family on it: bare programs (misc.h's four bodies are skipped, the header is
+  unchanged; `libv32tlsf[-null0][-std].v32a`) and hosted (`libv32tlsf-hosted[-std].v32a`, `v32_set_heap`/`v32_heap_info`
+  kept, `sbrk` growth under v32nix). `free` already returned memory with both earlier allocators; the stock one's cost
+  grows with the number of blocks (739 vs 475 cycles per operation at ~300 live blocks, 3364 vs 454 at ~1500). Tests
+  `t_tlsf`, `t_tlsf_null0` (37 checks each), `t_malloc_tlsf` (11), `t_malloc_tlsf_hosted` (12).
+- The hosted allocator moved from `libc/stdlib.c` to its own member, `libc/malloc.c` (unchanged code), so another archive
+  can replace it. `make install` now also installs the `ll64`, `libv32ll` and `libv32tlsf` archives.
+- `tests/run.py`: markers `LONG-LONG=64`, `MALLOC=TLSF`, `NULL=<n>`.
+- Default output unchanged: every bare-mode test compiles to the same assembly as `20261208d-dev`; hosted programs contain
+  the same code in a different order (the allocator is now a separate library member).
 
 ## 2026-12-08 (version `20261208d-dev`; asynchronous input)
 

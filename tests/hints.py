@@ -357,7 +357,18 @@ def main():
         if not f.endswith('.c') or f in ('t_card.c',) or f.startswith(('t_libc', 't_main', 't_yield_n')):
             continue
         src = os.path.join(cdir, f)
-        x0, x2 = asm('p0', '-w', src=src), asm('p2', '-w', '-O2', src=src)
+        head = open(src).read(200)
+        if 'HOSTED' in head:        # the library tests, like t_libc*: left to tests/run.py
+            continue
+        mflags = []                 # the options tests/run.py gives for these markers
+        if 'LONG-LONG=64' in head:
+            mflags.append('--long-long=64')
+        if 'MALLOC=TLSF' in head:
+            mflags.append('--malloc=tlsf')
+        m = re.search(r'NULL=(-?\w+)', head)
+        if m:
+            mflags += ['--null', m.group(1)]
+        x0, x2 = asm('p0', '-w', *mflags, src=src), asm('p2', '-w', '-O2', *mflags, src=src)
         s = '\n'.join(l for l in x2.split('\n') if not l.lstrip().startswith(';@'))
         s = re.sub(r'  ;@v$', '', s, flags=re.M)
         check(s == x0, f'{f}: -O2 differs from -O0 beyond comments')

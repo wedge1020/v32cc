@@ -117,7 +117,7 @@ static Node *conditional_impl(Token **rest, Token *tok)
         b = conditional(&tok, tok);
         *rest = tok;
 
-        to_bool(c);
+        c = to_bool(c);
         if (c->kind == ND_NUM && is_integer(c->ty) && a->ty && b->ty &&
             is_numeric(a->ty) && is_numeric(b->ty)) {
             /* fold  const ? a : b  while keeping the common type */
@@ -176,8 +176,8 @@ static Node *mul(Token **rest, Token *tok);
 static Node *new_logic(NodeKind kind, Node *l, Node *r, Token *tok)
 {
     Node *n;
-    to_bool(l);
-    to_bool(r);
+    l = to_bool(l);
+    r = to_bool(r);
     if (l->kind == ND_NUM && r->kind == ND_NUM && is_integer(l->ty) && is_integer(r->ty)) {
         return new_num(kind == ND_LOGAND ? (l->val != 0 && r->val != 0) : (l->val != 0 || r->val != 0), tok);
     }
@@ -393,6 +393,8 @@ static Node *new_cond_neg(Node *e, Token *tok)
         return new_num_typed(-e->val, e->ty, tok);
     if (e->kind == ND_FNUM)
         return new_fnum(-e->fval, tok);
+    if (is_wide(e->ty))
+        return wide_unary(ND_NEG, e, tok);
     n = new_unary(ND_NEG, e, tok);
     n->ty = e->ty;
     return n;
@@ -472,7 +474,7 @@ static Node *unary_impl(Token **rest, Token *tok)
     if (tok_equal(tok, "!")) {
         Node *e = cast_expr(rest, tok->next);
         Node *n;
-        to_bool(e);
+        e = to_bool(e);
         if (e->kind == ND_NUM && is_integer(e->ty))
             return new_num(e->val == 0, start);
         n = new_unary(ND_NOT, e, start);
@@ -490,6 +492,8 @@ static Node *unary_impl(Token **rest, Token *tok)
             e = new_cast(e, ty_int);
         if (e->kind == ND_NUM)
             return new_num_typed(~e->val, e->ty, start);
+        if (is_wide(e->ty))
+            return wide_unary(ND_BITNOT, e, start);
         n = new_unary(ND_BITNOT, e, start);
         n->ty = e->ty;
         return n;
@@ -660,7 +664,7 @@ static Node *funcall(Token **rest, Token *tok, Node *fn)
     n->func_ty = fty;
     n->args = head.next;
     n->ty = fty->return_ty;
-    if (is_aggregate(fty->return_ty)) {
+    if (is_byaddr(fty->return_ty)) {
         n->var = new_lvar("", fty->return_ty);
         words += 1;
     }

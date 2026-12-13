@@ -290,9 +290,31 @@ static long to_long(double r)
 }
 
 long lrint(double x) { return to_long(rint_even(x)); }
-int llrint(double x) { return to_long(rint_even(x)); }
 long lround(double x) { return to_long(round(x)); }
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+/* --long-long=64: the two-word results, saturating with EDOM like to_long */
+static long long to_llong(double r)
+{
+    if (r != r) {
+        errno = EDOM;
+        return 0;
+    }
+    if (r >= 9223372036854775808.0f) {
+        errno = EDOM;
+        return 0x7FFFFFFFFFFFFFFFll;
+    }
+    if (r < -9223372036854775808.0f) {
+        errno = EDOM;
+        return -0x7FFFFFFFFFFFFFFFll - 1;
+    }
+    return (long long)r;
+}
+long long llrint(double x) { return to_llong(rint_even(x)); }
+long long llround(double x) { return to_llong(round(x)); }
+#else
+int llrint(double x) { return to_long(rint_even(x)); }
 int llround(double x) { return to_long(round(x)); }
+#endif
 
 /* exact arithmetic on pairs of floats (for cbrt and fma) */
 static void two_sum(float a, float b, float *s, float *e)
@@ -1249,12 +1271,22 @@ int ilogbf(float x) { return ilogb(x); }
 int ilogbl(long double x) { return ilogb(x); }
 long lrintf(float x) { return lrint(x); }
 long lrintl(long double x) { return lrint(x); }
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+long long llrintf(float x) { return llrint(x); }
+long long llrintl(long double x) { return llrint(x); }
+#else
 int llrintf(float x) { return llrint(x); }
 int llrintl(long double x) { return llrint(x); }
+#endif
 long lroundf(float x) { return lround(x); }
 long lroundl(long double x) { return lround(x); }
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+long long llroundf(float x) { return llround(x); }
+long long llroundl(long double x) { return llround(x); }
+#else
 int llroundf(float x) { return llround(x); }
 int llroundl(long double x) { return llround(x); }
+#endif
 float remquof(float x, float y, int *q) { return (float)remquo(x, y, q); }
 long double remquol(long double x, long double y, int *q) { return remquo(x, y, q); }
 float nanf(const char *tagp) { return (float)nan(tagp); }

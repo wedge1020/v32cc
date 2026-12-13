@@ -24,7 +24,7 @@
 #define V32CC_HAVE_REALPATH 1
 #endif
 
-#define V32CC_VERSION "20261208-dev"
+#define V32CC_VERSION "20261213-dev"
 
 typedef struct Type Type;
 typedef struct Node Node;
@@ -253,6 +253,8 @@ Token *preprocess(Token *tok);
 void preprocess_stream(File *f, void (*emit)(Token *list, void *ctx), void *ctx);   /* -E a line at a time (VM-5) */
 void cpp_finish(void);
 extern int opt_null_value;      /* NULL expands to this (default -1) */
+extern int opt_ll64;            /* --long-long=64: long long is two words (docs/LONGLONG.md) */
+extern int opt_malloc_tlsf;     /* --malloc=tlsf: malloc is the <v32tlsf.h> heap (docs/TLSF.md) */
 extern int opt_freestanding;
 extern int opt_hosted;
 extern int opt_yield_points;       /* --yield-points[=N]: 0 off, 1 at every point, N at every Nth */
@@ -317,6 +319,8 @@ int is_numeric(Type *t);
 int is_pointer(Type *t);                /* pointer or array */
 int is_scalar(Type *t);
 int is_aggregate(Type *t);              /* struct/union */
+int is_wide(Type *t);                   /* a 64-bit long long (--long-long=64): an integer of two words */
+int is_byaddr(Type *t);                 /* passed, returned and copied by address: struct, union, 64-bit long long */
 int is_compatible(Type *a, Type *b);
 Type *copy_type(Type *t);
 Type *intern_func(Type *ret, Type *params, int is_variadic, int is_oldstyle);   /* the shared function type (prototypes) */

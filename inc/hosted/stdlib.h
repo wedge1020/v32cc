@@ -9,7 +9,11 @@
 
 typedef struct { int quot; int rem; } div_t;
 typedef struct { long quot; long rem; } ldiv_t;
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+typedef struct { long long quot; long long rem; } lldiv_t;       /* --long-long=64: two-word members */
+#else
 typedef struct { int quot; int rem; } lldiv_t;                 /* long long members: long long is the 32-bit int, spelled int so that no program gets the long-long warning */
+#endif
 
 void *malloc(size_t n);
 void *calloc(size_t count, size_t size);
@@ -26,17 +30,31 @@ int abs(int v);
 long labs(long v);
 div_t div(int a, int b);
 ldiv_t ldiv(long a, long b);
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+long long llabs(long long v);
+lldiv_t lldiv(long long a, long long b);
+#else
 int llabs(int v);                                   /* long long llabs(long long) */
 lldiv_t lldiv(int a, int b);                        /* lldiv(long long, long long) */
+#endif
 
 int atoi(const char *s);
 long atol(const char *s);
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+long long atoll(const char *s);
+#else
 long atoll(const char *s);
+#endif
 double atof(const char *s);
 long strtol(const char *s, char **end, int base);
 unsigned long strtoul(const char *s, char **end, int base);
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+long long strtoll(const char *s, char **end, int base);
+unsigned long long strtoull(const char *s, char **end, int base);
+#else
 long strtoll(const char *s, char **end, int base);
 unsigned long strtoull(const char *s, char **end, int base);
+#endif
 double strtod(const char *s, char **end);
 float strtof(const char *s, char **end);
 long double strtold(const char *s, char **end);      /* long double is a float too: the same as strtod */

@@ -1,0 +1,137 @@
+.TH V32-TLSF 3 "December 13, 2026" "v32cc 20261213-dev" "v32cc hosted C library"
+.SH NAME
+v32_tlsf_init, v32_tlsf_alloc, v32_tlsf_free, v32_tlsf_realloc, v32_tlsf_check \- constant-time heap (two-level segregated fit)
+.SH SYNOPSIS
+.nf
+.B #include <v32tlsf.h>
+.sp
+.B int   v32_tlsf_init(v32_tlsf *h, void *mem, size_t words);
+.B int   v32_tlsf_add(v32_tlsf *h, void *mem, size_t words);
+.B void  v32_tlsf_set_flags(v32_tlsf *h, int flags);
+.B void  v32_tlsf_set_grow(v32_tlsf *h, int (*grow)(v32_tlsf *h, size_t words));
+.B void  v32_tlsf_set_error(v32_tlsf *h, void (*error)(v32_tlsf *h, void *p, const char *what));
+.sp
+.B void *v32_tlsf_alloc(v32_tlsf *h, size_t words);
+.B void  v32_tlsf_free(v32_tlsf *h, void *p);
+.B void *v32_tlsf_realloc(v32_tlsf *h, void *p, size_t words);
+.B void *v32_tlsf_calloc(v32_tlsf *h, size_t count, size_t size);
+.B size_t v32_tlsf_usable(void *p);
+.B int   v32_tlsf_owns(v32_tlsf *h, void *p);
+.sp
+.B int   v32_tlsf_check(v32_tlsf *h);
+.B void  v32_tlsf_stats(v32_tlsf *h, struct v32_tlsf_stats *s);
+.B v32_tlsf *v32_tlsf_default(void);
+.fi
+.SH DESCRIPTION
+.B EXPERIMENTAL.
+The interface may change.
+.PP
+A heap over regions of RAM that the caller supplies, in which allocating and
+freeing take the same time however many blocks there are.
+Free blocks are kept in size classes (one level per power of two, each split
+into 16 classes) found through two bitmaps.
+Each block has a one-word header; a free block is merged with its free
+neighbours at once.
+All sizes are in words.
+.PP
+.B v32_tlsf_init
+makes a heap over
+.I words
+words at
+.I mem
+and returns 0, or \-1 when fewer than 5 words are given.
+.B v32_tlsf_add
+adds a region (up to 16); a region that starts where the last one ends extends it.
+.PP
+.B v32_tlsf_alloc
+returns a block of at least
+.I words
+words (at least 3), or NULL.
+.B v32_tlsf_free
+ignores NULL.
+.B v32_tlsf_realloc
+shrinks or grows in place when it can, else moves the block; with
+.I p
+NULL it allocates, with
+.I words
+0 it frees and returns NULL.
+.B v32_tlsf_calloc
+returns zeroed memory, or NULL when
+.I count
+times
+.I size
+overflows.
+.B v32_tlsf_usable
+gives the payload size of a block.
+.PP
+A block freed twice, or a pointer that is not the start of one of the heap's
+blocks, is not freed: the heap's
+.B errors
+count goes up and the error hook, if any, is called.
+With the flag
+.BR V32_TLSF_CHECK ,
+pointers outside the heap's regions are caught too, and freed blocks are
+filled with
+.B V32_TLSF_POISON
+so that
+.B v32_tlsf_check
+reports writes after free.
+.B v32_tlsf_check
+returns the number of inconsistencies found (0 when the heap is sound).
+.B v32_tlsf_stats
+fills
+.BR "struct v32_tlsf_stats" :
+.BR total ,
+.BR used ,
+.BR free ,
+.BR largest ,
+.BR peak ,
+.BR blocks ,
+.BR free_blocks ,
+.BR failures ,
+.BR errors .
+.PP
+The grow hook is called when a request does not fit; it may add memory with
+.B v32_tlsf_add
+and return nonzero, and the request is tried once more.
+.PP
+A heap has no lock: share one between threads only with a lock around each call.
+.SH USING IT
+With
+.BR \-\-hosted ,
+the functions are in the C library.
+In a bare console program, define
+.B V32TLSF_IMPLEMENTATION
+in one source file before including the header.
+.PP
+.B v32cc \-\-malloc=tlsf
+makes
+.BR malloc ,
+.BR calloc ,
+.B realloc
+and
+.B free
+use a TLSF heap: the stock
+.BR misc.h 's
+heap (from
+.B malloc_start_address
+to
+.BR malloc_end_address )
+in a bare program, the C library's heap
+.RB ( v32_set_heap (3))
+with
+.BR \-\-hosted .
+.B v32_tlsf_default
+returns that heap; with
+.B \-\-hosted
+and no
+.B \-\-malloc=tlsf
+it returns NULL.
+Give the option both when compiling and when linking.
+.SH SEE ALSO
+.BR v32cc (1),
+.BR v32\-arena (3),
+.BR v32\-heap (3),
+.BR vircon32\-misc (3)
+.PP
+docs/TLSF.md in the source distribution.

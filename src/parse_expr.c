@@ -17,6 +17,8 @@ Node *new_node(NodeKind kind, Token *tok)
 
 static long long wrap(Type *ty, long long v)
 {
+    if (ty && ty->kind == TY_INT && ty->size == 2)
+        return v;                       /* --long-long=64: all 64 bits (an unsigned one is kept as its bit pattern) */
     if (ty && ty->kind == TY_INT && ty->bits) {
         unsigned m = (1u << ty->bits) - 1u, u = (unsigned)v & m;
         if (!ty->is_unsigned && (u & (1u << (ty->bits - 1))))
@@ -122,7 +124,8 @@ Node *new_cast(Node *e, Type *ty)
         }
     }
     if (e->kind == ND_NUM && is_float(ty)) {
-        Node *r = new_fnum(e->ty->is_unsigned ? (double)(unsigned)e->val : (double)e->val, e->tok);
+        Node *r = new_fnum(is_wide(e->ty) && e->ty->is_unsigned ? (double)(unsigned long long)e->val :
+                           e->ty->is_unsigned ? (double)(unsigned)e->val : (double)e->val, e->tok);
         r->ty = ty;
         return r;
     }
@@ -137,8 +140,12 @@ Node *new_cast(Node *e, Type *ty)
     if (e->kind == ND_FNUM && (is_integer(ty) || ty->kind == TY_PTR)) {
         if (ty->kind == TY_BOOL)
             return new_num_typed(e->fval != 0, ty, e->tok);
+        if (is_wide(ty) && ty->is_unsigned)
+            return new_num_typed(e->fval <= 0 ? 0 : (long long)(unsigned long long)e->fval, ty, e->tok);
         return new_num_typed((long long)e->fval, ty, e->tok);
     }
+    if (opt_ll64 && e->ty && (is_wide(e->ty) || is_wide(ty)) && e->ty != ty)
+        return wide_cast(e, ty);        /* parse_wide.c */
     if (ty->kind == TY_BOOL && e->ty && is_boolish(e)) {
         e->ty = ty_int;         /* already 0/1 */
         return e;
@@ -168,6 +175,8 @@ Node *to_bool(Node *n)
         return n;
     if (n->ty->kind == TY_STRUCT || n->ty->kind == TY_UNION)
         error_tok(n->tok, "used struct/union type value where scalar is required");
+    if (is_wide(n->ty))
+        return wide_bool(n);            /* --long-long=64 */
     return n;
 }
 
@@ -183,6 +192,44 @@ static void usual_arith_conv(Node **lhs, Node **rhs)
 static Node *fold_binary(NodeKind kind, Node *lhs, Node *rhs, Token *tok)
 {
     Type *ty = lhs->ty;
+    if (is_num_node(lhs) && is_num_node(rhs) && is_wide(lhs->ty)) {
+        /* --long-long=64: in 64 bits (a shift's count is an int) */
+        unsigned long long a = (unsigned long long)lhs->val, b = (unsigned long long)rhs->val, r;
+        long long sa = lhs->val, sb = rhs->val;
+        int u = ty->is_unsigned;
+        switch (kind) {
+        case ND_ADD: r = a + b; break;
+        case ND_SUB: r = a - b; break;
+        case ND_MUL: r = a * b; break;
+        case ND_DIV:
+            if (b == 0) return NULL;
+            r = u ? a / b : (sb == -1 ? 0 - a : (unsigned long long)(sa / sb));
+            break;
+        case ND_MOD:
+            if (b == 0) return NULL;
+            r = u ? a % b : (sb == -1 ? 0 : (unsigned long long)(sa % sb));
+            break;
+        case ND_BITAND: r = a & b; break;
+        case ND_BITOR: r = a | b; break;
+        case ND_BITXOR: r = a ^ b; break;
+        case ND_SHL:
+            if (sb < 0 || sb > 63) return NULL;
+            r = a << sb;
+            break;
+        case ND_SHR:
+            if (sb < 0 || sb > 63) return NULL;
+            r = u ? a >> sb : (sa < 0 ? ~(~a >> sb) : a >> sb);
+            break;
+        case ND_EQ: return new_num_typed(a == b, ty_int, tok);
+        case ND_NE: return new_num_typed(a != b, ty_int, tok);
+        case ND_LT: return new_num_typed(u ? a < b : sa < sb, ty_int, tok);
+        case ND_LE: return new_num_typed(u ? a <= b : sa <= sb, ty_int, tok);
+        case ND_GT: return new_num_typed(u ? a > b : sa > sb, ty_int, tok);
+        case ND_GE: return new_num_typed(u ? a >= b : sa >= sb, ty_int, tok);
+        default: return NULL;
+        }
+        return new_num_typed((long long)r, ty, tok);
+    }
     if (is_num_node(lhs) && is_num_node(rhs) && is_integer(lhs->ty) && is_integer(rhs->ty)) {
         long long a = lhs->val, b = rhs->val, r;
         int u = ty->kind == TY_INT && ty->is_unsigned;
@@ -260,7 +307,8 @@ Node *new_binary(NodeKind kind, Node *lhs, Node *rhs, Token *tok)
         if (!is_integer(lhs->ty) || !is_integer(rhs->ty))
             error_tok(tok, "invalid operands to shift (%s and %s): integer required",
                       type_name(lhs->ty), type_name(rhs->ty));
-        lhs = new_cast(lhs, lhs->ty->kind == TY_INT && lhs->ty->is_unsigned ? ty_uint : ty_int);
+        if (!is_wide(lhs->ty))
+            lhs = new_cast(lhs, lhs->ty->kind == TY_INT && lhs->ty->is_unsigned ? ty_uint : ty_int);
         rhs = new_cast(rhs, ty_int);
         break;
     case ND_EQ: case ND_NE: case ND_LT: case ND_LE: case ND_GT: case ND_GE:
@@ -270,6 +318,10 @@ Node *new_binary(NodeKind kind, Node *lhs, Node *rhs, Token *tok)
             rhs = new_cast(rhs, pointer_to(rhs->ty));
         if (is_pointer(lhs->ty) || is_pointer(rhs->ty)) {
             /* pointers (or an integer compared with a pointer): plain word compare; a literal 0 means NULL */
+            if (is_wide(lhs->ty))
+                lhs = new_cast(lhs, ty_uint);
+            if (is_wide(rhs->ty))
+                rhs = new_cast(rhs, ty_uint);
             if (is_pointer(lhs->ty) && rhs->kind == ND_NUM && rhs->val == 0 && is_integer(rhs->ty))
                 rhs = new_cast(rhs, lhs->ty->kind == TY_ARRAY ? pointer_to(lhs->ty->base) : lhs->ty);
             else if (is_pointer(rhs->ty) && lhs->kind == ND_NUM && lhs->val == 0 && is_integer(lhs->ty))
@@ -295,6 +347,8 @@ Node *new_binary(NodeKind kind, Node *lhs, Node *rhs, Token *tok)
     n = fold_binary(kind, lhs, rhs, tok);
     if (n)
         return n;
+    if (lhs->ty && is_wide(lhs->ty) && kind != ND_LOGAND && kind != ND_LOGOR)
+        return wide_binary(kind, lhs, rhs, tok);        /* --long-long=64: a call (parse_wide.c) */
 
     n = new_node(kind, tok);
     n->lhs = lhs;
@@ -459,6 +513,9 @@ Node *new_opassign(NodeKind op, Node *lhs, Node *rhs, Token *tok)
     }
     if (lhs->ty->is_const)
         error_tok(tok, "assignment to const-qualified object");
+    if (opt_ll64 && lhs->ty->kind != TY_PTR && rhs->ty && is_numeric(lhs->ty) && is_numeric(rhs->ty) &&
+        (is_wide(lhs->ty) || is_wide(rhs->ty)))
+        return wide_opassign(op, lhs, rhs, tok);        /* a = a op b (parse_wide.c) */
     n = new_node(ND_OPASSIGN, tok);
     n->val = op;
     n->lhs = lhs;
@@ -515,6 +572,8 @@ Node *new_incdec(Node *lhs, int delta, int is_post, Token *tok)
         error_tok(tok, "invalid operand to increment/decrement (%s)", type_name(lhs->ty));
         return lhs;
     }
+    if (is_wide(lhs->ty))
+        return wide_incdec(lhs, delta, is_post, tok);   /* parse_wide.c */
     n = new_node(ND_INCDEC, tok);
     n->lhs = lhs;
     n->ty = lhs->ty;
@@ -584,6 +643,8 @@ static int is_const_integer_object(Obj *var)
 double eval_double(Node *n)
 {
     if (is_integer(n->ty)) {
+        if (is_wide(n->ty) && n->ty->is_unsigned)
+            return (double)(unsigned long long)eval(n);
         if (n->ty->is_unsigned)
             return (double)(unsigned)eval(n);
         return (double)eval(n);
@@ -896,6 +957,28 @@ Node *convert_number(Token *tok)
                 return new_num(0, tok);
             }
             p++;
+        }
+        if (opt_ll64) {
+            /* --long-long=64, C99 6.4.4.1: the first type of the list that holds the value (long is one word) */
+            int dec = base == 10;
+            Type *ty;
+            if (overflow)
+                warn_kind(tok, "constant-range", "integer constant '%s' is too large for 64 bits; truncated", s);
+            if (l_count < 2 && !u_suffix && v <= 0x7FFFFFFFull)
+                ty = ty_spelled(ty_int, l_count ? SP_LONG : 0);
+            else if (l_count < 2 && (u_suffix || !dec) && v <= 0xFFFFFFFFull)
+                ty = ty_spelled(ty_uint, l_count ? SP_LONG : 0);
+            else if (!u_suffix && v <= 0x7FFFFFFFFFFFFFFFull)
+                ty = ty_spelled(ty_int, SP_LLONG);
+            else {
+                if (!u_suffix && dec)
+                    warn_kind(tok, "constant-range", "integer constant '%s' does not fit in 'long long'; treated as unsigned", s);
+                ty = ty_spelled(ty_uint, SP_LLONG);
+            }
+            n = new_node(ND_NUM, tok);
+            n->val = is_wide(ty) ? (long long)v : ty->is_unsigned ? (long long)(unsigned)v : (long long)v;
+            n->ty = ty;
+            return n;
         }
         if (overflow || v > 0xFFFFFFFFull) {
             warn_kind(tok, "constant-range", "integer constant '%s' is too large for a 32-bit word; truncated", s);

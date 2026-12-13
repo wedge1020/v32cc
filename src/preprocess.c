@@ -11,6 +11,8 @@
 #include <ctype.h>
 
 int opt_null_value = -1;
+int opt_ll64;
+int opt_malloc_tlsf;
 int opt_freestanding;
 int opt_hosted;
 
@@ -1997,6 +1999,12 @@ void cpp_init(void)
     cpp_define("__STDC_VERSION__", "199901L");
     cpp_define("__STDC_HOSTED__", opt_hosted ? "1" : "0");
     cpp_define("__WORD_SIZE__", "1");
+    if (opt_ll64) {                     /* --long-long=64 (docs/LONGLONG.md) */
+        cpp_define("__V32CC_LONG_LONG__", "64");
+        cpp_define("__SIZEOF_LONG_LONG__", "2");
+    }
+    if (opt_malloc_tlsf)                /* --malloc=tlsf (docs/TLSF.md) */
+        cpp_define("__V32CC_MALLOC_TLSF__", "1");
     cpp_define("__STDC_NO_COMPLEX__", "1");
     cpp_define("__STDC_NO_VLA__", "1");
     cpp_define("__STDC_NO_THREADS__", "1");

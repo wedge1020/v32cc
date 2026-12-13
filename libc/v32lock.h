@@ -40,7 +40,7 @@ struct __pthread {
 #define V32_RLOCK(rl) (__threaded ? (__v32_rlock(rl), 1) : 0)
 #define V32_RUNLOCK(rl, took) do { if (took) __v32_runlock(rl); } while (0)
 
-extern int __v32_heap_lock;             /* malloc, free, realloc, calloc (stdlib.c) */
+extern int __v32_heap_lock;             /* malloc, free, realloc, calloc (malloc.c, or libv32tlsf-hosted under --malloc=tlsf) */
 extern int __v32_files_lock[3];         /* the table of FILEs (stdio.c) */
 extern int __v32_curses_lock[3];        /* the curses state (curses.c) */
 void __v32_stdio_after_fork(void);      /* stdio.c: every FILE's lock free again */

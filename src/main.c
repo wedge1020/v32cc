@@ -275,6 +275,14 @@ static void usage(void)
     help_opt("--null",
              "  --null <value>  The value of NULL and of a constant 0 as a pointer; a pointer is true when it differs "
              "from it (default -1, as in the stock compiler)");
+    help_opt("--long-long=",
+             "  --long-long=64  long long is 64 bits, as C99 requires (two words; its arithmetic calls a small run-time\n"
+             "                  library, libv32ll, linked in automatically).  Every file of a program must agree.\n"
+             "                  --long-long=32 (the default) keeps it one 32-bit word, as in the stock compiler");
+    help_opt("--malloc=",
+             "  --malloc=tlsf   malloc, calloc, realloc and free are the constant-time <v32tlsf.h> heap (1 word per block,\n"
+             "                  merges on free, double-free detection), linked from libv32tlsf; bare (misc.h) and --hosted.\n"
+             "                  Give it when compiling (-c) and when linking.  --malloc=default keeps misc.h's / the C library's");
     help_opt("--stock-mode",
              "  --stock-mode    Behave as the stock `compile` (also when run under that name): its dialect where it\n"
              "                  differs from C (`int* a, b` declares two pointers, struct ==, run-time global initializers,\n"
@@ -902,6 +910,32 @@ static int same_file(const char *a, const char *b)
 #endif
 }
 
+/* A library archive of the compiler's: next to it in lib/, in ../lib, where it is installed, or in the install layouts */
+static char *find_library(const char *dir, const char *name)
+{
+    char *cand[5];
+    int c;
+    cand[0] = xformat("%s/lib/%s", dir, name);
+    cand[1] = xformat("%s/../lib/%s", dir, name);
+    cand[2] = NULL;
+#ifdef V32CC_LIBDIR
+    cand[2] = xformat("%s/%s", V32CC_LIBDIR, name);   /* installed apart from the binary */
+#endif
+    cand[3] = xformat("%s/../Vircon32/v32tools/library/v32cc/%s", dir, name);
+    cand[4] = xformat("%s/library/v32cc/%s", dir, name);   /* the Windows install layout, moved */
+    for (c = 0; c < 5; c++) {
+        FILE *t;
+        if (!cand[c])
+            continue;
+        t = fopen(cand[c], "r");
+        if (t) {
+            fclose(t);
+            return cand[c];
+        }
+    }
+    return NULL;
+}
+
 /* Binary mode: objects and archives are read back with byte offsets (archive_read_member), which a Windows text-mode
  * stream would break by writing every \n as \r\n.  Assembly is LF-only on every host, as the stock tools accept. */
 static FILE *open_output(const char *path)
@@ -1010,6 +1044,13 @@ int main(int argc, char **argv)
         if (!strcmp(a, "--freestanding")) { opt_freestanding = 1; continue; }
         if (!strcmp(a, "--hosted")) { opt_hosted = 1; continue; }
         if (!strncmp(a, "--hosted-libc=", 14) && a[14]) { opt_hosted = 1; hosted_libc = a + 14; continue; }
+        if (!strcmp(a, "--long-long=64")) { opt_ll64 = 1; continue; }
+        if (!strcmp(a, "--long-long=32")) { opt_ll64 = 0; continue; }
+        if (!strcmp(a, "--malloc=tlsf")) { opt_malloc_tlsf = 1; continue; }
+        if (!strcmp(a, "--malloc=default")) { opt_malloc_tlsf = 0; continue; }
+        if (!strncmp(a, "--malloc=", 9))
+            fatal("--malloc= takes tlsf or default, not '%s'", a + 9);
+        if (!strncmp(a, "--long-long=", 12)) fatal("--long-long takes 32 or 64");
         if (!strcmp(a, "--yield-points")) { opt_yield_points = 1; continue; }
         if (!strcmp(a, "--yield-points=all")) { opt_yield_points = 1; opt_yield_loops = 0; continue; }
         if (!strcmp(a, "--yield-points=loops")) { opt_yield_points = 1; opt_yield_loops = 1; continue; }
@@ -1160,6 +1201,10 @@ int main(int argc, char **argv)
     }
     if (preprocess_only)
         compile_only = 0;
+    if (opt_ll64 && opt_stock_dialect)
+        fatal("--long-long=64 cannot be combined with --stock-mode: the stock compiler's long long is one word");
+    if (opt_malloc_tlsf && opt_stock_dialect)
+        fatal("--malloc=tlsf cannot be combined with --stock-mode: it is the stock compiler's dialect and library");
     if (opt_data_after_text && data_base_given)
         fatal("--data-after-text places the data itself: it cannot be combined with --data-base");
     if (opt_data_after_text)
@@ -1196,40 +1241,49 @@ int main(int argc, char **argv)
     }
 
     dir = exe_dir(argv[0]);
+    if (opt_malloc_tlsf && !compile_only && !preprocess_only) {
+        /* --malloc=tlsf: the allocator entry points over <v32tlsf.h> (rtlib/tlsf_*.c), ahead of the C library,
+         * so that libc's malloc.c member is not taken */
+        const char *name;
+        char *lib;
+        if (opt_hosted) {
+            if (null_given && opt_null_value != 0)
+                fatal("--malloc=tlsf with --hosted needs NULL to be 0 (the C library's)");
+            name = opt_asm_standard ? "libv32tlsf-hosted-std.v32a" : "libv32tlsf-hosted.v32a";
+        } else {
+            if (opt_null_value != 0 && opt_null_value != -1)
+                fatal("--malloc=tlsf is built for NULL -1 (the default) and NULL 0, not --null %d", opt_null_value);
+            name = xformat("libv32tlsf%s%s.v32a", opt_null_value == 0 ? "-null0" : "", opt_asm_standard ? "-std" : "");
+        }
+        lib = find_library(dir, name);
+        if (!lib)
+            fatal("--malloc=tlsf needs %s in lib/ or library/v32cc/ next to the compiler (in the source tree: `make libc`)", name);
+        vec_push(&inputs, lib);
+    }
     if (opt_hosted && !compile_only && !preprocess_only) {
         /* the ISO convention is NULL == 0; the library is the archive built for this assembly syntax, and returning
          * from main is exit() through the library's v32_main_exit */
-        char *lib = NULL;
-        const char *name = opt_asm_standard ? "libc-std.v32a" : "libc.v32a";
-        if (hosted_libc)
-            name = xformat(opt_asm_standard ? "libc-%s-std.v32a" : "libc-%s.v32a", hosted_libc);
-        char *cand[5];
-        int c;
+        char *lib;
+        /* libc[-NAME][-ll64][-std].v32a: --long-long=64 has a library of its own (printf's %lld, strtoll, ...) */
+        const char *name = xformat("libc%s%s%s%s.v32a", hosted_libc ? "-" : "", hosted_libc ? hosted_libc : "",
+                                   opt_ll64 ? "-ll64" : "", opt_asm_standard ? "-std" : "");
         if (!null_given)
             opt_null_value = 0;
-        cand[0] = xformat("%s/lib/%s", dir, name);
-        cand[1] = xformat("%s/../lib/%s", dir, name);
-        cand[2] = NULL;
-#ifdef V32CC_LIBDIR
-        cand[2] = xformat("%s/%s", V32CC_LIBDIR, name);   /* installed apart from the binary */
-#endif
-        cand[3] = xformat("%s/../Vircon32/v32tools/library/v32cc/%s", dir, name);
-        cand[4] = xformat("%s/library/v32cc/%s", dir, name);   /* the Windows install layout, moved */
-        for (c = 0; c < 5 && !lib; c++) {
-            if (!cand[c])
-                continue;
-            FILE *t = fopen(cand[c], "r");
-            if (t) {
-                fclose(t);
-                lib = cand[c];
-            }
-        }
+        lib = find_library(dir, name);
         if (!lib)
             fatal("--hosted needs %s in lib/ or library/v32cc/ next to the compiler (in the source tree: `make libc`)", name);
         vec_push(&inputs, lib);
         vec_push(&opt_keep, "v32_main_exit");
     } else if (opt_hosted && !null_given) {
         opt_null_value = 0;
+    }
+    if (opt_ll64 && !compile_only && !preprocess_only) {
+        /* --long-long=64: the run-time library of the long long operations (parse_wide.c, rtlib/v32ll.c) */
+        const char *name = opt_asm_standard ? "libv32ll-std.v32a" : "libv32ll.v32a";
+        char *lib = find_library(dir, name);
+        if (!lib)
+            fatal("--long-long=64 needs %s in lib/ or library/v32cc/ next to the compiler (in the source tree: `make libc`)", name);
+        vec_push(&inputs, lib);
     }
     for (i = 0; i < includes.len; i++)
         cpp_add_include_path(includes.data[i], 0);

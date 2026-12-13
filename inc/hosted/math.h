@@ -4,7 +4,7 @@
  * function is a real symbol that does what the double function does.  There are no exception flags and no rounding modes
  * (MATH_ERRNO only: a domain error sets errno to EDOM, a pole, overflow or underflow to zero sets ERANGE).  FLT_EVAL_METHOD
  * is 0, so float_t is float and double_t is double.  llrint and llround return long long, which is the same 32-bit type as int
- * (written int here: a 'long long' in a header would trigger the long-long warning in every program).  Accuracy is documented in libc/math.c. */
+ * (written int here: a 'long long' in a header would trigger the long-long warning in every program; under --long-long=64 they return the two-word long long).  Accuracy is documented in libc/math.c. */
 #define M_E        2.71828182845904523536
 #define M_LOG2E    1.44269504088896340736
 #define M_LOG10E   0.43429448190325182765
@@ -109,10 +109,18 @@ double floor(double x);
 double nearbyint(double x);
 double rint(double x);
 long lrint(double x);
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+long long llrint(double x);
+#else
 int llrint(double x);
+#endif
 double round(double x);
 long lround(double x);
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+long long llround(double x);
+#else
 int llround(double x);
+#endif
 double trunc(double x);
 double fmod(double x, double y);
 double remainder(double x, double y);
@@ -167,10 +175,18 @@ float floorf(float x);
 float nearbyintf(float x);
 float rintf(float x);
 long lrintf(float x);
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+long long llrintf(float x);
+#else
 int llrintf(float x);
+#endif
 float roundf(float x);
 long lroundf(float x);
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+long long llroundf(float x);
+#else
 int llroundf(float x);
+#endif
 float truncf(float x);
 float fmodf(float x, float y);
 float remainderf(float x, float y);
@@ -225,10 +241,18 @@ long double floorl(long double x);
 long double nearbyintl(long double x);
 long double rintl(long double x);
 long lrintl(long double x);
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+long long llrintl(long double x);
+#else
 int llrintl(long double x);
+#endif
 long double roundl(long double x);
 long lroundl(long double x);
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+long long llroundl(long double x);
+#else
 int llroundl(long double x);
+#endif
 long double truncl(long double x);
 long double fmodl(long double x, long double y);
 long double remainderl(long double x, long double y);

@@ -138,7 +138,8 @@ and the 69 that run as cartridge programs issue exactly the same GPU and SPU com
   files live in memory (see [inc/hosted/README.md](inc/hosted/README.md)), plus, for programs on the console, a text terminal,
   curses, memory-card files and `scanf` (same file). Under an operating system the library has a **POSIX layer** (system calls
   through the kernel's gate; [docs/POSIX.md](docs/POSIX.md)). `<v32arena.h>` is an experimental arena allocator
-  ([docs/ARENA.md](docs/ARENA.md)).
+  ([docs/ARENA.md](docs/ARENA.md)), and `<v32tlsf.h>` an experimental constant-time heap that `--malloc=tlsf` puts behind
+  `malloc`/`free` ([docs/TLSF.md](docs/TLSF.md)). `--long-long=64` makes `long long` 64 bits ([docs/LONGLONG.md](docs/LONGLONG.md)).
 * **Two library flavours.** `libc.v32a` (and `libc-std.v32a` for `--standard`) is for the bare console: curses draws on the
   `v32term` screen. `libc-v32nix.v32a` (and `-std`) is for programs run under the v32nix kernel: the same library without the
   terminal, with curses writing cursor-addressing escape sequences to a tty and reading it through termios. Select it with
@@ -230,6 +231,8 @@ The README, `docs/USAGE.md` and the section 1 man pages (`man/man1`) are also in
 * [docs/TOOLS.md](docs/TOOLS.md): what v32cc needs from, and gives to, `v32as`, `v32sim`, `V32DOS`, `v32nix`, `v32lua`.
 * [docs/POSIX.md](docs/POSIX.md): the POSIX layer, and curses on the cartridge and on v32nix.
 * [docs/ARENA.md](docs/ARENA.md): `<v32arena.h>`, an experimental arena allocator for programs (and for C behind v32lua's FFI).
+* [docs/TLSF.md](docs/TLSF.md): `<v32tlsf.h>` and `--malloc=tlsf`, an experimental constant-time heap with checked `free`.
+* [docs/LONGLONG.md](docs/LONGLONG.md): `--long-long=64`, an experimental 64-bit `long long`, and what else stands between v32cc and C99.
 * [docs/MEMORY.md](docs/MEMORY.md), [docs/STAGES.md](docs/STAGES.md), [docs/DEBUG.md](docs/DEBUG.md): memory use of the compiler, the three-stage pipeline, the `-g` debug output.
 * [NOTES.md](NOTES.md): current status, known limits and the to-do list. [CHANGES.md](CHANGES.md): the dated history, newest first.
 

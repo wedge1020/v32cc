@@ -1148,6 +1148,54 @@ static void format_int(out_t *o, unsigned mag, int neg, int conv, int prec, int 
     }
 }
 
+#if defined(__V32CC_LONG_LONG__) && __V32CC_LONG_LONG__ == 64
+/* --long-long=64 builds: %lld, %llu, %llx, %jd ... read a two-word value. */
+#define V32_LL64 1
+static void format_ll(out_t *o, unsigned long long mag, int neg, int conv, int prec, int plus, int space, int alt,
+                      int width, int left, int zero_pad)
+{
+    char digits[72];
+    char prefix[3];
+    char body[72];
+    int nd = 0, np = 0, zeros = 0, upper = conv == 'X', i;
+    unsigned base = 10;
+    const char *set = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+    if (conv == 'x' || conv == 'X') base = 16;
+    else if (conv == 'o') base = 8;
+    if (conv == 'd' || conv == 'i') {
+        if (neg) prefix[np++] = '-';
+        else if (plus) prefix[np++] = '+';
+        else if (space) prefix[np++] = ' ';
+    }
+    if (!(mag == 0 && prec == 0)) {
+        do {
+            /* peel digits with 32-bit arithmetic once the value fits a word */
+            if ((unsigned)(mag >> 32) == 0) {
+                unsigned m = (unsigned)mag;
+                do {
+                    digits[nd++] = set[m % base];
+                    m /= base;
+                } while (m);
+                break;
+            }
+            digits[nd++] = set[(unsigned)(mag % base)];
+            mag /= base;
+        } while (mag);
+    }
+    if (alt && base == 16 && nd && !(nd == 1 && digits[0] == '0')) {
+        prefix[np++] = '0';
+        prefix[np++] = upper ? 'X' : 'x';
+    }
+    if (prec > nd)
+        zeros = prec - nd;
+    if (alt && base == 8 && (nd == 0 || (digits[nd - 1] != '0' && zeros == 0)))
+        zeros = 1;
+    for (i = 0; i < nd; i++)
+        body[i] = digits[nd - 1 - i];
+    field(o, prefix, np, body, nd, zeros, width, left, zero_pad && prec < 0 && !left);
+}
+#endif
+
 static void vformat(out_t *o, const char *fmt, va_list ap)
 {
     for (; *fmt; fmt++) {
@@ -1188,11 +1236,42 @@ static void vformat(out_t *o, const char *fmt, va_list ap)
                     prec = prec * 10 + (*fmt++ - '0');
             }
         }
+#ifdef V32_LL64
+        {
+            int nl = 0, wide = 0;
+            while (*fmt == 'h' || *fmt == 'l' || *fmt == 'z' || *fmt == 't' || *fmt == 'j' || *fmt == 'L' || *fmt == 'q') {
+                if (*fmt == 'l') nl++;
+                else if (*fmt == 'j' || *fmt == 'q') wide = 1;
+                fmt++;
+            }
+            if (nl >= 2) wide = 1;
+            conv = *fmt;
+            if (!conv)
+                break;
+            if (wide && (conv == 'd' || conv == 'i')) {
+                long long v = va_arg(ap, long long);
+                format_ll(o, v < 0 ? -(unsigned long long)v : (unsigned long long)v, v < 0, conv, prec, plus, space, 0,
+                          width, left, zero);
+                continue;
+            }
+            if (wide && (conv == 'u' || conv == 'x' || conv == 'X' || conv == 'o')) {
+                unsigned long long v = va_arg(ap, unsigned long long);
+                format_ll(o, v, 0, conv, prec, 0, 0, alt, width, left, zero);
+                continue;
+            }
+            if (wide && conv == 'n') {
+                long long *p = va_arg(ap, long long *);
+                *p = o->count;
+                continue;
+            }
+        }
+#else
         while (*fmt == 'h' || *fmt == 'l' || *fmt == 'z' || *fmt == 't' || *fmt == 'j' || *fmt == 'L' || *fmt == 'q')
             fmt++;
         conv = *fmt;
         if (!conv)
             break;
+#endif
         switch (conv) {
         case 'd': case 'i': {
             int v = va_arg(ap, int);
