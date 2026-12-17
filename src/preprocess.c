@@ -7,6 +7,7 @@
  * never re-expanded inside its own expansion. */
 #include "v32cc.h"
 #include "v32build.h"
+#include "v32synth.h"         /* V32SYNTH core: .tone files (shared with v32lua, v32c++, V32BASIC, v32as) */
 #include <time.h>
 #include <ctype.h>
 
@@ -1499,6 +1500,89 @@ static void pragma_operator(Token *op, Token *str)
     }
 }
 
+/* #tone NAME "file.tone" (V32SYNTH, the player is <v32synth.h>).  tok is `tone`; returns what follows, with the
+ * bank's C text and `#include <v32synth.h>` put in front of it: the bank as `const int v32synth_bank_NAME[]` (ROM
+ * data), a macro NAME_member per instrument, song and sfx, and one #sound per waveform the file uses, a
+ * v32synth_WAVE.wav written beside the .tone file (left alone when it already holds the same bytes). */
+static Token *tone_directive(Token *tok, Token *start)
+{
+    Token *name = tok->next, *file = name->next, *t, *gen, *last;
+    char err[512], *hint, *found, *text, *dir_hint, *dir_found;
+    Vec searched;
+    V32SDoc *doc;
+    int wave_sound[V32S_WAVES], w, i;
+    unsigned used;
+    Buf pb, all;
+    if (name->kind != TK_IDENT || name->at_bol || file->kind != TK_STR || file->at_bol) {
+        error_tok(tok, "#tone needs a name and a file name string: #tone NAME \"file.tone\"");
+        for (t = tok->next; !t->at_bol && t->kind != TK_EOF; t = t->next)
+            ;
+        return t;
+    }
+    for (t = file->next; !t->at_bol && t->kind != TK_EOF; t = t->next)
+        ;
+    memset(&pb, 0, sizeof pb);
+    for (i = 0; i < file->slen; i++)
+        buf_putc(&pb, file->sdata[i]);
+    hint = buf_take(&pb);
+    memset(&searched, 0, sizeof searched);
+    found = cpp_find_data_file(hint, 1, start->file ? start->file->name : NULL, &searched);
+    if (!found) {
+        error_tok(file, "#tone file \"%s\" not found (looked in %s)", hint, cpp_dir_list(&searched));
+        return t;
+    }
+    dep_add(found);
+    doc = v32s_load(found, err, sizeof err);
+    if (!doc) {
+        error_tok(file, "#tone: %s", err);
+        return t;
+    }
+    used = v32s_waves_used(doc);
+    dir_hint = path_dir(fix_slashes(hint));
+    dir_found = path_dir(found);
+    for (w = 0; w < V32S_WAVES; w++) {
+        char *wname, *whint, *wpath;
+        int k, id = -1;
+        wave_sound[w] = -1;
+        if (!(used & (1u << w)))
+            continue;
+        wname = xformat("v32synth_%s.wav", v32s_wave_name(w));
+        whint = strcmp(dir_hint, ".") ? path_join(dir_hint, wname) : wname;
+        wpath = path_join(dir_found, wname);
+        if (!v32s_write_wave_wav(w, wpath))
+            error_tok(file, "#tone: cannot write the wavetable \"%s\"", wpath);
+        for (k = 0; k < rom_sounds.len; k++)
+            if (!strcmp(rom_sounds.data[k], whint)) { id = k; break; }
+        if (id < 0) {
+            Arena *sv = perm_enter();           /* the lists outlive the stream's arena */
+            id = rom_sounds.len;
+            vec_push(&rom_sounds, xstrdup(whint));
+            vec_push(&rom_sound_src, xstrdup(wpath));
+            perm_leave(sv);
+        }
+        wave_sound[w] = id;
+    }
+    text = v32s_c_bank(doc, tok_str(name), wave_sound, "");
+    v32s_free(doc);
+    if (!text)
+        fatal_tok(tok, "#tone: out of memory");
+    memset(&all, 0, sizeof all);
+    buf_printf(&all, "#include <v32synth.h>\n%s", text);
+    free(text);
+    {
+        /* read as a header named after the .tone file: the same #tone in several files of a program is linked once */
+        File *f = new_temp_file(found, buf_take(&all));
+        f->is_header = 1;
+        gen = tokenize(f);
+    }
+    if (gen->kind == TK_EOF)
+        return t;
+    for (last = gen; last->next && last->next->kind != TK_EOF; last = last->next)
+        ;
+    last->next = t;
+    return gen;
+}
+
 static Token *preprocess_run(Token *tok, Stream *st)
 {
     Token head, *cur = &head;
@@ -1794,6 +1878,13 @@ static Token *preprocess_run(Token *tok, Stream *st)
             }
             cur->next = tok;
             tok = head.next ? head.next : tok;
+            continue;
+        }
+
+        if (tok_equal(tok, "tone")) {
+            /* #tone NAME "file.tone" (V32SYNTH): the bank of the file as C, <v32synth.h>, and one wavetable sound per
+             * waveform it uses (v32synth_WAVE.wav, written beside the .tone file and converted like any #sound) */
+            tok = tone_directive(tok, start);
             continue;
         }
 

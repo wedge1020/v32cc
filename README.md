@@ -10,7 +10,7 @@ headers.
 **User guide:** [docs/USAGE.md](docs/USAGE.md): installing, a first cartridge, multi-file projects, cartridge hints, the C
 library, debugging, and porting from the stock compiler. **Every option:** `man v32cc` ([man/man1/v32cc.1](man/man1/v32cc.1)).
 
-`v32cc --version` prints `20261208b-dev`. The version is defined once, as `V32CC_VERSION` in `inc/v32cc.h`; `make version VERSION=...`
+`v32cc --version` prints `20261217-dev`. The version is defined once, as `V32CC_VERSION` in `inc/v32cc.h`; `make version VERSION=...`
 stamps it into the man pages and these documents.
 
 ---
@@ -98,6 +98,9 @@ v32cc also writes the ROM definition for `packrom` and `Make.sh` / `Make.bat` sc
   file and line.
 * **Cartridge hints.** `#title`, `#version`, `#texture`, `#sound` in the source; `--rom-xml` writes the `packrom` ROM
   definition and `--build-scripts` the scripts (`Make.sh`, `Make.bat`, a `Makefile`) that convert the assets (PNG and WAV, or other media through MEDIAtoVIRCON) and pack the cartridge.
+* **Music and sound effects from a `.tone` file.** `#tone tunes "music.tone"` adds V32SYNTH: instruments, songs and
+  effects written in MML, played note by note on the SPU by a small player (`synth_play(tunes_theme)`, `synth_update()`
+  each frame), a few KB instead of long VSND recordings ([docs/SYNTH.md](docs/SYNTH.md)).
 * **Optimizer hints.** v32cc does not optimize. `-O1` and up (or `--emit-hints`) annotate the assembly with what the compiler
   knows, for the separate `v32opt` optimizer; the source can ask for more with `#pragma unroll`, `inline`, and
   `__attribute__((always_inline, hot, cold))` ([docs/HINTS.md](docs/HINTS.md)).

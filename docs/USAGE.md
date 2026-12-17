@@ -317,7 +317,7 @@ If you prefer not to write the Makefile, `--build-scripts=make` writes one for y
 
 ## 4. Describing the cartridge in the source
 
-The stock tools want a hand-written XML for each cartridge. `v32cc` reads four directives (they are v32c++'s, not the stock
+The stock tools want a hand-written XML for each cartridge. `v32cc` reads five directives (they are v32c++'s, not the stock
 compiler's) and writes the XML, and the scripts that build the cartridge, itself:
 
 | Directive | Meaning |
@@ -326,6 +326,7 @@ compiler's) and writes the XML, and the scripts that build the cartridge, itself
 | `#version text` | Cartridge version, written as it is, as `major.minor` (`1.2`, `3.0`): `packrom` refuses a version without a dot, so v32cc warns (`-Wrom-hint`) about one such as `3`. Default `1.0`. |
 | `#texture NAME "path/image.png"` | Adds a texture. `NAME` becomes a macro for its index (0, 1, 2, ... in order of appearance; the same file again keeps its index). |
 | `#sound NAME "path/sound.wav"` | The same for a sound. |
+| `#tone NAME "path/music.tone"` | V32SYNTH: reads the `.tone` file, adds one `#sound` per waveform it uses, puts the bank in ROM and defines `NAME_song`, `NAME_instrument`, ... for `synth_play` and the rest of `<v32synth.h>` ([SYNTH.md](SYNTH.md)). |
 
 Put them in one header that every unit includes. `src/game.h`:
 

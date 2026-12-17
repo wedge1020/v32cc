@@ -1,0 +1,89 @@
+.TH V32SYNTH 3 "December 17, 2026" "v32cc 20261217-dev" "v32cc C library"
+.SH NAME
+v32synth, synth_update, synth_play, synth_sfx, synth_stop, synth_stop_music, synth_playing,
+synth_music_playing, synth_note, synth_volume
+\- play V32SYNTH music and sound effects
+.SH SYNOPSIS
+.nf
+.BI "#tone " NAME " \(dq" file.tone \(dq
+.sp
+.B void synth_update();
+.BI "void synth_play(const int *" cue );
+.BI "void synth_sfx(const int *" cue );
+.BI "void synth_stop(const int *" cue );
+.B void synth_stop_music();
+.BI "int  synth_playing(const int *" cue );
+.B int  synth_music_playing();
+.BI "void synth_note(int " voice ", const int *" inst ", int " note ", int " frames ", int " volume );
+.BI "void synth_volume(int " v );
+.fi
+.SH DESCRIPTION
+.B #tone
+reads a V32SYNTH
+.I .tone
+file: instruments, songs and sound effects, written in MML.
+It adds one sound per waveform the file uses
+.RI ( v32synth_ wave ,
+from a WAV that the compiler writes next to the
+.I .tone
+file), puts the file's notes in a table in ROM, includes
+.I <v32synth.h>
+and defines
+.IB NAME _ song
+for each song and sound effect and
+.IB NAME _ instrument
+for each instrument.
+.PP
+.B synth_update
+advances every voice by one frame; call it once a frame, before
+.BR end_frame .
+.B synth_play
+starts a song on the eight music voices (the song that was playing stops);
+.B synth_sfx
+starts a song or effect on the four effect voices, round robin.
+.B synth_stop
+stops the voices that play
+.IR cue ,
+.B synth_stop_music
+the music voices.
+.B synth_playing
+is 1 while a voice plays
+.IR cue ;
+.B synth_music_playing
+while any music voice plays.
+.B synth_note
+plays one note on
+.I voice
+(1 to 12) with instrument
+.IR inst :
+.I note
+is a MIDI number (60 is middle C; 0 releases the voice),
+.I frames
+the time before the release (0 holds it),
+.I volume
+0 to 15.
+.B synth_volume
+sets the master volume, 0 to 15.
+.PP
+The player uses SPU channels 4 to 15; keep other sounds on channels 0 to 3.
+.SH EXAMPLES
+.nf
+#tone tunes "chiptune.tone"
+#include "time.h"
+
+void main()
+{
+    synth_play( tunes_theme );
+    while( true )
+    {
+        synth_update();
+        end_frame();
+    }
+}
+.fi
+.SH NOTES
+The format, the player and the costs are in
+.IR docs/SYNTH.md .
+.SH SEE ALSO
+.BR v32cc (1),
+.BR vircon32\-audio (3)

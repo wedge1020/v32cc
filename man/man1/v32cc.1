@@ -1,4 +1,4 @@
-.TH V32CC 1 "December 13, 2026" "v32cc 20261213-dev" "v32cc Manual"
+.TH V32CC 1 "December 17, 2026" "v32cc 20261217-dev" "v32cc Manual"
 .SH NAME
 v32cc \- C compiler and linker for the Vircon32 console
 .SH SYNOPSIS
@@ -1040,6 +1040,7 @@ and
 and the Vircon32 directives
 .BI "#texture " NAME " \(dqfile\(dq" ,
 .BI "#sound " NAME " \(dqfile\(dq" ,
+.BI "#tone " NAME " \(dqfile.tone\(dq" ,
 .BI "#title \(dq" text \(dq
 and
 .BI "#version " number .
@@ -1058,6 +1059,17 @@ and
 are kept in objects (and archives) and reach the ROM definition of the link.
 Without them the title is the output file's name and the version
 .BR 1.0 .
+.B #tone
+reads a V32SYNTH file (instruments, songs and sound effects), adds one
+.B #sound
+per waveform it uses (the WAV is written next to the
+.I .tone
+file), puts the bank in ROM, defines
+.IB NAME _ member
+for each song, effect and instrument, and includes
+.IR <v32synth.h> ;
+see
+.BR v32synth (3).
 The last one seen wins: a unit that gives a different one is a warning
 .RB ( \-Wrom\-hint ;
 the same text in every unit, from a shared header, is fine).
@@ -1617,6 +1629,7 @@ program.
 Embedded files are read at link time from the path recorded when the object was compiled, so
 keep the working directory or use absolute paths.
 .SH SEE ALSO
+.BR v32synth (3),
 .BR v32as (1)
 and
 .BR v32asld (1)

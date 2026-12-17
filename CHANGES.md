@@ -2,8 +2,26 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261213-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261217-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-12-17 (version `20261217-dev`; V32SYNTH: `#tone` and `<v32synth.h>`)
+
+- **`#tone NAME "file.tone"`** ([docs/SYNTH.md](docs/SYNTH.md), `v32synth(3)`): V32SYNTH, the tone synth shared with
+  v32lua, v32c++, V32BASIC and v32as. The directive reads the `.tone` file (instruments, songs and sound effects in MML),
+  writes one `v32synth_<wave>.wav` per waveform used next to it and adds it as a `#sound`, puts the bank in ROM as
+  `const int v32synth_bank_NAME[]`, defines `NAME_<song|sfx|instrument>`, includes `<v32synth.h>` and adds the `.tone`
+  to `-MD`. Errors name the `.tone` file and line. The same `#tone` in several units links once (the bank is read from a
+  header-like source, so the link merges it).
+- **`<v32synth.h>`**: the player, in C with a few `asm` lines for the SPU, `pow` and `sin`: `synth_update`, `synth_play`,
+  `synth_sfx`, `synth_stop`, `synth_stop_music`, `synth_playing`, `synth_music_playing`, `synth_note`, `synth_volume`.
+  12 voices on SPU channels 4..15. 330 cycles a frame idle, 1,270 mean with a 7-voice song and effects; the cartridge's
+  SPU output is the same, sample for sample, as v32lua's for the same file.
+- `src/v32synth.c` / `src/v32synth.h`: the format reader and table writer, shared with v32lua (same file).
+- Test `tests/synth.py` (15 checks; in `make check` and CTest). A program without `#tone` compiles to the same assembly
+  as before.
+- `make version` also stamps a README version such as `20261208b-dev` (a letter after the date); the READMEs had kept
+  that one.
 
 ## 2026-12-13 (version `20261213-dev`; 64-bit `long long` and a constant-time heap, both opt-in)
 

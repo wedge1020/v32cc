@@ -181,7 +181,7 @@ override CS := $(patsubst %/DevelopmentTools,%,$(CS))
 
 # ---- sources ---------------------------------------------------------------
 
-SRCS     = util stages tokenize preprocess type parse_expr parse_grammar parse_decl parse_init \
+SRCS     = util stages tokenize preprocess v32synth type parse_expr parse_grammar parse_decl parse_init \
            parse_stmt parse_atomic parse_wide lint buildscript link gen clobbers objfile main
 OBJS     = $(addprefix $(BUILD)/obj/,$(addsuffix .o,$(SRCS)))
 HDRS     = $(INC)/v32cc.h $(SRC)/parse.h
@@ -446,6 +446,7 @@ check: all stagetest hintstest debugtest mancheck covtest
 	$(PYTHON) tests/tagtype.py $(V32CC) $(WORK)/tagtype
 	$(PYTHON) tests/lintgen.py $(V32CC) $(WORK)/lintgen
 	$(PYTHON) tests/limits.py $(V32CC) $(WORK)/limits
+	$(PYTHON) tests/synth.py $(V32CC) $(WORK)/synth
 
 # the stages  as a  pipeline: byte-identical  objects and  assembly, same
 # diagnostics (needs no assembler or console)
@@ -722,7 +723,7 @@ ifneq ($(NEWVER),)
 	done
 	@for f in README.md README.es.md README.fr.md; do \
 	    [ -f "$$f" ] || continue; \
-	    sed '/v32cc --version/s/`[0-9]\{8\}-[A-Za-z0-9._]*`/`$(NEWVER)`/' "$$f" > "$$f.tmp" && mv "$$f.tmp" "$$f"; \
+	    sed '/v32cc --version/s/`[0-9]\{8\}[a-z]*-[A-Za-z0-9._]*`/`$(NEWVER)`/' "$$f" > "$$f.tmp" && mv "$$f.tmp" "$$f"; \
 	done
 	@sed -i.bak '/The version string is/s/is `[^`]*`/is `$(NEWVER)`/' NOTES.md && rm -f NOTES.md.bak
 	@sed -i.bak '/V32CC_VERSION. in .inc\/v32cc.h.) is/s/) is `[^`]*`/) is `$(NEWVER)`/' CHANGES.md && rm -f CHANGES.md.bak

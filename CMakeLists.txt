@@ -183,7 +183,7 @@ endif()
 #   SOURCE FILES (the list is the base Makefile's SRCS)
 # ----------------------------------------------------------------------------
 
-set(V32CC_NAMES util stages tokenize preprocess type parse_expr parse_grammar parse_decl parse_init
+set(V32CC_NAMES util stages tokenize preprocess v32synth type parse_expr parse_grammar parse_decl parse_init
                 parse_stmt parse_atomic lint buildscript link gen clobbers objfile)
 set(V32CC_SRC "")
 foreach(n IN LISTS V32CC_NAMES)
@@ -493,6 +493,9 @@ if(BUILD_TESTING)
         add_test(NAME limits
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/limits.py"
                          "$<TARGET_FILE:v32cc>" "${V32CC_WORK}/limits")
+        add_test(NAME synth
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/synth.py"
+                         "$<TARGET_FILE:v32cc>" "${V32CC_WORK}/synth")
         if(UNIX)
             add_test(NAME symlinks
                      COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/symlinks.py"
