@@ -20,6 +20,10 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 - `src/v32synth.c` / `src/v32synth.h`: the format reader and table writer, shared with v32lua (same file).
 - Test `tests/synth.py` (15 checks; in `make check` and CTest). A program without `#tone` compiles to the same assembly
   as before.
+- **Fix: the CMake build** links `src/parse_wide.c` (the 64-bit `long long` code; `v32cc` and `v32cc1` failed to link with
+  undefined `wide_*` references) and builds the archives `make libc` builds: `libc-ll64*`, `libc-v32nix-ll64*`,
+  `libv32ll*` and the six `libv32tlsf*`, so `--long-long=64` and `--malloc=tlsf` work from a CMake build and install
+  (CTest `hints` needed them). Both were missing since 20261213-dev.
 - `make version` also stamps a README version such as `20261208b-dev` (a letter after the date); the READMEs had kept
   that one.
 

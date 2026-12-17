@@ -15,7 +15,8 @@
 #       cpack --config build-cmake/CPackConfig.cmake
 #
 #   What is built: the compiler (bin/v32cc) and then, with that compiler, the
-#   four C library archives (bin/lib/libc*.v32a), exactly as `make` does. With
+#   library archives (bin/lib/*.v32a: the C library, its --long-long=64 build,
+#   libv32ll and libv32tlsf), exactly as `make` does. With
 #   -DV32CC_BUILD_STAGES=ON also the stages as separate programs (v32cpp,
 #   v32cc1, v32ld) and the staged driver (v32cc-driver); those are only for the
 #   stage tests and are not installed (docs/STAGES.md).
@@ -25,11 +26,11 @@
 #
 #       Linux / macOS: /usr/local/bin/v32cc
 #                      /usr/local/Vircon32/v32tools/include/v32cc/...  (headers)
-#                      /usr/local/Vircon32/v32tools/library/v32cc/libc*.v32a
+#                      /usr/local/Vircon32/v32tools/library/v32cc/*.v32a
 #                      /usr/local/share/doc/v32cc/   /usr/local/share/man/man{1,3}
 #       Windows      : <Program Files>/Vircon32/v32tools/v32cc.exe
 #                      <Program Files>/Vircon32/v32tools/include/v32cc/...
-#                      <Program Files>/Vircon32/v32tools/library/v32cc/libc*.v32a
+#                      <Program Files>/Vircon32/v32tools/library/v32cc/*.v32a
 #                      <Program Files>/Vircon32/v32tools/docs/v32cc/  (documents, manual pages)
 #
 #   Change the root with -DCMAKE_INSTALL_PREFIX=<dir> when configuring (or
@@ -184,7 +185,7 @@ endif()
 # ----------------------------------------------------------------------------
 
 set(V32CC_NAMES util stages tokenize preprocess v32synth type parse_expr parse_grammar parse_decl parse_init
-                parse_stmt parse_atomic lint buildscript link gen clobbers objfile)
+                parse_stmt parse_atomic parse_wide lint buildscript link gen clobbers objfile)
 set(V32CC_SRC "")
 foreach(n IN LISTS V32CC_NAMES)
     list(APPEND V32CC_SRC "src/${n}.c")
@@ -317,10 +318,17 @@ add_custom_target(v32cc_inc ALL DEPENDS "${V32CC_INC_STAMP}")
 
 set(V32CC_OBJ_enhanced "")
 set(V32CC_OBJ_standard "")
-foreach(syntax enhanced standard)
+set(V32CC_OBJ_ll64 "")
+set(V32CC_OBJ_ll64-standard "")
+# ll64, ll64-standard: the C library once more with a 64-bit long long (--long-long=64, docs/LONGLONG.md)
+foreach(syntax enhanced standard ll64 ll64-standard)
     set(extra "")
     if(syntax STREQUAL "standard")
         set(extra --standard)
+    elseif(syntax STREQUAL "ll64")
+        set(extra --long-long=64)
+    elseif(syntax STREQUAL "ll64-standard")
+        set(extra --long-long=64 --standard)
     endif()
     foreach(n IN LISTS V32CC_LIBC_ALL)
         set(out "${CMAKE_CURRENT_BINARY_DIR}/libc/${syntax}/${n}.v32o")
@@ -353,9 +361,50 @@ v32cc_archive(libc.v32a            enhanced "${V32CC_LIBC_NAMES}")
 v32cc_archive(libc-std.v32a        standard "${V32CC_LIBC_NAMES}")
 v32cc_archive(libc-v32nix.v32a     enhanced "${V32CC_LIBC_NIX_NAMES}")
 v32cc_archive(libc-v32nix-std.v32a standard "${V32CC_LIBC_NIX_NAMES}")
-set(V32CC_LIBC_ARCHIVES
-    "${V32CC_LIB_OUT}/libc.v32a" "${V32CC_LIB_OUT}/libc-std.v32a"
-    "${V32CC_LIB_OUT}/libc-v32nix.v32a" "${V32CC_LIB_OUT}/libc-v32nix-std.v32a")
+v32cc_archive(libc-ll64.v32a              ll64          "${V32CC_LIBC_NAMES}")
+v32cc_archive(libc-ll64-std.v32a          ll64-standard "${V32CC_LIBC_NAMES}")
+v32cc_archive(libc-v32nix-ll64.v32a       ll64          "${V32CC_LIBC_NIX_NAMES}")
+v32cc_archive(libc-v32nix-ll64-std.v32a   ll64-standard "${V32CC_LIBC_NIX_NAMES}")
+
+# one-object run-time archives (the Makefile's LIBV32LL_A and LIBV32TLSF_A):
+#   v32cc_rtlib(archive objdir source flags...)
+function(v32cc_rtlib archive objdir src)
+    get_filename_component(n "${src}" NAME_WE)
+    set(obj "${CMAKE_CURRENT_BINARY_DIR}/rtlib/${objdir}/${n}.v32o")
+    add_custom_command(
+        OUTPUT  "${obj}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/rtlib/${objdir}"
+        COMMAND v32cc -c ${ARGN} -w "${CMAKE_CURRENT_SOURCE_DIR}/rtlib/${src}" -o "${obj}"
+        DEPENDS v32cc "${V32CC_INC_STAMP}" "${CMAKE_CURRENT_SOURCE_DIR}/rtlib/${src}" ${V32CC_LIBC_HDRS}
+        COMMENT "v32cc rtlib (${objdir}): ${n}"
+        VERBATIM)
+    add_custom_command(
+        OUTPUT  "${V32CC_LIB_OUT}/${archive}"
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${V32CC_LIB_OUT}"
+        COMMAND v32cc --archive -o "${V32CC_LIB_OUT}/${archive}" "${obj}"
+        DEPENDS v32cc "${obj}"
+        COMMENT "v32cc libc: ${archive}"
+        VERBATIM)
+endfunction()
+
+# --long-long=64: the long long operations
+v32cc_rtlib(libv32ll.v32a               enhanced          v32ll.c       --long-long=64)
+v32cc_rtlib(libv32ll-std.v32a           standard          v32ll.c       --long-long=64 --standard)
+# --malloc=tlsf (docs/TLSF.md): bare console, for NULL -1 and NULL 0, and the hosted entry points
+v32cc_rtlib(libv32tlsf.v32a             tlsf/bare         tlsf_bare.c)
+v32cc_rtlib(libv32tlsf-std.v32a         tlsf/bare-std     tlsf_bare.c   --standard)
+v32cc_rtlib(libv32tlsf-null0.v32a       tlsf/null0        tlsf_bare.c   --null 0)
+v32cc_rtlib(libv32tlsf-null0-std.v32a   tlsf/null0-std    tlsf_bare.c   --null 0 --standard)
+v32cc_rtlib(libv32tlsf-hosted.v32a      tlsf/hosted       tlsf_hosted.c --hosted --null 0)
+v32cc_rtlib(libv32tlsf-hosted-std.v32a  tlsf/hosted-std   tlsf_hosted.c --hosted --null 0 --standard)
+
+set(V32CC_LIBC_ARCHIVES "")
+foreach(a libc libc-std libc-v32nix libc-v32nix-std
+          libc-ll64 libc-ll64-std libc-v32nix-ll64 libc-v32nix-ll64-std
+          libv32ll libv32ll-std
+          libv32tlsf libv32tlsf-std libv32tlsf-null0 libv32tlsf-null0-std libv32tlsf-hosted libv32tlsf-hosted-std)
+    list(APPEND V32CC_LIBC_ARCHIVES "${V32CC_LIB_OUT}/${a}.v32a")
+endforeach()
 add_custom_target(v32cc_libc ALL DEPENDS ${V32CC_LIBC_ARCHIVES})
 
 # ----------------------------------------------------------------------------
