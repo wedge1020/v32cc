@@ -23,5 +23,7 @@ int  v32_card_use(const char *signature);       /* install the card as the backi
 int  v32_card_state(void);
 void v32_card_format(void);                     /* erases the card and makes it this program's */
 int  v32_card_free_words(void);
+int  v32_card_file(int index, char *name);      /* the index-th file (from 0): its name, V32CARD_NAME_LEN words (or
+                                                 * NULL), and its size in words; -1 past the last */
 
 #endif

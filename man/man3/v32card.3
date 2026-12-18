@@ -1,6 +1,6 @@
 .TH V32CARD 3 "December 18, 2026" "v32cc 20261218-dev" "v32cc hosted C library"
 .SH NAME
-v32card, v32_card_use, v32_card_state, v32_card_format, v32_card_free_words
+v32card, v32_card_use, v32_card_state, v32_card_format, v32_card_free_words, v32_card_file
 \- files on the Vircon32 memory card
 .SH SYNOPSIS
 .nf
@@ -10,6 +10,7 @@ v32card, v32_card_use, v32_card_state, v32_card_format, v32_card_free_words
 .B int  v32_card_state(void);
 .B void v32_card_format(void);
 .B int  v32_card_free_words(void);
+.B int  v32_card_file(int index, char *name);
 .fi
 .SH DESCRIPTION
 The hosted C library keeps files in memory (see
@@ -73,6 +74,16 @@ Everything on it is lost, including another game's data.
 The number of words that are still free on the card for file data.
 If the card is not in the READY state (none, blank or foreign) it returns
 the capacity a freshly formatted card would have.
+.TP
+.B v32_card_file
+Lists the card: stores the name of file number
+.I index
+(from 0) in
+.IR name ,
+an array of
+.B V32CARD_NAME_LEN
+words (or NULL), and returns its size in words.
+It returns \-1 past the last file, and when the card is not this program's.
 .SS Layout and rules
 The card holds 262144 words.
 It starts with the game signature (20 words), a magic number and a format

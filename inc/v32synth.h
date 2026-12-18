@@ -24,6 +24,8 @@
 *                                 track); note 0 releases the voice; frames   *
 *                                 0 holds it until the next; volume 0..15     *
 *    synth_volume(level)          master volume 0..15 (15, the start: full)   *
+*    synth_volume_music(level)    volume of voices 1..8 (the music), 0..15    *
+*    synth_volume_sfx(level)      volume of voices 9..12 (the effects), 0..15 *
 *                                                                             *
 *  Written in the C that v32cc, v32c++ (both targets) and the stock compiler  *
 *  all read: no pointer is compared with NULL (the stock NULL is -1), state   *
@@ -64,6 +66,8 @@ struct v32synth_voice
 
 struct v32synth_voice v32synth_voices[ V32SYNTH_VOICES ];
 int v32synth_quiet;         /* 15 - master volume: 0 at the start */
+int v32synth_quiet_music;   /* 15 - music volume (voices 1..8) */
+int v32synth_quiet_sfx;     /* 15 - effects volume (voices 9..12) */
 int   v32synth_sfx_next;    /* next sfx voice, 0..3 */
 
 /* the voice's channel: stopped */
@@ -226,6 +230,10 @@ void v32synth_voice_frame( struct v32synth_voice *v, int channel )
     v->age = v->age + 1;
     speed = v32synth_speed( semi, V32SYNTH_F( in, 18 ) );
     amp = v->level * V32SYNTH_F( in, 1 ) * v->vol * ( (float)( 15 - v32synth_quiet ) / 15.0 );
+    if( channel < V32SYNTH_FIRST_CHANNEL + V32SYNTH_MUSIC_VOICES )
+        amp = amp * ( (float)( 15 - v32synth_quiet_music ) / 15.0 );
+    else
+        amp = amp * ( (float)( 15 - v32synth_quiet_sfx ) / 15.0 );
     asm
     {
         "mov R0, {channel}"
@@ -407,6 +415,24 @@ void synth_volume( int level )
     if( level > 15 )
         level = 15;
     v32synth_quiet = 15 - level;
+}
+
+void synth_volume_music( int level )
+{
+    if( level < 0 )
+        level = 0;
+    if( level > 15 )
+        level = 15;
+    v32synth_quiet_music = 15 - level;
+}
+
+void synth_volume_sfx( int level )
+{
+    if( level < 0 )
+        level = 0;
+    if( level > 15 )
+        level = 15;
+    v32synth_quiet_sfx = 15 - level;
 }
 
 #endif

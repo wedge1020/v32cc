@@ -39,6 +39,17 @@ int main(void)
         CHECK(stat("gone", &st) == 0 && st.st_size == 0);
         CHECK(v32_card_state() == V32CARD_READY);
         CHECK(v32_card_free_words() < 262144 - 500);
+        {
+            char name[V32CARD_NAME_LEN];
+            int n = 0, seen = 0;
+            while (v32_card_file(n, name) >= 0) {
+                struct stat fs;
+                CHECK(stat(name, &fs) == 0 && fs.st_size == v32_card_file(n, NULL));
+                seen += strcmp(name, "data.bin") == 0;
+                n++;
+            }
+            CHECK(n > 0 && n <= V32CARD_MAX_FILES && seen == 1 && v32_card_file(-1, name) == -1);
+        }
     } else {
         phase = 2;
         CHECK(state == V32CARD_READY);

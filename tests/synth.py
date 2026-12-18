@@ -4,9 +4,11 @@
 NAME_<instrument|song|sfx>, includes <v32synth.h>; -MD lists the .tone; the same #tone in two units links once;
 an error in the .tone is reported with its file and line; --stock-mode and --hosted take it.
 
-usage: synth.py <bin dir> <workdir>      No assembler or console is needed.
+usage: synth.py <bin dir> <workdir>      No assembler or console is needed, except for the last check (the music and
+effects volumes, from the SPU channel volumes in v32sim's --spu-trace): V32_AS and V32_SIM, else ../v32as/bin/v32as
+and ../v32sim/bin/v32sim beside this project; without them that check is skipped.
 """
-import os, re, subprocess, sys
+import os, re, struct, subprocess, sys
 
 TONE = r'''tempo 120
 instrument lead wave=pulse25 vol=0.6 adsr=1,8,0.6,10 vibrato=0.15,6,12
@@ -38,6 +40,87 @@ void main()
 OTHER = r'''#tone tunes "music/demo.tone"
 void jingle() { synth_sfx( tunes_coin ); if( synth_playing( tunes_coin ) ) synth_volume( 10 ); }
 '''
+
+# the volume test: one held note of volume 1 (sustain 1) on voices 1, 8, 9 and 12 (SPU channels 4, 11, 12, 15)
+VOLTONE = r'''tempo 120
+instrument hold wave=square vol=1 adsr=0,0,1,0
+song held
+1: @hold o4 c1
+end
+'''
+
+VOLMAIN = r'''#tone vt "music/vol.tone"
+#include "time.h"
+void wait() { int k; for( k = 0; k < 3; k++ ) { synth_update(); end_frame(); } }
+void main()
+{
+    synth_note( 1, vt_hold, 60, 0, 15 );
+    synth_note( 8, vt_hold, 60, 0, 15 );
+    synth_note( 9, vt_hold, 60, 0, 15 );
+    synth_note( 12, vt_hold, 60, 0, 15 );
+    wait();                                    /* 1: nothing set */
+    synth_volume_music( 3 );
+    wait();                                    /* 2 */
+    synth_volume_sfx( 6 );
+    wait();                                    /* 3 */
+    synth_volume( 5 );
+    wait();                                    /* 4 */
+    synth_volume( 99 );
+    synth_volume_music( -4 );
+    wait();                                    /* 5: clamped to 15 and 0 */
+    synth_play( vt_held );
+    synth_stop( vt_held );
+    synth_play( vt_held );
+    wait();                                    /* 6: starting and stopping a cue changes no level */
+    while( true ) { synth_update(); end_frame(); }
+}
+'''
+
+def trace_volumes(text, channels):
+    """v32sim --trace-dump text -> [(frame, [volume of each channel])] for each frame in which one changed"""
+    vol = {c: None for c in channels}
+    sel, frame, shown, out = 0, 0, None, []
+    for line in text.splitlines():
+        m = re.match(r'W 0x([0-9A-F]+) \w+ = 0x([0-9A-F]+)', line)
+        if m:
+            port, value = int(m.group(1), 16), int(m.group(2), 16)
+            if port == 0x303: sel = value
+            elif port == 0x30A and sel in vol: vol[sel] = struct.unpack('<f', struct.pack('<I', value))[0]
+        elif line.startswith('F '):
+            now = [vol[c] for c in channels]
+            if now != shown and None not in now:
+                out.append((frame, now)); shown = now
+            frame += 1
+    return out
+
+def volume_test(v32cc, work, put):
+    tools = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
+    asm_ = os.environ.get('V32_AS') or os.path.join(tools, 'v32as', 'bin', 'v32as')
+    sim = os.environ.get('V32_SIM') or os.path.join(tools, 'v32sim', 'bin', 'v32sim')
+    if not (os.path.isfile(asm_) and os.path.isfile(sim)):
+        print('skip  music and effects volumes: no v32as / v32sim (set V32_AS and V32_SIM)')
+        return
+    put('music/vol.tone', VOLTONE); put('vol.c', VOLMAIN)
+    rc, out = run([v32cc, 'vol.c', '-o', 'vol.asm'], work)
+    check(rc == 0, 'volumes: the program compiles' + ('' if rc == 0 else ': ' + out.strip()))
+    if rc: return
+    rc, out = run([asm_, 'vol.asm', '-o', 'vol.vbin'], work)
+    check(rc == 0, 'volumes: the program assembles' + ('' if rc == 0 else ': ' + out.strip()))
+    if rc: return
+    vbin = open(os.path.join(work, 'vol.vbin'), 'rb').read()
+    wav = open(os.path.join(work, 'music', 'v32synth_square.wav'), 'rb').read()
+    n = struct.unpack('<I', wav[40:44])[0] // 2             # 16-bit mono samples
+    vsnd = b'V32-VSND' + struct.pack('<I', n) + b''.join(wav[44 + 2 * i:46 + 2 * i] * 2 for i in range(n))
+    hdr = b'V32-CART' + struct.pack('<II', 1, 0) + b'synth test'.ljust(64, b'\0') + struct.pack('<IIII', 1, 0, 0, 1)
+    hdr += struct.pack('<IIIIII', 128, len(vbin), 128 + len(vbin), 0, 128 + len(vbin), len(vsnd))
+    open(os.path.join(work, 'vol.v32'), 'wb').write(hdr.ljust(128, b'\0') + vbin + vsnd)
+    rc, out = run([sim, '-r', '-q', '--fast', '--max-frames=40', '--console', '--spu-trace=vol.trace', 'vol.v32'], work)
+    rc, dump = run([sim, '--trace-dump=vol.trace'], work)
+    got = [tuple('%.3f' % x for x in v) for f, v in trace_volumes(dump, [4, 11, 12, 15])]
+    want = [('1.000',) * 4, ('0.200', '0.200', '1.000', '1.000'), ('0.200', '0.200', '0.400', '0.400'),
+            ('0.067', '0.067', '0.133', '0.133'), ('0.000', '0.000', '0.400', '0.400')]
+    check(got == want, 'volumes: SPU channels of voices 1, 8, 9, 12 (nothing set; music 3; sfx 6; master 5; master 99 and '
+                       'music -4 clamped; a song started, stopped and started changes no level, so no row after the last): %s' % got)
 
 FAILS = 0
 def check(ok, what):
@@ -99,6 +182,8 @@ def main():
     put('noname.c', '#tone "music/demo.tone"\nvoid main() { }\n')
     rc, out = run([v32cc, 'noname.c', '-o', 'noname.asm'], work)
     check(rc != 0, '#tone without a name is an error')
+
+    volume_test(v32cc, work, put)
 
     print('--- synth: ' + ('all passed' if FAILS == 0 else '%d failed' % FAILS))
 

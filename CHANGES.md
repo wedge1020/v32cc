@@ -5,6 +5,19 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 (`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261218-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
 
+## 2026-12-18 (version `20261218-dev`; separate music and effects volumes)
+
+- **`synth_volume_music(v)` and `synth_volume_sfx(v)`** in `<v32synth.h>` ([docs/SYNTH.md](docs/SYNTH.md),
+  `v32synth(3)`): the volume of voices 1 to 8 (SPU channels 4 to 11) and of voices 9 to 12 (channels 12 to 15), 0..15 and
+  15 at the start, as in v32as's player (`_synth_volume_music`, `_synth_volume_sfx`). A voice's channel volume is now
+  envelope x instrument volume x note volume x `synth_volume` x its group's volume; a change applies at the next
+  `synth_update`, also to notes sounding; level 0 is silent, not stopped. `synth_volume` is the master, unchanged. With
+  the levels at 15 the SPU writes are the same, bit for bit (checked with `v32sim --spu-trace` on a song). Cost: about 12
+  instructions more for each sounding voice a frame, two words of RAM.
+- Test `tests/synth.py`: the three levels' effect on the SPU channel volumes (needs v32as and v32sim, else skipped).
+- **`v32_card_file(index, name)`** in `<v32card.h>` lists the memory card's files (name and size), in `v32card(3)`, tested
+  in `tests/c/t_card.c`; used by V32BASIC's `CARDFILE$`.
+
 ## 2026-12-18 (version `20261218-dev`; `#tone` in the Spanish and French documents)
 
 - **Documentation only.** README.es.md and README.fr.md gain the V32SYNTH bullet ("Música y efectos de sonido desde un

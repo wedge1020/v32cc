@@ -162,6 +162,26 @@ int v32_card_free_words(void)
     return CARD_WORDS - DATA_START - used;
 }
 
+/* the index-th file of this program's card (from 0): its name, as a C string, into name (V32CARD_NAME_LEN words, or
+ * NULL), and its size in words; -1 past the last one, or when the card is not this program's */
+int v32_card_file(int index, char *name)
+{
+    int i, k;
+
+    if (index < 0 || v32_card_state() != V32CARD_READY)
+        return -1;
+    for (i = 0; i < V32CARD_MAX_FILES; i++)
+        if (dir[i].name[0] != 0 && index-- == 0) {
+            if (name) {
+                for (k = 0; k < V32CARD_NAME_LEN - 1 && dir[i].name[k] != 0; k++)
+                    name[k] = dir[i].name[k];
+                name[k] = 0;
+            }
+            return dir[i].size;
+        }
+    return -1;
+}
+
 /* ---- the store ---------------------------------------------------------------- */
 
 static int card_load(const char *name, int **data, int *len)
