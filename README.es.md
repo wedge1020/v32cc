@@ -172,7 +172,7 @@ exactamente los mismos comandos de GPU y SPU durante 240 fotogramas.
   `long long` es de 32 bits y `double` es un flotante de 32 bits.
 * Un `char` simple es una palabra completa y no se desborda cíclicamente (`signed char`, `unsigned char`, `short`,
   `unsigned short` y `int8_t`..`uint16_t` sí lo hacen, pero siguen ocupando una palabra).
-* Se supone que la RAM está a cero al arrancar. La división por cero provoca una excepción en la CPU.
+* El código de arranque pone a cero las variables globales, como dice C, sea lo que sea lo que una BIOS dejó en la RAM (`--no-clear-globals` lo quita; con `--data-after-text` y `--pic-data` lo hace el cargador). La división por cero provoca una excepción en la CPU.
 * No se admiten, con un diagnóstico: `asm` a nivel de archivo, `goto` calculado y direcciones de etiquetas (`&&label`).
   `_Alignas` se comprueba y se ignora (todo objeto es un número entero de palabras).
 * La biblioteca de C no tiene detrás una consola ni un sistema de archivos reales, salvo que el entorno los proporcione.

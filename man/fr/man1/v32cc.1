@@ -1126,7 +1126,7 @@ simple est un mot entier qui ne boucle pas ; \fBshort\fR, \fBunsigned short\fR, 
 bouclent à 16 ou 8 bits, bien qu'ils occupent toujours un mot entier.
 Les champs de bits occupent des mots entiers et leurs largeurs ne sont pas imposées.
 La division par zéro déclenche un piège du CPU.
-La RAM est supposée être à zéro au démarrage.
+Le code de démarrage met les variables globales à zéro, comme le veut le C, quoi qu'un BIOS ait laissé en RAM (\fB\-\-no\-clear\-globals\fP l'enlève ; avec \fB\-\-data\-after\-text\fP et \fB\-\-pic\-data\fP, c'est le chargeur qui le fait).
 .PP
 La convention du compilateur officiel pour les pointeurs nuls est conservée par défaut :
 .B NULL

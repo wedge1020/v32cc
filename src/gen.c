@@ -2496,6 +2496,32 @@ static void dbg_no_source(Buf *b)
     buf_puts(b, m);
 }
 
+int opt_clear_globals = 1;
+
+/* The globals start at zero, as C says: the console clears its RAM at power-on, but the BIOS runs first and may leave
+ * its own variables there.  Not done when a loader places the data (it clears it), nor for C called from v32lua (the
+ * start code is not what starts that program). */
+static void emit_clear_globals(Image *im, Buf *b)
+{
+    long lo = -1, hi = 0;
+    int i;
+    if (!opt_clear_globals || opt_data_after_text || opt_pic_data || opt_ffi_c_heap >= 0)
+        return;
+    for (i = 0; i < im->ram.len; i++) {
+        Obj *o = im->ram.data[i];
+        if (o->has_fixed_addr || o->ty->size <= 0)
+            continue;
+        if (lo < 0 || o->addr < lo)
+            lo = o->addr;
+        if (o->addr + o->ty->size > hi)
+            hi = o->addr + o->ty->size;
+    }
+    if (lo < 0)
+        return;
+    buf_puts(b, "  ; the globals start at zero, whatever the BIOS left in RAM\n");
+    buf_printf(b, "  mov CR, %ld\n  mov DR, %ld\n  mov SR, 0\n  sets\n", hi - lo, lo);
+}
+
 void gen_image(Image *im, FILE *fp, const char *asm_path)
 {
     Obj *img_exit_hook = im->exit_hook;
@@ -2571,6 +2597,7 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
         buf_printf(&pre, "  call %s\n  wait\n  hlt\n\n", im->error_handler->label);
     }
     buf_puts(&pre, "; program start section\n");
+    emit_clear_globals(im, &pre);
     if (any_init)
         buf_puts(&pre, "  call __global_scope_initialization\n");
     for (i = 0; i < im->dyn_inits.len; i++)         /* stock dialect: the initializers that run (parse_decl.c) */

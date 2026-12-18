@@ -5,8 +5,16 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 (`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261218-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
 
-## 2026-12-18 (version `20261218-dev`; separate music and effects volumes)
+## 2026-12-18 (version `20261218-dev`; globals zeroed at start; separate music and effects volumes)
 
+- **Fix: the start code zeroes the globals** (`src/gen.c: emit_clear_globals`). It relied on the console's RAM being zero:
+  it is at power-on, and StandardBios leaves it so, but the BIOS runs first, and one that keeps variables in RAM leaves them
+  there. V32LOGO (V32BASIC) stopped at its first frame with INVALID MEMORY READ in the DesktopEmulator with such a BIOS: a
+  -1 lay in a voice of the V32SYNTH player. Now `CR`/`DR`/`SR` and one `SETS` clear the words of the globals before anything
+  else runs, for a cycle a word, also in programs with a `#tone` or `--hosted`. Left out under `--data-after-text` and
+  `--pic-data` (the loader clears them), `--ffi-c-heap` (v32lua starts that program), and with the new `--no-clear-globals`.
+  Variables at a fixed address (`int x @ 0x...`) are not touched. Found with v32sim's new `--dirty-ram`. Test: in
+  `tests/linkerr.py`. The documents said "RAM is assumed to be zero".
 - **`synth_volume_music(v)` and `synth_volume_sfx(v)`** in `<v32synth.h>` ([docs/SYNTH.md](docs/SYNTH.md),
   `v32synth(3)`): the volume of voices 1 to 8 (SPU channels 4 to 11) and of voices 9 to 12 (channels 12 to 15), 0..15 and
   15 at the start, as in v32as's player (`_synth_volume_music`, `_synth_volume_sfx`). A voice's channel volume is now

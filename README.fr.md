@@ -179,7 +179,7 @@ de cartouche émettent exactement les mêmes commandes GPU et SPU sur 240 images
   `long long` fait 32 bits, et `double` est un flottant de 32 bits.
 * Un `char` simple est un mot entier et ne boucle pas (`signed char`, `unsigned char`, `short`, `unsigned short` et
   `int8_t`..`uint16_t` bouclent, mais occupent tout de même un mot).
-* La RAM est supposée remise à zéro au démarrage. La division par zéro déclenche un piège du CPU.
+* Le code de démarrage met les variables globales à zéro, comme le veut le C, quoi qu'un BIOS ait laissé en RAM (`--no-clear-globals` l'enlève ; avec `--data-after-text` et `--pic-data`, c'est le chargeur qui le fait). La division par zéro déclenche un piège du CPU.
 * Non pris en charge, avec un diagnostic : `asm` au niveau du fichier, `goto` calculé et adresses d'étiquettes (`&&label`).
   `_Alignas` est vérifié puis ignoré (chaque objet occupe un nombre entier de mots).
 * La bibliothèque C n'a derrière elle ni console réelle ni système de fichiers, sauf si l'environnement en fournit.

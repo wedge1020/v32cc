@@ -723,7 +723,7 @@ behave the same; `tests/realcheck_expect.txt` explains the rest.
   (`DBL_DIG` is 6).
 * **Narrow types:** plain `char` never wraps; `short`, `signed char`, `unsigned char` and the 8/16-bit fixed-width types wrap (`short s = 70000` gives 4464) but take a whole word. `limits.h` gives
   them their 8/16-bit limits (`UCHAR_MAX` 255, `SHRT_MAX` 32767, ...), while `CHAR_BIT` stays 32 and `CHAR_MIN`/`CHAR_MAX` are the `int` range ([CONFORMANCE.md](CONFORMANCE.md)).
-* **Bit-field widths are not enforced** (warning kind `bitfield`). RAM is assumed to be zero at start-up. Division by zero traps on the CPU.
+* **Bit-field widths are not enforced** (warning kind `bitfield`). The start code sets the globals to zero, as C says, whatever a BIOS left in RAM (`--no-clear-globals` leaves it out; a loader does it under `--data-after-text` and `--pic-data`). Division by zero traps on the CPU.
 * **Not supported:** variable-length arrays, `_Complex`, `_BitInt`, computed `goto`, file-scope `asm`, GNU extended `asm`, `alloca`, `#include_next`, `<threads.h>`. `_Alignas` is parsed and ignored. Unknown `#embed`
   parameters and unknown `__atomic_*` builtins are errors.
 * **Dialect:** `__STDC_VERSION__` is `199901L` and there is no `-std=` option; `true`, `false` and `bool` are always defined. v32cc does not claim conformance to any ISO C edition

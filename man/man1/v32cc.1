@@ -1181,7 +1181,7 @@ is a whole word that does not wrap; \fBshort\fR, \fBunsigned short\fR, \fBsigned
 wrap at 16 or 8 bits, though they still occupy a whole word.
 Bit-fields occupy whole words and their widths are not enforced.
 Division by zero traps on the CPU.
-RAM is assumed to be zero at start-up.
+The start code sets the globals to zero, as C says, whatever a BIOS left in RAM (\fB\-\-no\-clear\-globals\fP leaves it out; a loader does it under \fB\-\-data\-after\-text\fP and \fB\-\-pic\-data\fP).
 .PP
 The convention of the stock compiler for null pointers is kept by default:
 .B NULL

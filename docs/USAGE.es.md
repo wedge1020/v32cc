@@ -759,7 +759,7 @@ compilan ambos compiladores se comportan igual; `tests/realcheck_expect.txt` exp
   (`DBL_DIG` es 6).
 * **Tipos estrechos:** un `char` simple nunca se desborda cíclicamente; `short`, `signed char`, `unsigned char` y los tipos de ancho fijo de 8/16 bits sí (`short s = 70000` da 4464) pero ocupan una palabra completa. `limits.h` les da
   sus límites de 8/16 bits (`UCHAR_MAX` 255, `SHRT_MAX` 32767, ...), mientras que `CHAR_BIT` sigue siendo 32 y `CHAR_MIN`/`CHAR_MAX` cubren el rango de un `int` ([CONFORMANCE.md](CONFORMANCE.md)).
-* **Los anchos de los campos de bits no se hacen cumplir** (tipo de aviso `bitfield`). Se supone que la RAM está a cero al arrancar. La división por cero provoca una excepción en la CPU.
+* **Los anchos de los campos de bits no se hacen cumplir** (tipo de aviso `bitfield`). El código de arranque pone a cero las variables globales, como dice C, sea lo que sea lo que una BIOS dejó en la RAM (`--no-clear-globals` lo quita; con `--data-after-text` y `--pic-data` lo hace el cargador). La división por cero provoca una excepción en la CPU.
 * **No se admiten:** arrays de longitud variable, `_Complex`, `_BitInt`, `goto` calculado, `asm` a nivel de archivo, `asm` extendido de GNU, `alloca`, `#include_next`, `<threads.h>`. `_Alignas` se analiza y se ignora. Los parámetros
   desconocidos de `#embed` y los builtins `__atomic_*` desconocidos son errores.
 * **Dialecto:** `__STDC_VERSION__` es `199901L` y no hay opción `-std=`; `true`, `false` y `bool` están siempre definidos. v32cc no afirma conformidad con ninguna edición de ISO C

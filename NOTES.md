@@ -44,7 +44,7 @@ The current state of the project. The dated history is in [CHANGES.md](CHANGES.m
   (warning kind `long-long`); `double` and `long double` are 32-bit floats.
 * A plain `char` is a whole word and does not wrap. `signed char`, `unsigned char`, `short`, `unsigned short` and `int8_t`..`uint16_t`
   wrap and sign-extend as 8 and 16 bit integers, but still take a word each.
-* RAM is assumed zeroed at start-up. Division by zero traps on the CPU (infinity and NaN are made from bits).
+* The start code sets the globals to zero, as C says, whatever a BIOS left in RAM (`--no-clear-globals` leaves it out; a loader does it under `--data-after-text` and `--pic-data`). Division by zero traps on the CPU (infinity and NaN are made from bits).
 * Not supported (the compiler says so): file-scope `asm` (`src/parse_decl.c`), computed goto and label addresses `&&label`
   (`src/parse_stmt.c`, `src/parse_grammar.c`). `_Alignas` is checked and ignored (`src/parse_decl.c`): every object is a whole
   number of words. Unknown `#embed` parameters and unknown `__atomic_*` builtins are errors.

@@ -328,6 +328,9 @@ static void usage(void)
              "  --data-after-text  Place the globals right after the program, at __data_base+N with __data_base a\n"
              "                  label after the last word, and %define __V32X_DATAWORDS for `v32as --v32x` (one pass; no\n"
              "                  --data-base needed)");
+    help_opt("--no-clear-globals",
+             "  --no-clear-globals  Leave out the start code that sets the globals to zero (the console's RAM is zero\n"
+             "                  at power-on, but a BIOS may have used it)");
     help_opt("--asm-objects",
              "  --asm-objects   Write `global`/`extern` lines so the output can be assembled with `v32as -C` and linked\n"
              "                  by `v32asld` with hand-written assembly modules: every C function and constant table is\n"
@@ -1108,6 +1111,7 @@ int main(int argc, char **argv)
             continue;
         }
         if (!strcmp(a, "--pic-data")) { opt_pic_data = 1; continue; }
+        if (!strcmp(a, "--no-clear-globals")) { opt_clear_globals = 0; continue; }
         if (!strcmp(a, "--data-after-text")) { opt_data_after_text = opt_pic_data = 1; continue; }
         if (!strcmp(a, "--rom-xml-ext")) { opt_rom_xml_ext = 1; continue; }
         if (!strcmp(a, "-E")) { preprocess_only = 1; continue; }

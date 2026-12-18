@@ -62,7 +62,7 @@ Each option belongs to the stages that use it; the driver sends it there, a stag
 | cpp, cc1 | `-I -MD -MMD -MF -MT --nostdinc` |
 | cc1 | `-c` |
 | cc1, ld | `-g -b -e --yield-* --embed-paths= --emit-hints --no-emit-hints` (and `-O1`.. : docs/HINTS.md) |
-| ld | `-k --data-base --keep-data --allow-undefined --print-kept --rom-xml* --build-scripts* --assembler= --pic-data --data-after-text --asm-objects --archive` |
+| ld | `-k --data-base --keep-data --allow-undefined --print-kept --rom-xml* --build-scripts* --assembler= --pic-data --data-after-text --no-clear-globals --asm-objects --archive` |
 
 `--hosted-libc=NAME` is accepted by the three stage programs (it is not in this table) but not by the driver, which reports it as an
 unrecognized option (`option_stages` in `src/stages.c` is the table behind all of this).

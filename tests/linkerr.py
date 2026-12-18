@@ -95,6 +95,18 @@ def main():
     print('PASS  __v32_data_end' if ok else 'FAIL  __v32_data_end\n      ' + repr(v) + '\n' + asm[:400])
     bad += not ok
 
+    # the start code zeroes the program's globals (words 1 to 8 here), but not when told not to, when a loader places
+    # the data, or for C called from v32lua
+    m = os.path.join(work, 'de_main.v32o')
+    clear = 'mov CR, 8\n  mov DR, 1\n  mov SR, 0\n  sets\n'
+    rc, v, asmc = kept(m, ar)
+    ok = rc == 0 and clear in asmc and asmc.index(clear) < asmc.index('call __function_main')
+    for flag in ('--no-clear-globals', '--data-after-text', '--pic-data', '--ffi-c-heap=64'):
+        rc, v, asmn = kept(flag, m, ar)
+        ok = ok and rc == 0 and 'mov SR, 0\n  sets' not in asmn.split('location of global')[0]
+    print('PASS  the start code zeroes the globals' if ok else 'FAIL  the start code zeroes the globals\n      ' + asmc[:300])
+    bad += not ok
+
     # --ffi-c-heap=WORDS (v32lua's FFI): the first two lines of the link are ;;FFI_MAX_MEM <__v32_data_end> and ;;FFI_C_HEAP
     rc, v, asm5 = kept('--ffi-c-heap=4096', os.path.join(work, 'de_main.v32o'), ar)
     ok = rc == 0 and asm5.splitlines()[:2] == [';;FFI_MAX_MEM %d' % v.get('__v32_data_end', -1), ';;FFI_C_HEAP 4096']

@@ -163,7 +163,7 @@ and the 69 that run as cartridge programs issue exactly the same GPU and SPU com
   is 32 bits, and `double` is a 32-bit float.
 * A plain `char` is a whole word and does not wrap (`signed char`, `unsigned char`, `short`, `unsigned short` and
   `int8_t`..`uint16_t` do wrap, but still take a word).
-* RAM is assumed zeroed at start-up. Division by zero traps on the CPU.
+* The start code sets the globals to zero, as C says, whatever a BIOS left in RAM (`--no-clear-globals` leaves it out; a loader does it under `--data-after-text` and `--pic-data`). Division by zero traps on the CPU.
 * Not supported, with a diagnostic: file-scope `asm`, computed `goto` and label addresses (`&&label`). `_Alignas` is checked
   and ignored (every object is a whole number of words).
 * The C library has no real console or file system behind it unless the environment supplies one.

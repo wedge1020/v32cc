@@ -1124,7 +1124,7 @@ simple es una palabra completa que no se desborda cíclicamente; \fBshort\fR, \f
 se desbordan a 16 u 8 bits, aunque siguen ocupando una palabra completa.
 Los campos de bits ocupan palabras completas y sus anchos no se hacen cumplir.
 La división por cero provoca una excepción en la CPU.
-Se supone que la RAM está a cero al arrancar.
+El código de arranque pone a cero las variables globales, como dice C, sea lo que sea lo que una BIOS dejó en la RAM (\fB\-\-no\-clear\-globals\fP lo quita; con \fB\-\-data\-after\-text\fP y \fB\-\-pic\-data\fP lo hace el cargador).
 .PP
 Por defecto se mantiene la convención del compilador de serie para los punteros nulos:
 .B NULL
