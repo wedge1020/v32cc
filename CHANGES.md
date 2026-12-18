@@ -2,8 +2,16 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261217-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261218-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-12-18 (version `20261218-dev`; `#tone` in the Spanish and French documents)
+
+- **Documentation only.** README.es.md and README.fr.md gain the V32SYNTH bullet ("Música y efectos de sonido desde un
+  archivo `.tone`" / "Musique et effets sonores depuis un fichier `.tone`"), docs/USAGE.es.md and docs/USAGE.fr.md the
+  `#tone` row of the cartridge hint table, and the Spanish and French `v32cc(1)` pages the `#tone` directive, its paragraph
+  and `v32synth(3)` under VÉASE TAMBIÉN / VOIR AUSSI, translated from the English pages. The compiler, the libraries and
+  the English documents are unchanged apart from the version stamps.
 
 ## 2026-12-17 (version `20261217-dev`; V32SYNTH: `#tone` and `<v32synth.h>`)
 

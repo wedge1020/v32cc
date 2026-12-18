@@ -1,5 +1,5 @@
 '\" -*- coding: UTF-8 -*-
-.TH V32CC 1 "17 de diciembre de 2026" "v32cc 20261217-dev" "Manual de v32cc"
+.TH V32CC 1 "18 de diciembre de 2026" "v32cc 20261218-dev" "Manual de v32cc"
 .SH NOMBRE
 v32cc \- compilador y enlazador de C para la consola Vircon32
 .SH SINOPSIS
@@ -985,6 +985,7 @@ e
 y las directivas de Vircon32
 .BI "#texture " NOMBRE " \(dqarchivo\(dq" ,
 .BI "#sound " NOMBRE " \(dqarchivo\(dq" ,
+.BI "#tone " NOMBRE " \(dqarchivo.tone\(dq" ,
 .BI "#title \(dq" texto \(dq
 y
 .BI "#version " número .
@@ -1011,6 +1012,17 @@ Un
 sin punto (\fB3\fR) también es un aviso, pues
 .B packrom
 lo rechaza: escriba \fB3.0\fR.
+.B #tone
+lee un archivo de V32SYNTH (instrumentos, canciones y efectos de sonido), añade un
+.B #sound
+por cada forma de onda que usa (el WAV se escribe junto al archivo
+.IR .tone ),
+coloca el banco en la ROM, define
+.IB NOMBRE _ miembro
+para cada canción, efecto e instrumento, e incluye
+.IR <v32synth.h> ;
+véase
+.BR v32synth (3).
 Un archivo
 .B .png
 o
@@ -1560,6 +1572,7 @@ Un objeto de sintaxis mejorada no puede enlazarse en un programa
 Los archivos incrustados se leen al enlazar desde la ruta registrada al compilar el objeto, así que
 mantenga el directorio de trabajo o use rutas absolutas.
 .SH VÉASE TAMBIÉN
+.BR v32synth (3),
 .BR v32as (1)
 y
 .BR v32asld (1)

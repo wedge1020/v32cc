@@ -342,6 +342,7 @@ del compilador de serie) y escribe él mismo el XML y los scripts que construyen
 | `#version text` | Versión del cartucho, escrita tal cual, como `mayor.menor` (`1.2`, `3.0`): `packrom` rechaza una versión sin punto, así que v32cc avisa (`-Wrom-hint`) de una como `3`. Por defecto `1.0`. |
 | `#texture NAME "path/image.png"` | Añade una textura. `NAME` se convierte en una macro con su índice (0, 1, 2, ... por orden de aparición; el mismo archivo otra vez conserva su índice). |
 | `#sound NAME "path/sound.wav"` | Lo mismo para un sonido. |
+| `#tone NAME "path/music.tone"` | V32SYNTH: lee el archivo `.tone`, añade un `#sound` por cada forma de onda que usa, coloca el banco en la ROM y define `NAME_song`, `NAME_instrument`, ... para `synth_play` y el resto de `<v32synth.h>` ([SYNTH.md](SYNTH.md)). |
 
 Póngalas en una cabecera que incluyan todas las unidades. `src/game.h`:
 

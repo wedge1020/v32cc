@@ -1,5 +1,5 @@
 '\" -*- coding: UTF-8 -*-
-.TH V32CC 1 "17 décembre 2026" "v32cc 20261217-dev" "Manuel de v32cc"
+.TH V32CC 1 "18 décembre 2026" "v32cc 20261218-dev" "Manuel de v32cc"
 .SH NOM
 v32cc \- compilateur et éditeur de liens C pour la console Vircon32
 .SH SYNOPSIS
@@ -987,6 +987,7 @@ et
 et les directives Vircon32
 .BI "#texture " NOM " \(dqfichier\(dq" ,
 .BI "#sound " NOM " \(dqfichier\(dq" ,
+.BI "#tone " NOM " \(dqfichier.tone\(dq" ,
 .BI "#title \(dq" texte \(dq
 et
 .BI "#version " nombre .
@@ -1013,6 +1014,17 @@ Un
 sans point (\fB3\fR) est aussi un avertissement, car
 .B packrom
 le refuse : écrivez \fB3.0\fR.
+.B #tone
+lit un fichier V32SYNTH (instruments, morceaux et effets sonores), ajoute un
+.B #sound
+par forme d'onde utilisée (le WAV est écrit à côté du fichier
+.IR .tone ),
+place la banque en ROM, définit
+.IB NOM _ membre
+pour chaque morceau, effet et instrument, et inclut
+.IR <v32synth.h> " ;"
+voir
+.BR v32synth (3).
 Un fichier
 .B .png
 ou
@@ -1562,6 +1574,7 @@ Un objet en syntaxe enrichie ne peut pas être lié dans un programme
 Les fichiers incorporés sont lus à l'édition de liens depuis le chemin enregistré lors de la compilation de l'objet ; il faut donc
 garder le répertoire de travail ou utiliser des chemins absolus.
 .SH VOIR AUSSI
+.BR v32synth (3),
 .BR v32as (1)
 et
 .BR v32asld (1)
