@@ -1,8 +1,8 @@
 /* util.c -- allocation, buffers, maps, diagnostics, file helpers. */
 #include "v32cc.h"
 #include <errno.h>
-#ifdef __linux__
-#include <unistd.h>
+#if !defined(_WIN32) && !defined(__V32CC__)
+#include <unistd.h>                            /* getcwd */
 #endif
 #if defined(_WIN32)
 #include <direct.h>                            /* _mkdir (fopen_out) */
@@ -1005,7 +1005,7 @@ char *path_normalize(const char *path)
 /* The compiler's current directory, or "." when it cannot be found (then paths stay as they were written). */
 char *path_cwd(void)
 {
-#ifdef __linux__
+#if !defined(_WIN32) && !defined(__V32CC__)    /* every POSIX host, not only Linux */
     char buf[4096];
     if (getcwd(buf, sizeof buf))
         return xstrdup(buf);
@@ -1025,13 +1025,20 @@ char *path_absolute(const char *path)
 }
 
 /* TARGET as seen from the directory FROM_DIR; both must be absolute and normalized.  NULL when they share
- * nothing but the root (then a relative name would only be a long chain of "..": the caller uses the absolute one). */
+ * nothing but the root (then a relative name would only be a long chain of "..": the caller uses the absolute one).
+ * Where the current directory is unknown (Windows, the console) path_absolute leaves names as they were written: two such
+ * names start at the same place, whatever it is called, so they are compared as names below a folder "_". */
 char *path_relative_to(const char *from_dir, const char *target)
 {
     const char *a = from_dir, *b = target;
     const char *sa = NULL;
     int common = 0;
     Buf r;
+    if (a[0] != '/' && b[0] != '/' && a[0] && b[0] && a[1] != ':' && b[1] != ':' && strncmp(a, "..", 2) &&
+        strncmp(b, "..", 2)) {
+        a = !strcmp(a, ".") ? "/_" : xformat("/_/%s", a);
+        b = xformat("/_/%s", b);
+    }
     if (a[0] != '/' || b[0] != '/')
         return NULL;
     /* walk both paths component by component */

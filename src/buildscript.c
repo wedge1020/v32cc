@@ -144,7 +144,7 @@ static char *rel(const char *dir, const char *path)
 
 static int dir_exists(const char *p)
 {
-#ifdef __linux__
+#if !defined(_WIN32) && !defined(__V32CC__)
     struct stat st;
     return stat(p, &st) == 0 && S_ISDIR(st.st_mode);
 #else

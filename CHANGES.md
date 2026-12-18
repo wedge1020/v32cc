@@ -15,6 +15,14 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
   `--pic-data` (the loader clears them), `--ffi-c-heap` (v32lua starts that program), and with the new `--no-clear-globals`.
   Variables at a fixed address (`int x @ 0x...`) are not touched. Found with v32sim's new `--dirty-ram`. Test: in
   `tests/linkerr.py`. The documents said "RAM is assumed to be zero".
+- **Fix: `<binary path>` was wrong on every host but Linux** (`src/util.c: path_cwd`, under `#ifdef __linux__`). On macOS
+  and the BSDs v32cc never knew its current directory, so `-o obj/g.asm --rom-xml obj/g.xml` wrote `obj/g.vbin` instead of
+  `g.vbin` and packrom looked for `obj//obj/g.vbin` (found building V32LOGO on a Mac with its `Make.sh`). `getcwd` is used on
+  every POSIX host now, and where there is none (Windows, the console) two relative names are compared as they are
+  (`path_relative_to`). This also corrects the relative names of `embedded` files, of `-MD` rules and in the build
+  scripts there, and the scripts' search for a parent's `obj/` (`src/buildscript.c: dir_exists`). Linux output is unchanged.
+  Checked with builds that take the other hosts' code (`CFLAGS="-O2 -U__linux__ ..."`), where `make check` passes; not run
+  on a Mac or on Windows.
 - **`synth_volume_music(v)` and `synth_volume_sfx(v)`** in `<v32synth.h>` ([docs/SYNTH.md](docs/SYNTH.md),
   `v32synth(3)`): the volume of voices 1 to 8 (SPU channels 4 to 11) and of voices 9 to 12 (channels 12 to 15), 0..15 and
   15 at the start, as in v32as's player (`_synth_volume_music`, `_synth_volume_sfx`). A voice's channel volume is now
