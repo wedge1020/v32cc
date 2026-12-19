@@ -149,7 +149,9 @@ exactamente los mismos comandos de GPU y SPU durante 240 fotogramas.
   un gancho y los archivos viven en memoria (véase [inc/hosted/README.md](inc/hosted/README.md)), además, para programas en
   la consola, un terminal de texto, curses, archivos en tarjeta de memoria y `scanf` (mismo archivo). Bajo un sistema
   operativo la biblioteca tiene una **capa POSIX** (llamadas al sistema a través de la puerta del núcleo;
-  [docs/POSIX.md](docs/POSIX.md)). `<v32arena.h>` es un asignador de arenas experimental ([docs/ARENA.md](docs/ARENA.md)).
+  [docs/POSIX.md](docs/POSIX.md)). `<v32arena.h>` es un asignador de arenas experimental ([docs/ARENA.md](docs/ARENA.md)),
+  y `<v32tlsf.h>` un montón experimental de tiempo constante que `--malloc=tlsf` pone detrás de `malloc`/`free`
+  ([docs/TLSF.md](docs/TLSF.md)). `--long-long=64` hace que `long long` sea de 64 bits ([docs/LONGLONG.md](docs/LONGLONG.md)).
 * **Dos variantes de la biblioteca.** `libc.v32a` (y `libc-std.v32a` para `--standard`) es para la consola desnuda: curses
   dibuja en la pantalla de `v32term`. `libc-v32nix.v32a` (y `-std`) es para programas ejecutados bajo el núcleo v32nix: la
   misma biblioteca sin el terminal, con curses escribiendo secuencias de escape de direccionamiento del cursor en un tty y
@@ -205,6 +207,7 @@ tests/run.py ASSEMBLE VRUN V32CC WORKDIR      # self-checking programs: whole-pr
 V32_AS=bin/v32as ...                          # also builds everything in the enhanced syntax
 V32_SIM, V32_PACKROM, V32_BIOS ...            # also runs each test as a cartridge in v32sim
 tests/linkerr.py V32CC WORKDIR                # link diagnostics, ROM definition output
+tests/outdirs.py V32CC WORKDIR                # missing output folders are created
 tools/nixcheck.py --nix DIR --sdk DIR ...     # builds and tests v32nix with v32cc alone (python3 tools/nixcheck.py --help)
 tests/selfhost.py V32CC V32AS VRUN WORKDIR    # the compiler, built by itself, compiles its own sources on the console
 make realcheck [CS=DIR] [CORPUS=1]            # the stock compiler's own tests (and with CORPUS=1 the official and community games) through both compilers
@@ -239,14 +242,16 @@ las fuentes en `../v32cc-project-YYYYMMDD.zip`, siendo la fecha la de la versió
 * [docs/USAGE.es.md](docs/USAGE.es.md): la guía de usuario.
 * [docs/DESIGN.md](docs/DESIGN.md): cómo funciona el compilador, la ABI y las decisiones que hay detrás.
 * [docs/CONFORMANCE.md](docs/CONFORMANCE.md): qué cubren el lenguaje y la biblioteca, y en qué difieren de los estándares de C y de las herramientas de serie.
+
+El README, `docs/USAGE.md` y las páginas de manual de la sección 1 (`man/man1`) también están en español y en francés (`README.es.md`, `README.fr.md`, `docs/USAGE.es.md`, `docs/USAGE.fr.md`, `man/es/man1`, `man/fr/man1`). Los demás documentos de `docs/` (notas de diseño, conformidad, formatos) y las páginas de manual de la biblioteca (sección 3) existen solo en inglés.
 * [docs/HINTS.md](docs/HINTS.md): `-O1` / `--emit-hints`, los comentarios `;@` que indican a `v32opt` la convención de llamada, qué palabras del marco tienen su dirección tomada y qué accesos son volátiles; también lo que el código fuente pide al optimizador (`#pragma unroll` / `nounroll`, `inline`, `__attribute__((always_inline, hot, cold))`).
 * [docs/OBJECT-FORMAT.md](docs/OBJECT-FORMAT.md): objetos, archivos y cómo funciona el enlazado.
 * [docs/TOOLS.md](docs/TOOLS.md): qué necesita v32cc de `v32as`, `v32sim`, `V32DOS`, `v32nix`, `v32lua`, y qué les da.
 * [docs/POSIX.md](docs/POSIX.md): la capa POSIX, y curses en el cartucho y en v32nix.
 * [docs/ARENA.md](docs/ARENA.md): `<v32arena.h>`, un asignador de arenas experimental para programas (y para el C que hay tras la FFI de v32lua).
+* [docs/TLSF.md](docs/TLSF.md): `<v32tlsf.h>` y `--malloc=tlsf`, un montón experimental de tiempo constante con `free` comprobado.
+* [docs/LONGLONG.md](docs/LONGLONG.md): `--long-long=64`, un `long long` experimental de 64 bits, y qué más separa a v32cc de C99.
 * [docs/MEMORY.md](docs/MEMORY.md), [docs/STAGES.md](docs/STAGES.md), [docs/DEBUG.md](docs/DEBUG.md): uso de memoria del compilador, la cadena de tres etapas, la salida de depuración de `-g`.
-El README, `docs/USAGE.md` y las páginas de manual de la sección 1 (`man/man1`) también están en español y en francés (`README.es.md`, `README.fr.md`, `docs/USAGE.es.md`, `docs/USAGE.fr.md`, `man/es/man1`, `man/fr/man1`). Los demás documentos de `docs/` (notas de diseño, conformidad, formatos) y las páginas de manual de la biblioteca (sección 3) existen solo en inglés.
-
 * [NOTES.md](NOTES.md): estado actual, límites conocidos y lista de tareas pendientes. [CHANGES.md](CHANGES.md): el historial fechado, lo más reciente primero.
 
 Publicado bajo la licencia de [LICENSE](LICENSE). Las cabeceras de serie de Vircon32 en `inc/vircon32` están bajo su propia

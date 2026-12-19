@@ -155,7 +155,9 @@ de cartouche émettent exactement les mêmes commandes GPU et SPU sur 240 images
   programmes sur la console, un terminal de texte, curses, des fichiers sur carte mémoire et `scanf` (même fichier). Sous un
   système d'exploitation, la bibliothèque dispose d'une **couche POSIX** (appels système par la porte du noyau ;
   [docs/POSIX.md](docs/POSIX.md)). `<v32arena.h>` est un allocateur à arènes expérimental
-  ([docs/ARENA.md](docs/ARENA.md)).
+  ([docs/ARENA.md](docs/ARENA.md)), et `<v32tlsf.h>` un tas expérimental à temps constant que `--malloc=tlsf` place derrière
+  `malloc`/`free` ([docs/TLSF.md](docs/TLSF.md)). `--long-long=64` fait passer `long long` à 64 bits
+  ([docs/LONGLONG.md](docs/LONGLONG.md)).
 * **Deux variantes de bibliothèque.** `libc.v32a` (et `libc-std.v32a` pour `--standard`) est destinée à la console nue :
   curses dessine sur l'écran `v32term`. `libc-v32nix.v32a` (et `-std`) est destinée aux programmes exécutés sous le noyau
   v32nix : la même bibliothèque sans le terminal, curses écrivant des séquences d'échappement d'adressage du curseur vers un
@@ -213,6 +215,7 @@ tests/run.py ASSEMBLE VRUN V32CC WORKDIR      # self-checking programs: whole-pr
 V32_AS=bin/v32as ...                          # also builds everything in the enhanced syntax
 V32_SIM, V32_PACKROM, V32_BIOS ...            # also runs each test as a cartridge in v32sim
 tests/linkerr.py V32CC WORKDIR                # link diagnostics, ROM definition output
+tests/outdirs.py V32CC WORKDIR                # missing output folders are created
 tools/nixcheck.py --nix DIR --sdk DIR ...     # builds and tests v32nix with v32cc alone (python3 tools/nixcheck.py --help)
 tests/selfhost.py V32CC V32AS VRUN WORKDIR    # the compiler, built by itself, compiles its own sources on the console
 make realcheck [CS=DIR] [CORPUS=1]            # the stock compiler's own tests (and with CORPUS=1 the official and community games) through both compilers
@@ -246,14 +249,16 @@ CHANGES.md, valider (commit), lancer le workflow avec `build_type: release`, rel
 * [docs/USAGE.fr.md](docs/USAGE.fr.md) : le guide de l'utilisateur.
 * [docs/DESIGN.md](docs/DESIGN.md) : comment fonctionne le compilateur, l'ABI, et les décisions qui la sous-tendent.
 * [docs/CONFORMANCE.md](docs/CONFORMANCE.md) : ce que couvrent le langage et la bibliothèque, et où ils diffèrent des normes C et des outils officiels.
+
+Le README, `docs/USAGE.md` et les pages de manuel de la section 1 (`man/man1`) existent aussi en espagnol et en français (`README.es.md`, `README.fr.md`, `docs/USAGE.es.md`, `docs/USAGE.fr.md`, `man/es/man1`, `man/fr/man1`). Les autres documents de `docs/` (notes de conception, conformité, formats) et les pages de manuel de la bibliothèque (section 3) n'existent qu'en anglais.
 * [docs/HINTS.md](docs/HINTS.md) : `-O1` / `--emit-hints`, les commentaires `;@` qui indiquent à `v32opt` la convention d'appel, quels mots de pile ont leur adresse prise et quels accès sont volatils ; ainsi que ce que la source demande à l'optimiseur (`#pragma unroll` / `nounroll`, `inline`, `__attribute__((always_inline, hot, cold))`).
 * [docs/OBJECT-FORMAT.md](docs/OBJECT-FORMAT.md) : objets, archives et fonctionnement de l'édition de liens.
 * [docs/TOOLS.md](docs/TOOLS.md) : ce que v32cc attend de `v32as`, `v32sim`, `V32DOS`, `v32nix`, `v32lua`, et ce qu'il leur fournit.
 * [docs/POSIX.md](docs/POSIX.md) : la couche POSIX, et curses sur la cartouche et sur v32nix.
 * [docs/ARENA.md](docs/ARENA.md) : `<v32arena.h>`, un allocateur à arènes expérimental pour les programmes (et pour le C derrière la FFI de v32lua).
+* [docs/TLSF.md](docs/TLSF.md) : `<v32tlsf.h>` et `--malloc=tlsf`, un tas expérimental à temps constant avec un `free` vérifié.
+* [docs/LONGLONG.md](docs/LONGLONG.md) : `--long-long=64`, un `long long` expérimental sur 64 bits, et ce qui sépare encore v32cc du C99.
 * [docs/MEMORY.md](docs/MEMORY.md), [docs/STAGES.md](docs/STAGES.md), [docs/DEBUG.md](docs/DEBUG.md) : l'utilisation de la mémoire par le compilateur, la chaîne en trois étapes, la sortie de débogage de `-g`.
-Le README, `docs/USAGE.md` et les pages de manuel de la section 1 (`man/man1`) existent aussi en espagnol et en français (`README.es.md`, `README.fr.md`, `docs/USAGE.es.md`, `docs/USAGE.fr.md`, `man/es/man1`, `man/fr/man1`). Les autres documents de `docs/` (notes de conception, conformité, formats) et les pages de manuel de la bibliothèque (section 3) n'existent qu'en anglais.
-
 * [NOTES.md](NOTES.md) : état actuel, limites connues et liste des choses à faire. [CHANGES.md](CHANGES.md) : l'historique daté, du plus récent au plus ancien.
 
 Publié sous la licence de [LICENSE](LICENSE). Les en-têtes Vircon32 officiels de `inc/vircon32` sont sous leur propre licence

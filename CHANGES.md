@@ -10,6 +10,14 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 - **Fix (V32SYNTH)**: a bracket ends an instrument's name. `[c @maj]2 d` and `@maj[c]2` were written out as `@majd` and `@majc` and refused as unknown instruments.
 - **V32SYNTH: eight soft waves**: `wave=epiano`, `organ`, `strings`, `reed`, `flute`, `brass`, `marimba` and `choir`, mellower than `saw` and the pulses. They follow the old waves in the list, so every existing `.tone` file gives the same data. Documented in `docs/SYNTH.md`. The same `v32synth.c` and `v32synth.h` as in v32lua 20261219-dev.
 
+- **Docs: Spanish and French in line with the English.** README, docs/USAGE and `v32cc(1)` in Spanish and French now cover
+  the 64-bit `long long` (`--long-long=64`, docs/LONGLONG.md) and the TLSF heap (`<v32tlsf.h>`, `--malloc=tlsf`,
+  docs/TLSF.md): the "What it does" sentences and documentation links, the compile-step option list, the two C library
+  table rows, the "Known limits" bullet, and in the man pages the two options, the types paragraph, LIMITATIONS and SEE
+  ALSO. Also the `tests/outdirs.py` line in the README's test list, the paragraph on the translated files moved to where the
+  English has it, "five directives" (with `#tone`) in USAGE section 4, and the `NO_OPT=1` / `V32OPT` / `V32OPT_FLAGS`
+  paragraph of "Optimizing", and the labels an `asm` block may define. LONGLONG.md and TLSF.md stay English only.
+
 ## 2026-12-18 (version `20261218-dev`; globals zeroed at start; separate music and effects volumes)
 
 - **Fix: the start code zeroes the globals** (`src/gen.c: emit_clear_globals`). It relied on the console's RAM being zero:

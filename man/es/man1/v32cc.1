@@ -251,6 +251,53 @@ y
 implican 0 salvo que se dé
 .BR \-\-null .
 .TP
+.BI \-\-long\-long= bits
+.B 64
+hace que
+.B long long
+ocupe dos palabras (64 bits), con
+.BR int64_t ,
+.BR uint64_t ,
+.BR intmax_t ,
+.B %lld
+y
+.B strtoll
+a juego; cada operación sobre él es una llamada a una función auxiliar de
+.BR libv32ll.v32a ,
+que se enlaza.
+.B 32
+(el valor por defecto) lo mantiene en una palabra.
+Experimental; dé el mismo valor a todos los archivos de un programa y al enlace.
+No con
+.BR \-\-stock\-mode .
+Véase docs/LONGLONG.md.
+.TP
+.BI \-\-malloc= tipo
+.B tlsf
+hace de
+.BR malloc ,
+.BR calloc ,
+.B realloc
+y
+.B free
+un montón de tiempo constante con
+.B free
+comprobado
+.RB ( v32\-tlsf (3)),
+en un programa sin biblioteca (en lugar del de
+.B misc.h
+de serie) y con
+.B \-\-hosted
+(en lugar del de la biblioteca).
+.B default
+mantiene el habitual.
+Experimental; dela al compilar y al enlazar.
+En un programa sin biblioteca necesita
+.B \-\-null
+\-1 o 0; no con
+.BR \-\-stock\-mode .
+Véase docs/TLSF.md.
+.TP
 .BI \-\-target\-compat= convención
 .B v32cxx
 (o
@@ -1109,7 +1156,9 @@ Las cadenas son arrays de palabras, por lo que las cabeceras de serie usan
 .PP
 .B long long
 es de 32 bits (el aviso
-.BR long\-long ).
+.BR long\-long ),
+o de 64 con
+.BR \-\-long\-long=64 .
 .B float
 y
 .B double
@@ -1563,7 +1612,9 @@ etapas (docs/STAGES.md), las indicaciones (docs/HINTS.md), los marcadores de dep
 (docs/DEBUG.md), las demás herramientas (docs/TOOLS.md) y la capa POSIX (docs/POSIX.md).
 .SH LIMITACIONES
 .B long long
-es de 32 bits, y un
+es de 32 bits salvo que se dé
+.BR \-\-long\-long=64 ,
+y un
 .B char
 simple es una palabra completa que no se desborda cíclicamente (los demás tipos estrechos se desbordan a 8 o 16 bits).
 Los objetos están ligados a la versión del compilador que los escribió; no se promete compatibilidad entre versiones.
@@ -1581,4 +1632,5 @@ herramientas de Vircon32),
 .BR v32cpp (1),
 .BR v32cc1 (1),
 .BR v32ld (1),
-.BR v32cc\-libc (3)
+.BR v32cc\-libc (3),
+.BR v32\-tlsf (3)

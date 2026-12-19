@@ -246,7 +246,7 @@ appel vers une étiquette que l'étape d'assemblage doit fournir.
 
 Règles à retenir :
 
-* Les options qui affectent l'analyse et la génération de code (`-I -D -U --hosted --freestanding --null --standard -g --yield-points -O --emit-hints`)
+* Les options qui affectent l'analyse et la génération de code (`-I -D -U --hosted --freestanding --null --standard --long-long= --malloc= -g --yield-points -O --emit-hints`)
   appartiennent à l'étape `-c` ; les options d'édition de liens (`-b -e -k --data-base --keep-data --allow-undefined`)
   appartiennent à l'édition de liens.
   `--hosted` est redonné à l'édition de liens, c'est là que la bibliothèque est ajoutée. `-g` et `--emit-hints` vont aux deux
@@ -341,7 +341,7 @@ Si vous préférez ne pas écrire le Makefile, `--build-scripts=make` en écrit 
 
 ## 4. Décrire la cartouche dans la source
 
-Les outils officiels demandent un XML écrit à la main pour chaque cartouche. `v32cc` lit quatre directives (ce sont celles de
+Les outils officiels demandent un XML écrit à la main pour chaque cartouche. `v32cc` lit cinq directives (ce sont celles de
 v32c++, pas celles du compilateur officiel) et écrit lui-même le XML, ainsi que les scripts qui construisent la cartouche :
 
 | Directive | Signification |
@@ -548,7 +548,9 @@ Ce qui s'y trouve (voir [inc/hosted/README.md](../inc/hosted/README.md) et [CONF
 | `<v32card.h>` | fichiers sur la carte mémoire derrière `fopen` ([`man v32card`](../man/man3/v32card.3)) |
 | couche POSIX | `unistd.h`, `fcntl.h`, `pthread.h`, ... pour les programmes sous un système d'exploitation ; les appels système passent par la porte du noyau quand il y en a un ([POSIX.md](POSIX.md)) |
 | `<v32arena.h>` | un allocateur à arènes expérimental ([ARENA.md](ARENA.md)) |
-| absents | `complex.h`, `tgmath.h`, `threads.h`, E/S de caractères larges, véritables `long long` et `double` de 64 bits |
+| `<v32tlsf.h>` | un tas expérimental à temps constant ; `--malloc=tlsf` place `malloc`/`free` dessus, avec ou sans `--hosted` ([TLSF.md](TLSF.md)) |
+| `--long-long=64` | `long long` sur 64 bits, `int64_t`, `%lld`, `strtoll` (expérimental, [LONGLONG.md](LONGLONG.md)) |
+| absents | `complex.h`, `tgmath.h`, `threads.h`, E/S de caractères larges, `double` sur 64 bits |
 
 Pour un programme qui s'exécute sous le noyau **v32nix**, utilisez l'autre variante de la bibliothèque :
 `--hosted-libc=v32nix` (la même bibliothèque sans le terminal, avec curses écrivant des séquences d'échappement vers un tty).
@@ -639,7 +641,13 @@ grep '^;@' h.asm
 Les commentaires disent quelles fonctions sont des feuilles, quels mots de pile ont leur adresse prise (`escapes=`), quels
 accès sont volatils (`;@v`), et ce que vous avez demandé à l'optimiseur dans la source. Ils ne changent pas le programme.
 `v32opt` lui-même est un outil distinct : le `Make.sh` généré appelle `v32opt -O3 game.asm -o gameOpt.asm` et construit une
-seconde cartouche, optimisée, quand `v32opt` est dans le `PATH`.
+seconde cartouche, optimisée, quand `v32opt` est dans le `PATH` (`NO_OPT=1 ./Make.sh` la saute ; `make NO_OPT=1` avec le
+Makefile généré). `V32OPT=PATH` utilise un autre v32opt et `V32OPT_FLAGS="-O2"` d'autres options (`-O3` par défaut), dans
+l'environnement de `Make.sh` et `Make.bat` ou sur la ligne de commande de `make`, comme dans les scripts qu'écrit v32as. Si une
+étape optimisée échoue, `Make.sh` et `Make.bat` affichent un avertissement et construisent tout de même la cartouche normale
+(`warning: v32opt failed -- skipping the optimized (Opt) build`), et le Makefile fait de même. Les scripts suppriment d'abord
+un ancien `bin/NAMEOpt.v32`, si bien qu'un jumeau présent dans `bin/` provient toujours de cette construction ; le Makefile le
+supprime quand il ne construit pas de jumeau (`make NO_OPT=1`, pas de v32opt).
 
 Ce que vous pouvez demander dans la source :
 
@@ -705,7 +713,7 @@ v32cc est inchangé : les projets construits sur son C (v32c++, V32DOS, v32nix) 
 ### Ce qui se transpose sans changement
 
 * Les en-têtes officiels (`video.h`, `audio.h`, `input.h`, `time.h`, `math.h`, `string.h`, `memcard.h`, `misc.h`), livrés sans modification dans `vircon32/` et sur le chemin par défaut.
-* La convention d'appel et le code de démarrage officiels ; les blocs `asm { "..." }` écrits à la main, avec `{x}` pour une variable et `{&x}` pour l'étiquette d'une globale ou d'une fonction.
+* La convention d'appel et le code de démarrage officiels ; les blocs `asm { "..." }` écrits à la main, avec `{x}` pour une variable et `{&x}` pour l'étiquette d'une globale ou d'une fonction. Un bloc peut définir des étiquettes, simples (`again:`, qui doit alors être unique dans le programme) ou locales à la fonction (`.again:`).
 * Les fichiers de données `embedded`, et la syntaxe de déclarateur officielle (`int[40] table;`).
 * `NULL` vaut **-1**, et un pointeur est vrai quand il n'est pas `NULL`, comme dans le compilateur officiel. `--null 0` le change.
 * Comportement des programmes : le `hello.c` d'un programme officiel (avec `void main`) compilé par `compile` + `assemble` et par `v32cc --standard` + `assemble` a dessiné exactement les mêmes
@@ -763,7 +771,7 @@ les deux compilateurs se comportent de la même façon ; `tests/realcheck_expect
 
 * **Tout est un mot de 32 bits.** `sizeof(char) == sizeof(short) == sizeof(int) == sizeof(long) == sizeof(long long) == sizeof(double) == 1`, et il en va de même de tout pointeur ; `sizeof` compte des mots,
   une différence de pointeurs est une différence de mots, `CHAR_BIT` vaut 32. Les chaînes sont des tableaux de mots (d'où `int*` dans les en-têtes officiels). Les octets d'un format de fichier ou d'un paquet réseau doivent être empaquetés et dépaquetés à la main.
-* **`long long` fait 32 bits** (catégorie d'avertissement `long-long`) ; `int64_t`, `uint64_t`, `intmax_t` sont des typedefs silencieux de 32 bits. `double` et `long double` sont le même flottant de 32 bits que `float`
+* **`long long` fait 32 bits** (catégorie d'avertissement `long-long`) sauf si chaque fichier est construit avec `--long-long=64` ([LONGLONG.md](LONGLONG.md)) ; `int64_t`, `uint64_t`, `intmax_t` sont alors des typedefs silencieux de 32 bits. `double` et `long double` sont le même flottant de 32 bits que `float`
   (`DBL_DIG` vaut 6).
 * **Types étroits :** un `char` simple ne boucle jamais ; `short`, `signed char`, `unsigned char` et les types à largeur fixe de 8/16 bits bouclent (`short s = 70000` donne 4464) mais occupent un mot entier. `limits.h` leur donne
   leurs limites de 8/16 bits (`UCHAR_MAX` 255, `SHRT_MAX` 32767, ...), tandis que `CHAR_BIT` reste 32 et que `CHAR_MIN`/`CHAR_MAX` couvrent la plage d'un `int` ([CONFORMANCE.md](CONFORMANCE.md)).
