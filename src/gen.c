@@ -21,6 +21,7 @@
 #include "v32cc.h"
 
 int opt_debug_info;
+#define STACKARGS_MARK "  ;@stackargs"   /* on our own `call Rn` and `push BP`: arguments are on the stack (docs/HINTS.md) */
 int opt_emit_hints = -1;   /* ;@ hints for v32opt (docs/HINTS.md): -1 until main() decides from -O / --emit-hints */
 int opt_yield_points;
 int opt_yield_loops;       /* --yield-points=loops */
@@ -1088,7 +1089,9 @@ static void gen_funcall(Node *n, int r)
     if (direct) {
         emit("call %s", mark('F', callee, 0));
     } else {
-        emit("call R%d", creg);
+        /* the mark goes into objects too (the library is compiled without hints); the link drops it when it writes
+         * no hints.  A call through a register in an asm block does not have it: that one may pass anything. */
+        emit("call R%d" STACKARGS_MARK, creg);
     }
 
     if (hidden)
@@ -1910,6 +1913,15 @@ static void gen_stmt(Node *n, int is_tail)
 
 /* ---------------------------------------------------------------- functions */
 
+/* code without the `;@stackargs` marks, in place (no hints wanted) */
+static void drop_stackargs_marks(char *code)
+{
+    const size_t n = sizeof STACKARGS_MARK - 1;
+    char *p = code;
+    while ((p = strstr(p, STACKARGS_MARK)) != NULL)
+        memmove(p, p + n, strlen(p + n) + 1);
+}
+
 /* The `;@fn` line of fn: the attributes v32opt can use (docs/HINTS.md).  Called when the body has been generated. */
 static void hint_fn_line(Buf *text, Obj *fn)
 {
@@ -2037,7 +2049,7 @@ void gen_function_text(Obj *fn)
         buf_puts(&text, body.data ? body.data : "");
         buf_putc(&text, '\n');
     } else {
-        emit("push BP");
+        emit("push BP" STACKARGS_MARK);
         emit("mov BP, SP");
         if (frame)
             emit("isub SP, %d", frame);
@@ -2725,6 +2737,7 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
         for (i = 0; i < im->funcs.len; i++) {
             Obj *fn = im->funcs.data[i];
             char *code;
+            size_t code_size;
             Arena *save = cur_arena;
             ArenaMark mk = arena_mark(&fn_scratch);
             /* a function read from an object is only unpacked, relocated and written: all of that is gone once written (the
@@ -2739,8 +2752,11 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
             if (fn->uses_udivmod)
                 any_udivmod = 1;
             code = relocate_text(fn, fn->asm_text);
+            code_size = strlen(code) + 1;
+            if (!opt_emit_hints)
+                drop_stackargs_marks(code);
             if (opt_emit_hints && !opt_asm_objects)
-                code = clob_annotate(fn, code);
+                code = clob_annotate(fn, code), code_size = strlen(code) + 1;
             if (stream)
                 fputs(code, fp);
             else {
@@ -2755,7 +2771,7 @@ void gen_image(Image *im, FILE *fp, const char *asm_path)
                 cur_arena = save;
                 arena_release(&fn_scratch, mk);
             } else {
-                xfree(code, strlen(code) + 1);
+                xfree(code, code_size);
                 xfree(fn->asm_text, strlen(fn->asm_text) + 1);
             }
             fn->asm_text = NULL;

@@ -1,7 +1,8 @@
 /* clobbers.c -- the `;@fn F clobbers=` hint for v32opt (docs/HINTS.md).
  *
  * clobbers= lists the registers (R0..R13) that a call to F may change: what F's own code writes, and what every
- * function it calls may change, closed over the whole call graph.  v32opt then keeps a value in a register the list
+ * function it calls may change, closed over the whole call graph (but for noreturn functions: control never comes
+ * back from those to see a register, and a longjmp lands after a setjmp, across which nothing is kept).  v32opt then keeps a value in a register the list
  * leaves out across a `call F` (promote-loops-calls) instead of in memory.  A register missing from a list is a
  * miscompile in v32opt's output, so the list is worked out from the code that is written, not from what the code
  * generator meant to write: clob_scan reads each function's text as the link writes it (inline asm and the library
@@ -338,6 +339,8 @@ static unsigned scan_text(Obj *fn, const char *text, int *state, Vec *calls)
                     unknown = 1;                        /* not a function we can see (or --allow-undefined) */
                     break;
                 }
+                if (o->is_noreturn && !strcmp(in->op, "call"))
+                    continue;                           /* never back: what it changes reaches no caller */
                 sv = perm_enter();                      /* the list outlives the function's scratch arena */
                 vec_push(calls, o);
                 perm_leave(sv);

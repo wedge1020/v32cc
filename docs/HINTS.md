@@ -25,6 +25,7 @@ stock callee-save convention, which only costs it some speed). The library archi
                                                    (with -g also `lines=FIRST..LAST`, docs/DEBUG.md)
 ;@loop hot unroll=4                               before the start label of a loop that has a pragma
   mov R0, [global_flag]  ;@v                      on each volatile access
+  call R0  ;@stackargs                            on each call through a pointer, and on push BP
 ```
 
 * **`abi=caller-save`**: DESIGN.md section 4: no register survives a call, a callee overwrites anything and saves
@@ -54,7 +55,8 @@ stock callee-save convention, which only costs it some speed). The library archi
   caller's value in a register the callee never touches (promote-loops-calls, cold-call reloads), the gain chapter 12
   of the v32cc1 tutorial measures. Computed when the program is linked (`src/clobbers.c`), from the text of every
   function as it is emitted, library functions included: each instruction's destination register, `movs`/`sets`/`cmps`
-  as R11-R13 (CR, SR, DR), `in` as its destination, `call` as the callee's list. The call graph is closed to a fixed
+  as R11-R13 (CR, SR, DR), `in` as its destination, `call` as the callee's list (nothing for a `noreturn` callee: control
+  does not come back to see it, so a check that ends in such a call costs its caller no register). The call graph is closed to a fixed
   point (recursion included). No list is written for a function that
   * makes an indirect call or jump (`call Rn`, `jmp Rn`), except the jump table of a `switch` (`mov Rn, TABLE` /
     `iadd Rn, Rx` / `mov Rn, [Rn]` / `jmp Rn`, every entry a label of the same function),
@@ -71,6 +73,11 @@ stock callee-save convention, which only costs it some speed). The library archi
   struct, a dereference of a pointer to volatile; so on both halves of `x++` and `x += n`. Copies of volatile structs
   mark each instruction (and the `movs`). The address computation of the access is not marked. The yield-point read of the
   deadline (`v32_yield_deadline`, written by the scheduler) is marked too.
+* **`;@stackargs`**: on the `push BP` of every function v32cc writes a prologue for, and on the `call Rn` it writes for a
+  call through a pointer: arguments are on the stack, and no register that the caller set is read. Without it `v32opt`
+  must assume that a call it cannot follow reads them all, which keeps the loops of every caller in memory. A `naked`
+  function and a `call` in an `asm` block do not have the mark. Objects always carry it (the library is compiled without
+  hints); the link drops it when it writes no hints.
 
 ## What the source can ask for
 

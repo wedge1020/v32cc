@@ -84,6 +84,16 @@ void v_asm(void) { asm { "mov R0, 1" } }
 __attribute__((naked)) void v_naked(void) { asm { "ret" } }
 void main(void) { v_calls(); g = i_value(); v_asm(); v_naked(); }
 """
+SRC5 = r"""
+int g;
+__attribute__((noreturn)) void stop(void) { asm { "mov R9, 1" } for (;;) g++; }
+int checked(int i, int n) { if (i >= n) stop(); return i; }
+int (*fp)(int, int) = checked;
+int through(int x) { return fp(x, 9) + 1; }
+void wild(void) { asm { "mov R3, 5" "call R3" } }
+__attribute__((naked)) void bare(void) { asm { "ret" } }
+void main(void) { g = through(3); wild(); bare(); }
+"""
 SRC3 = r"""
 struct P { int a, b, c, d, e, f, g, h; };
 struct P gp;
@@ -249,7 +259,7 @@ def main():
     check(a2 == asm('o1', '-O1') == asm('o3', '-O3'), '-O1, -O2, -O3 write the same hints')
     check(a2 == a1 and ';@hints 1 abi=caller-save' in a2.split('\n')[0], 'header is the first line')
     stripped = '\n'.join(l for l in a2.split('\n') if not l.lstrip().startswith(';@'))
-    stripped = re.sub(r'  ;@v$', '', stripped, flags=re.M)
+    stripped = re.sub(r'  ;@(v|stackargs)$', '', stripped, flags=re.M)
     check(stripped == a0, 'the hints are the only difference to -O0')
     h = fn_hints(a2)
     want = {
@@ -299,6 +309,7 @@ def main():
     s0, s2 = asm('s0', '-O0', src=os.path.join(work, 't2.c')), asm('s2', '-O2', src=os.path.join(work, 't2.c'))
     check(';@' not in s0, 'pragmas and attributes write no hints at -O0')
     st2 = '\n'.join(l for l in s2.split('\n') if not l.lstrip().startswith(';@'))
+    st2 = st2.replace('  ;@stackargs', '')
     check(st2 == s0, 'pragmas and attributes change nothing but comments')
     check(re.findall(r'^;@loop (.*)$', s2, re.M) == LOOPS, 'loop hints: ' + str(re.findall(r'^;@loop (.*)$', s2, re.M)))
     lines2 = s2.split('\n')
@@ -328,6 +339,19 @@ def main():
     for f, w in (('v_plain', True), ('v_calls', True), ('i_value', False), ('v_asm', False), ('v_naked', False)):
         check(('returns=0' in r4.get('__function_' + f, [])) == w, f'{f}: returns=0 {"" if w else "not "}written')
     check('returns=0' not in asm('r4o0', '-O0', src=os.path.join(work, 't4.c')), '-O0: no returns=0')
+    # ;@stackargs: the compiler's own prologues and calls through a register, not a naked function, not an asm
+    # block's call, and nowhere without hints; a noreturn callee adds nothing to its caller's list
+    open(os.path.join(work, 't5.c'), 'w').write(SRC5)
+    t5 = asm('t5', '-O2', src=os.path.join(work, 't5.c'))
+    for f, w in (('through', True), ('wild', True), ('bare', False)):
+        body = t5.split(f'__function_{f}:')[1].split('__function_')[0]
+        check(('push BP  ;@stackargs' in body) == w, f'{f}: stackargs on the prologue {"" if w else "not "}written')
+    check(re.search(r'^  call R\d+  ;@stackargs$', t5, re.M) is not None, 'through: its call is marked')
+    check(re.search(r'^  call R3$', t5, re.M) is not None, "wild: the asm block's call is not marked")
+    check(';@stackargs' not in asm('t5o0', '-O0', src=os.path.join(work, 't5.c')), '-O0: no marks, the library included')
+    h5 = fn_hints(t5)
+    check('noreturn' in h5.get('__function_stop', []) and 'clobbers=R0-R1' in h5.get('__function_checked', []),
+          f'checked: a noreturn callee is not in its list ({h5.get("__function_checked")})')
     # clobbers= (SRC3): exact lists, the divide helper's own line, objects and the one-step build agree
     open(os.path.join(work, 't3.c'), 'w').write(SRC3)
     c2 = asm('c2', '-O2', src=os.path.join(work, 't3.c'))
@@ -370,7 +394,7 @@ def main():
             mflags += ['--null', m.group(1)]
         x0, x2 = asm('p0', '-w', *mflags, src=src), asm('p2', '-w', '-O2', *mflags, src=src)
         s = '\n'.join(l for l in x2.split('\n') if not l.lstrip().startswith(';@'))
-        s = re.sub(r'  ;@v$', '', s, flags=re.M)
+        s = re.sub(r'  ;@(v|stackargs)$', '', s, flags=re.M)
         check(s == x0, f'{f}: -O2 differs from -O0 beyond comments')
         e = check_lea(x2, f)
         check(not e, f'{f}: {e[:2]}')
