@@ -662,7 +662,7 @@ unchanged: the projects built on its C (v32c++, V32DOS, v32nix) are not affected
 ### What carries over unchanged
 
 * The stock headers (`video.h`, `audio.h`, `input.h`, `time.h`, `math.h`, `string.h`, `memcard.h`, `misc.h`), shipped unmodified in `vircon32/` and on the default path.
-* The stock calling convention and start-up code; hand-written `asm { "..." }` blocks, with `{x}` for a variable and `{&x}` for the label of a global or function.
+* The stock calling convention and start-up code; hand-written `asm { "..." }` blocks, with `{x}` for a variable and `{&x}` for the label of a global or function. A block may define labels, plain (`again:`, which must then be unique in the program) or local to the function (`.again:`).
 * `embedded` data files, and the stock declarator syntax (`int[40] table;`).
 * `NULL` is **-1**, and a pointer is true when it is not `NULL`, as in the stock compiler. `--null 0` changes it.
 * Program behaviour: a stock program's `hello.c` (with `void main`) compiled by `compile` + `assemble` and by `v32cc --standard` + `assemble` drew exactly the same

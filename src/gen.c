@@ -17,6 +17,7 @@
  *     below locals     temporaries (saved registers, early-evaluated arguments)
  *     SP .. SP+max_out outgoing argument area
  */
+#include <ctype.h>
 #include "v32cc.h"
 
 int opt_debug_info;
@@ -252,12 +253,49 @@ static void emit_label(const char *name)
     buf_puts(out, ":\n");
 }
 
+/* The function being generated has an asm block with a label of its own that is not a .local one.  For v32as such a label
+ * starts a new scope, and the .local labels on one side of it cannot be reached from the other: the function's labels are
+ * then written the classic way, as global ones. */
+static int fn_wide_labels;
+
+/* the line defines a label without a dot ("again:") */
+static int asm_line_label(AsmLine *ln)
+{
+    AsmSeg *sg = ln->segs.len ? ln->segs.data[0] : NULL;
+    char *p = sg && !sg->var ? sg->text : NULL;
+    if (!p)
+        return 0;
+    while (*p == ' ' || *p == '\t')
+        p++;
+    if (!isalpha((unsigned char)*p) && *p != '_')
+        return 0;
+    while (isalnum((unsigned char)*p) || *p == '_')
+        p++;
+    return *p == ':';
+}
+
+static int asm_labels_in(Node *n)
+{
+    int i;
+    for (; n; n = n->next) {
+        if (n->kind == ND_ASM)
+            for (i = 0; i < n->asm_parts.len; i++)
+                if (asm_line_label(n->asm_parts.data[i]))
+                    return 1;
+        if (asm_labels_in(n->lhs) || asm_labels_in(n->rhs) || asm_labels_in(n->cond) || asm_labels_in(n->then) ||
+            asm_labels_in(n->els) || asm_labels_in(n->init) || asm_labels_in(n->inc) || asm_labels_in(n->body) ||
+            asm_labels_in(n->args))
+            return 1;
+    }
+    return 0;
+}
+
 /* A label inside a function.  Classic syntax: a global label, made unique across
  * units by the U marker.  Enhanced syntax (v32as): a .local label, which the
  * assembler scopes to the function by itself. */
 static char *local_label(const char *name)
 {
-    if (opt_asm_standard)
+    if (opt_asm_standard || fn_wide_labels)
         return xformat("__%s" UNIT_MARK, name);
     return xformat(".%s", name);
 }
@@ -271,7 +309,7 @@ static char *new_label(const char *kind)
 
 static char *return_label(Obj *fn)
 {
-    return opt_asm_standard ? xformat("%s_return", mark('F', fn, 0)) : xstrdup(".return");
+    return opt_asm_standard || fn_wide_labels ? xformat("%s_return", mark('F', fn, 0)) : xstrdup(".return");
 }
 
 static void fmt_imm(long long v, char *buf)
@@ -1957,6 +1995,7 @@ void gen_function_text(Obj *fn)
     memset(&text, 0, sizeof text);
 
     cur_fn = fn;
+    fn_wide_labels = !opt_asm_standard && !fn->is_naked && asm_labels_in(fn->body);
     temp_cur = temp_max = max_out = 0;
     reg_base = 0;
     need_udivmod = 0;
