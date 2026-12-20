@@ -24,7 +24,7 @@
 #define V32CC_HAVE_REALPATH 1
 #endif
 
-#define V32CC_VERSION "20261219-dev"
+#define V32CC_VERSION "20261220-dev"
 
 typedef struct Type Type;
 typedef struct Node Node;
@@ -72,7 +72,7 @@ void text_write(FILE *fp, const int *packed, int len);  /* fwrite() of the unpac
 void arena_free(Arena *a);
 int xresize_last(void *p, size_t oldn, size_t newn);   /* grow/shrink the newest block in place; 0 when it is not the newest */
 long arena_used(Arena *a);
-extern long stats_garbage_buf, stats_garbage_perm, stats_garbage_other;
+extern long stats_garbage_buf, stats_garbage_perm, stats_garbage_other, stats_reused;
 long arena_held(Arena *a);              /* words the arena holds from malloc (--stats) */
 void arena_release(Arena *a, ArenaMark m);
 Arena *arena_permanent(void);

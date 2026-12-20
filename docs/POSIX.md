@@ -141,7 +141,15 @@ Headers of the C standard library: `assert ctype errno float limits math setjmp 
 gmtime localtime mktime`; no time zones (UTC); `long long` and `double` are 32 bits.
 
 POSIX: `aio unistd fcntl dirent pwd grp utmp termios signal sys/types sys/stat sys/wait sys/time sys/times sys/select
-sys/file sys/ioctl sys/utsname sys/param sys/ipc sys/msg sys/shm sys/sem sys/socket sys/un netinet/in arpa/inet netdb poll pthread strings libgen utime`.
+sys/file sys/ioctl sys/utsname sys/param sys/ipc sys/msg sys/shm sys/sem sys/socket sys/un netinet/in arpa/inet netdb poll pthread strings libgen utime
+regex fnmatch glob semaphore sys/uio sys/resource sys/sysmacros`.
+
+Added 2026-12-20 for v32nix D98: `getsid sync killpg tcgetpgrp tcsetpgrp ctermid getpass mknod readv writev getrlimit setrlimit` (`libc/posix3.c`;
+`getrlimit` is a fixed table, `setrlimit` can lower a limit but nothing enforces it; `mknod` makes FIFOs, regular files and, for the superuser, character
+devices), `fnmatch` and `glob` (no `{a,b}`, no `~`), `regcomp regexec regerror regfree` (POSIX ERE and BRE plus the GNU `\| \+ \? \< \> \b \w \s` and
+back-references; a backtracking matcher, so a pathological pattern stops at 600,000 steps with `REG_ESPACE`; a pattern with two or more alternatives or optional
+parts is searched exhaustively for the longest match, as POSIX asks), and `sem_init sem_destroy sem_wait sem_trywait sem_post sem_getvalue` (futex based;
+process-shared semaphores, `sem_open` and `sem_timedwait` are not there).
 
 Console extras: `v32term curses v32card`.
 
@@ -149,9 +157,9 @@ Console extras: `v32term curses v32card`.
 normalized), `truncf`/`roundf` and the `int_least*_t`/`int_fast*_t` types were added for v32as on v32nix (2026-10-27). Under a kernel,
 `malloc` takes its heap from `sbrk` as it needs it, unless `v32_set_heap` set a region.
 
-**Not provided** (so far): `regex.h`, `glob.h`/`fnmatch.h`, wide characters (`wchar.h`, `wctype.h`), `dlfcn`,
+**Not provided** (so far): wide characters (`wchar.h`, `wctype.h`), `dlfcn`,
 `semtimedop`, POSIX message queues (`mq_open`), `mmap`, `syslog`, `ftw/nftw`, `hsearch`, `langinfo`, `iconv`, `fenv`, `complex`,
-sockets beyond one machine (no `sendmsg`/`recvmsg`, `getservbyname` fails), and in `<pthread.h>`: cancellation, thread-specific keys,
+sockets beyond one machine (no `sendmsg`/`recvmsg`, `fchdir`, `getservbyname` and `getservbyport` fail), and in `<pthread.h>`: cancellation, thread-specific keys,
 `pthread_kill`, `sigwait`, mutex attributes, read-write locks, barriers and spin locks.
 
 ## 5. Tests

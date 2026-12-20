@@ -76,6 +76,7 @@ struct sigaction {
 sighandler_t signal(int sig, sighandler_t handler);
 int raise(int sig);
 int kill(pid_t pid, int sig);
+int killpg(pid_t pgrp, int sig);        /* kill(-pgrp, sig); pgrp 0 is the caller's group */
 int sigaction(int sig, const struct sigaction *act, struct sigaction *old);
 int sigprocmask(int how, const sigset_t *set, sigset_t *old);
 int sigpending(sigset_t *set);

@@ -63,6 +63,11 @@ pid_t getppid(void);
 pid_t getpgrp(void);
 int setpgid(pid_t pid, pid_t pgid);
 pid_t setsid(void);
+pid_t getsid(pid_t pid);                /* the session: the pid of the process that made it with setsid (v32nix D98) */
+pid_t tcgetpgrp(int fd);                /* the foreground group of the terminal (the one console: its foreground group) */
+int tcsetpgrp(int fd, pid_t pgrp);
+void sync(void);                        /* the volumes are made durable now (the card, the host disk); the log is already written through */
+char *getpass(const char *prompt);      /* reads /dev/tty with echo off; the buffer is static, 128 characters (obsolete in POSIX, in every Unix book) */
 uid_t getuid(void);
 uid_t geteuid(void);
 gid_t getgid(void);

@@ -77,6 +77,7 @@ static void print_stats(void)
     fprintf(stderr, "%s: stats: input %ld, output %s, allocated %ld, peak live %ld, live at exit %ld, heap break +%ld\n", prog_name,
             stats_input, stats_output < 0 ? "?" : xformat("%ld", stats_output), stats_alloc, stats_peak, stats_live, brk);
     fprintf(stderr, "%s: buffer garbage %ld (%ld in the permanent arena); all small xfree %ld\n", prog_name, stats_garbage_buf, stats_garbage_perm, stats_garbage_other);
+    fprintf(stderr, "%s: reused from freed blocks and chunk ends: %ld\n", prog_name, stats_reused);
     fprintf(stderr, "%s: arenas: permanent holds %ld (%ld used); chunks at most: functions %ld, declarations' tokens %ld, permanent %ld\n",
             prog_name, arena_held(arena_permanent()), arena_used(arena_permanent()), fn_arena.peak_chunks, tok_arena.peak_chunks,
             arena_permanent()->peak_chunks);

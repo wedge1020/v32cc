@@ -2,8 +2,21 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261219-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261220-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-12-20 (version `20261220-dev`; POSIX names for v32nix, headroom for the on-system linker)
+
+- **Library** (`libc/posix3.c`, `fnmatch.c`, `glob.c`, `regex.c`, `sem.c`; headers `regex.h fnmatch.h glob.h semaphore.h sys/uio.h sys/resource.h sys/sysmacros.h`):
+  `getsid sync killpg tcgetpgrp tcsetpgrp ctermid getpass mknod readv writev getrlimit setrlimit`, `fnmatch`, `glob`, the POSIX regular expressions, and
+  `sem_*` (see docs/POSIX.md section 4). Tests: `tests/c/t_libc_regex.c` (257 checks, the expected values taken from glibc's `regcomp`/`regexec`/`fnmatch`) and
+  `tests/c/t_libc_posix3.c` (25). Known differences from glibc: `a**` in a BRE (undefined by POSIX); `glob` collapses `//`.
+- **Memory of the stages** (`src/util.c`): with `-DV32CC_STAGE=n` (or `-DV32CC_ARENA_REUSE`) `xfree` of a block from the permanent arena puts it on a free list
+  (exact sizes up to 32 words in bins, larger blocks first-fit with splitting; the unused end of a chunk is given to the lists too), and `arena_alloc` takes from
+  them before it starts a new chunk. On v32nix the link of `twebserv` by the on-system `v32ld` had run out of memory (heap break 387 K words of 507 K); now the break is
+  313 K words. `--stats` prints "reused from freed blocks and chunk ends". Hosted builds without the flag are unchanged.
+- **`-DV32CC_NO_TONE`** leaves the `#tone` synthesiser (`src/v32synth.c`) out; `#tone` is then an error that says so. The v32nix stages are built this way
+  (`v32cpp` 348,908 to 281,192 bytes).
 
 ## 2026-12-19 (version `20261219-dev`; V32SYNTH: bracket fix, soft waves)
 

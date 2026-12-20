@@ -7,7 +7,9 @@
  * never re-expanded inside its own expansion. */
 #include "v32cc.h"
 #include "v32build.h"
+#ifndef V32CC_NO_TONE
 #include "v32synth.h"         /* V32SYNTH core: .tone files (shared with v32lua, v32c++, V32BASIC, v32as) */
+#endif
 #include <time.h>
 #include <ctype.h>
 
@@ -1504,6 +1506,17 @@ static void pragma_operator(Token *op, Token *str)
  * bank's C text and `#include <v32synth.h>` put in front of it: the bank as `const int v32synth_bank_NAME[]` (ROM
  * data), a macro NAME_member per instrument, song and sfx, and one #sound per waveform the file uses, a
  * v32synth_WAVE.wav written beside the .tone file (left alone when it already holds the same bytes). */
+#ifdef V32CC_NO_TONE
+static Token *tone_directive(Token *tok, Token *start)
+{
+    Token *t;
+    (void) start;
+    error_tok(tok, "#tone is not available in this build (-DV32CC_NO_TONE: the compiler of the console); use the host v32cc");
+    for (t = tok->next; !t->at_bol && t->kind != TK_EOF; t = t->next)
+        ;
+    return t;
+}
+#else
 static Token *tone_directive(Token *tok, Token *start)
 {
     Token *name = tok->next, *file = name->next, *t, *gen, *last;
@@ -1582,6 +1595,8 @@ static Token *tone_directive(Token *tok, Token *start)
     last->next = t;
     return gen;
 }
+
+#endif /* V32CC_NO_TONE */
 
 static Token *preprocess_run(Token *tok, Stream *st)
 {

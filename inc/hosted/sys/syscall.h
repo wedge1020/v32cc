@@ -120,5 +120,7 @@
 #define SYS_msgsnd       108            /* msgsnd(int *blk): id, msgp, size, flags */
 #define SYS_msgrcv       109            /* msgrcv(int *blk): id, msgp, size, type, flags */
 #define SYS_msgctl       110
+#define SYS_sync         111            /* v32nix D98: sync() */
+#define SYS_getsid       112            /* v32nix D98: getsid(pid) */
 
 #endif

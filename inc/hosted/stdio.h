@@ -77,6 +77,8 @@ FILE *popen(const char *cmd, const char *mode);
 int pclose(FILE *f);
 FILE *tmpfile(void);
 char *tmpnam(char *s);
+#define L_ctermid 9
+char *ctermid(char *s);                 /* "/dev/tty" (into s, or a static buffer when s is NULL) */
 ssize_t getline(char **line, size_t *n, FILE *f);
 ssize_t getdelim(char **line, size_t *n, int delim, FILE *f);
 int dprintf(int fd, const char *fmt, ...);

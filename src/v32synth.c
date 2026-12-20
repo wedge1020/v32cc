@@ -5,6 +5,10 @@
 //  Tool-neutral on purpose: C99 + the standard library only, no compiler
 //  headers, no exit(). Front ends copy v32synth.h / v32synth.c as they are.
 // ============================================================================
+/* -DV32CC_NO_TONE (the compiler stages that run on v32nix, docs/ROUND-20261220): the .tone parser, the MIDI reader and the
+ * renderer are about a fifth of v32cpp and nothing there can use them (the player needs the cartridge's sound chip and
+ * #tone writes .wav files); the heap of the link stage is what the space was taken from. */
+#ifndef V32CC_NO_TONE
 #include "v32synth.h"
 
 #include <ctype.h>
@@ -1376,3 +1380,5 @@ bool v32s_midi_to_tone (const char *path, FILE *out, int grid, int maxch, char *
     free (d);
     return ok;
 }
+
+#endif /* V32CC_NO_TONE */

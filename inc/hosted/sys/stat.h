@@ -58,6 +58,7 @@ int chmod(const char *path, mode_t mode);
 int fchmod(int fd, mode_t mode);
 int mkdir(const char *path, mode_t mode);
 int mkfifo(const char *path, mode_t mode);
+int mknod(const char *path, mode_t mode, dev_t dev);   /* S_IFIFO: a FIFO; S_IFCHR: a device (root; dev = makedev(major, minor), <sys/sysmacros.h>); S_IFREG: an empty file */
 mode_t umask(mode_t mask);
 
 #endif

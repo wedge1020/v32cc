@@ -58,6 +58,7 @@ struct ArenaBig {
 #define BIG_HDR(p)    ((ArenaBig *)((char *)(p) - ((sizeof(ArenaBig) + ARENA_ALIGN - 1) & ~(ARENA_ALIGN - 1))))
 
 long stats_live, stats_peak;
+long stats_reused;                                     /* words handed out again from freed blocks (ARENA_REUSE builds only; else 0) */
 long stats_garbage_buf, stats_garbage_other;
 long stats_garbage_perm;
 static Arena arena_perm;
@@ -124,6 +125,73 @@ static ArenaChunk *chunk_new(Arena *a, size_t need)
     return c;
 }
 
+/* ---- reuse in the permanent arena (-DV32CC_STAGE: the compiler stages on v32nix; -DV32CC_ARENA_REUSE: any build) ----
+ * A small block that xfree() gives up, and the end of a chunk that the next request did not fit into, used to stay where they
+ * were until the arena ended: for the linker on the console (heap of 500 000 words, the program text 85 000) that was 75 000
+ * words of the 300 000 that the link held (docs/ROUND-20261220: twebserv ran out of memory by 8 000).  Now they go on lists
+ * by size and the next request of the permanent arena takes them (cleared, as every block of an arena is).  Only blocks of the
+ * permanent arena: it is never released in parts, so no entry can point into memory that has gone back to malloc. */
+#if defined(V32CC_ARENA_REUSE) || (defined(V32CC_STAGE) && V32CC_STAGE != 0)
+#define ARENA_REUSE 1
+typedef struct FreeBlk FreeBlk;
+struct FreeBlk { FreeBlk *next; size_t n; };            /* n bytes, a multiple of ARENA_ALIGN, at least sizeof(FreeBlk) */
+#define FREE_BINS 33                                    /* exact sizes of 1 .. 32 ARENA_ALIGNs have a list each; the rest share one */
+#define FREE_MIN  ((sizeof(FreeBlk) + ARENA_ALIGN - 1) & ~(ARENA_ALIGN - 1))
+static FreeBlk *free_bin[FREE_BINS];
+static FreeBlk *free_big;
+
+/* does p lie in a chunk of the permanent arena?  (xfree is told neither the arena nor whether the block is a chunk's) */
+static int in_perm_chunk(const void *p)
+{
+    ArenaChunk *c;
+    for (c = arena_perm.chunk; c; c = c->next)
+        if ((const char *)p >= CHUNK_DATA(c) && (const char *)p < CHUNK_DATA(c) + c->size)
+            return 1;
+    return 0;
+}
+
+static void free_put(void *p, size_t n)
+{
+    FreeBlk *b = (FreeBlk *)p;
+    size_t u = n / ARENA_ALIGN;
+    if (n < FREE_MIN)
+        return;
+    ARENA_UNPOISON(p, n);
+    b->n = n;
+    if (u < FREE_BINS) {
+        b->next = free_bin[u];
+        free_bin[u] = b;
+    } else {
+        b->next = free_big;
+        free_big = b;
+    }
+}
+
+static void *free_take(size_t n)                        /* n: a multiple of ARENA_ALIGN; NULL when no block fits */
+{
+    size_t u = n / ARENA_ALIGN;
+    FreeBlk *b, **pp;
+    if (u < FREE_BINS && free_bin[u]) {
+        b = free_bin[u];
+        free_bin[u] = b->next;
+        memset(b, 0, n);
+        stats_reused += (long)n;
+        return b;
+    }
+    for (pp = &free_big; (b = *pp) != NULL; pp = &b->next) {
+        if (b->n < n)
+            continue;
+        *pp = b->next;
+        if (b->n - n >= FREE_MIN)
+            free_put((char *)b + n, b->n - n);
+        memset(b, 0, n);
+        stats_reused += (long)n;
+        return b;
+    }
+    return NULL;
+}
+#endif
+
 void *arena_alloc(Arena *a, size_t n)
 {
     void *p;
@@ -144,8 +212,21 @@ void *arena_alloc(Arena *a, size_t n)
         return BIG_DATA(b);
     }
     n = n ? (n + ARENA_ALIGN - 1) & ~(ARENA_ALIGN - 1) : ARENA_ALIGN;
-    if (!a->chunk || a->chunk->used + n > a->chunk->size)
+#ifdef ARENA_REUSE
+    if (a == &arena_perm && (p = free_take(n)) != NULL) {
+        live_add(n);
+        return p;
+    }
+#endif
+    if (!a->chunk || a->chunk->used + n > a->chunk->size) {
+#ifdef ARENA_REUSE
+        if (a == &arena_perm && a->chunk && a->chunk->size - a->chunk->used >= FREE_MIN) {
+            free_put(CHUNK_DATA(a->chunk) + a->chunk->used, a->chunk->size - a->chunk->used);
+            a->chunk->used = a->chunk->size;
+        }
+#endif
         a->chunk = chunk_new(a, n);
+    }
     p = CHUNK_DATA(a->chunk) + a->chunk->used;
     a->chunk->used += n;
     live_add(n);
@@ -212,6 +293,10 @@ void xfree(void *p, size_t n)
     }
     stats_live -= (long)(n ? (n + ARENA_ALIGN - 1) & ~(ARENA_ALIGN - 1) : ARENA_ALIGN);
     stats_garbage_other += (long)n;
+#ifdef ARENA_REUSE
+    if (in_perm_chunk(p))
+        free_put(p, n ? (n + ARENA_ALIGN - 1) & ~(ARENA_ALIGN - 1) : ARENA_ALIGN);
+#endif
 }
 
 ArenaMark arena_mark(Arena *a)
@@ -225,6 +310,12 @@ ArenaMark arena_mark(Arena *a)
 
 void arena_release(Arena *a, ArenaMark m)
 {
+#ifdef ARENA_REUSE
+    if (a == &arena_perm) {                /* never done today; an entry would point into a chunk that goes back to malloc */
+        memset(free_bin, 0, sizeof free_bin);
+        free_big = NULL;
+    }
+#endif
     /* large blocks made since the mark */
     while (a->big != m.big) {
         ArenaBig *b = a->big;
