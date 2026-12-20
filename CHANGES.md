@@ -7,6 +7,12 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 
 ## 2026-12-20 (version `20261220-dev`; POSIX names for v32nix, headroom for the on-system linker)
 
+- **`synth_volume_voice(voice, v)`** in `<v32synth.h>` ([docs/SYNTH.md](docs/SYNTH.md), `v32synth(3)`): persistent
+  independent volume for each of the 12 voices, 0..15 and 15 at the start, multiplied by the existing master and group
+  volumes. Invalid voice numbers are ignored; level 0 mutes without stopping the sequencer, and starting or stopping a
+  cue preserves the level. This allows one song to unmute individual instrument stems without restarting it. The state
+  uses the previously unused word in each voice. `tests/synth.py` checks independent levels, clamping, invalid voices,
+  mute/unmute and persistence through `v32sim --spu-trace`.
 - **Library** (`libc/posix3.c`, `fnmatch.c`, `glob.c`, `regex.c`, `sem.c`; headers `regex.h fnmatch.h glob.h semaphore.h sys/uio.h sys/resource.h sys/sysmacros.h`):
   `getsid sync killpg tcgetpgrp tcsetpgrp ctermid getpass mknod readv writev getrlimit setrlimit`, `fnmatch`, `glob`, the POSIX regular expressions, and
   `sem_*` (see docs/POSIX.md section 4). Tests: `tests/c/t_libc_regex.c` (257 checks, the expected values taken from glibc's `regcomp`/`regexec`/`fnmatch`) and

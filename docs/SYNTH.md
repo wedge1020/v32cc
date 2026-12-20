@@ -61,8 +61,9 @@ calls on channels 0 to 3.
 | `synth_volume(v)` | master volume, 0..15 (default 15) |
 | `synth_volume_music(v)` | volume of the music voices (1 to 8, SPU channels 4 to 11), 0..15 (default 15) |
 | `synth_volume_sfx(v)` | volume of the effect voices (9 to 12, SPU channels 12 to 15), 0..15 (default 15) |
+| `synth_volume_voice(voice, v)` | volume of one voice, 1..12, 0..15 (default 15); other voice numbers are ignored |
 
-All functions take the addresses that `#tone` defines; nothing is checked at run time.
+Cue and instrument arguments are the addresses that `#tone` defines; nothing is checked at run time.
 
 ## Costs (v32sim, 20261217)
 
@@ -202,14 +203,14 @@ slide adds its rate every frame; the arpeggio steps every `arpspeed` frames.
 Linear ADSR in frames: attack from 0 to 1, decay to the sustain level,
 sustain until the note's gate ends, release to 0. Channel volume = level x
 instrument volume x note volume (`v`/15) x master volume x the volume of the
-voice's group (music or effects), written every frame. A note-on is STOP, ASSIGN sound, set volume and speed, PLAY (a sound
-can only be assigned to a stopped channel, and PLAY takes the loop flag from
+voice's group (music or effects) x the voice's own volume, written every frame. A note-on is STOP, ASSIGN sound, set
+volume and speed, PLAY (a sound can only be assigned to a stopped channel, and PLAY takes the loop flag from
 the sound, so the player sets it before ASSIGN).
 
 The voice decides the group: voices 1 to 8 are music, voices 9 to 12 effects, whatever started the note. Each level
-(master, music, effects) is 0..15, clamped, and divided by 15; all three start at 15. A change applies at the next
-`synth_update()`, also to notes already sounding. Level 0 is silent, not stopped: the voices keep stepping and
-`synth_playing` stays true. Starting or stopping a song, sfx or note changes no level.
+(master, music, effects and the 12 per-voice levels) is 0..15, clamped, and divided by 15; they all start at 15. A change
+applies at the next `synth_update()`, also to notes already sounding. Level 0 is silent, not stopped: the voices keep
+stepping and `synth_playing` stays true. Starting or stopping a song, sfx or note changes no level.
 
 
 ### Timing

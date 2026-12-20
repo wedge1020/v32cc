@@ -61,6 +61,7 @@ struct v32synth_voice
     float rel;      /* level at the release */
     int   age;      /* frames since the note-on */
     float slide;    /* semitones so far */
+    int   quiet;
     int   owner;    /* the cue it plays (an address; 0: none) */
 };
 
@@ -234,6 +235,7 @@ void v32synth_voice_frame( struct v32synth_voice *v, int channel )
         amp = amp * ( (float)( 15 - v32synth_quiet_music ) / 15.0 );
     else
         amp = amp * ( (float)( 15 - v32synth_quiet_sfx ) / 15.0 );
+    amp = amp * ( (float)( 15 - v->quiet ) / 15.0 );
     asm
     {
         "mov R0, {channel}"
@@ -433,6 +435,17 @@ void synth_volume_sfx( int level )
     if( level > 15 )
         level = 15;
     v32synth_quiet_sfx = 15 - level;
+}
+
+void synth_volume_voice( int voice, int level )
+{
+    if( voice < 1 || voice > V32SYNTH_VOICES )
+        return;
+    if( level < 0 )
+        level = 0;
+    if( level > 15 )
+        level = 15;
+    v32synth_voices[ voice - 1 ].quiet = 15 - level;
 }
 
 #endif

@@ -68,10 +68,22 @@ void main()
     synth_volume( 99 );
     synth_volume_music( -4 );
     wait();                                    /* 5: clamped to 15 and 0 */
+    synth_volume_music( 15 );
+    synth_volume_sfx( 15 );
+    synth_volume_voice( 1, 3 );
+    synth_volume_voice( 8, 99 );
+    synth_volume_voice( 9, 6 );
+    synth_volume_voice( 12, -4 );
+    synth_volume_voice( 0, 0 );
+    synth_volume_voice( 13, 0 );
+    wait();
+    synth_volume_voice( 1, 0 );
+    synth_volume_voice( 12, 15 );
+    wait();
     synth_play( vt_held );
     synth_stop( vt_held );
     synth_play( vt_held );
-    wait();                                    /* 6: starting and stopping a cue changes no level */
+    wait();                                    /* starting and stopping a cue changes no level */
     while( true ) { synth_update(); end_frame(); }
 }
 '''
@@ -118,9 +130,10 @@ def volume_test(v32cc, work, put):
     rc, dump = run([sim, '--trace-dump=vol.trace'], work)
     got = [tuple('%.3f' % x for x in v) for f, v in trace_volumes(dump, [4, 11, 12, 15])]
     want = [('1.000',) * 4, ('0.200', '0.200', '1.000', '1.000'), ('0.200', '0.200', '0.400', '0.400'),
-            ('0.067', '0.067', '0.133', '0.133'), ('0.000', '0.000', '0.400', '0.400')]
-    check(got == want, 'volumes: SPU channels of voices 1, 8, 9, 12 (nothing set; music 3; sfx 6; master 5; master 99 and '
-                       'music -4 clamped; a song started, stopped and started changes no level, so no row after the last): %s' % got)
+            ('0.067', '0.067', '0.133', '0.133'), ('0.000', '0.000', '0.400', '0.400'),
+            ('0.200', '1.000', '0.400', '0.000'), ('0.000', '1.000', '0.400', '1.000')]
+    check(got == want, 'volumes: SPU channels of voices 1, 8, 9, 12 (group and master levels, then independent voice '
+                       'levels, clamping, invalid voices, mute and unmute; a song restart changes no level): %s' % got)
 
 FAILS = 0
 def check(ok, what):
