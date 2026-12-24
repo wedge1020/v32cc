@@ -13,6 +13,12 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
   `#texture`, `-MD` lists it, and `-E` writes the array out. The reader is `src/tmx.c`, the same in every v32 tool that reads
   `.tmx`. Tests: `tests/tilemap.py` and `tests/c/t_tilemap.c`. See [docs/USAGE.md](docs/USAGE.md) section 4.
 
+## 2026-12-24 (version `20261224-dev`; words of -1 in files)
+
+- **Fix (library)**: `fwrite` stopped at a word of -1, and `fread` ended there, because both took it for `EOF`. A file that held one was cut short:
+  on a memory card, a save with 32 flags packed into a full word (0xFFFFFFFF) could not be written, and the good save before it was replaced by
+  the short one. Both now look at the stream's error and end-of-file flags. Checked in `tests/c/t_libc_stdio.c`.
+
 ## 2026-12-20 (version `20261220-dev`; POSIX names for v32nix, headroom for the on-system linker)
 
 - **`synth_volume_voice(voice, v)`** in `<v32synth.h>` ([docs/SYNTH.md](docs/SYNTH.md), `v32synth(3)`): persistent
