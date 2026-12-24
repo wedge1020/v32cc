@@ -103,6 +103,8 @@ cartucho completo. Véase [docs/USAGE.es.md](docs/USAGE.es.md). Una carpeta que 
   `const` incoherente, con archivo y línea.
 * **Indicaciones de cartucho.** `#title`, `#version`, `#texture`, `#sound` en el código fuente; `--rom-xml` escribe la
   definición de ROM de `packrom` y `--build-scripts` los scripts (`Make.sh`, `Make.bat`, un `Makefile`) que convierten los recursos (PNG y WAV, u otros formatos con MEDIAtoVIRCON) y empaquetan el cartucho.
+* **Mapas de baldosas.** `#tilemap LEVEL "level.tmx"` convierte una capa de un mapa de Tiled en el array `LEVEL[y][x]` en la ROM,
+  con `LEVEL_WIDTH`, `LEVEL_HEIGHT` y el tamaño de baldosa como macros; sin paso de conversión ([docs/USAGE.es.md](docs/USAGE.es.md), sección 4).
 * **Música y efectos de sonido desde un archivo `.tone`.** `#tone tunes "music.tone"` añade V32SYNTH: instrumentos,
   canciones y efectos escritos en MML que un pequeño reproductor toca nota a nota en la SPU (`synth_play(tunes_theme)`,
   `synth_update()` en cada fotograma), unos pocos KB en lugar de largas grabaciones VSND ([docs/SYNTH.md](docs/SYNTH.md)).

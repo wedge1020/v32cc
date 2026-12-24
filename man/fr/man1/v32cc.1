@@ -1034,6 +1034,7 @@ et
 et les directives Vircon32
 .BI "#texture " NOM " \(dqfichier\(dq" ,
 .BI "#sound " NOM " \(dqfichier\(dq" ,
+.BI "#tilemap " NOM " \(dqniveau.tmx\(dq [\(dqCouche\(dq]" ,
 .BI "#tone " NOM " \(dqfichier.tone\(dq" ,
 .BI "#title \(dq" texte \(dq
 et
@@ -1061,6 +1062,20 @@ Un
 sans point (\fB3\fR) est aussi un avertissement, car
 .B packrom
 le refuse : écrivez \fB3.0\fR.
+.B #tilemap
+place en ROM une couche d'une carte Tiled (la première couche de tuiles, ou celle qui est nommée) comme
+.BI "static const int " NOM [ hauteur ][ largeur ]
+et définit
+.IB NOM _WIDTH\fR,
+.IB NOM _HEIGHT\fR,
+.IB NOM _TILE_WIDTH
+et
+.IB NOM _TILE_HEIGHT\fR.
+Les numéros de tuile sont ceux de
+.BR tiled2vircon .
+Le fichier est cherché comme les autres, et
+.B \-MD
+le liste.
 .B #tone
 lit un fichier V32SYNTH (instruments, morceaux et effets sonores), ajoute un
 .B #sound

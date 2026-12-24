@@ -341,7 +341,7 @@ static void usage(void)
     help_group("Dependency files:");
     help_opt("-MD",
              "  -MD, -MMD       Also write a Makefile dependency file (the output name with .d) naming every file read\n"
-             "                  (sources, headers, `embedded` and #embed files, objects and archives); -MMD leaves out\n"
+             "                  (sources, headers, `embedded` and #embed files, maps, objects and archives); -MMD leaves out\n"
              "                  the compiler's own include directories\n"
              "  -MF <file>, -MT <target>  The name of the dependency file, and of the target in it");
 

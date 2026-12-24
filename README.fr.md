@@ -105,6 +105,8 @@ construisent toute la cartouche. Voir [docs/USAGE.fr.md](docs/USAGE.fr.md). Un d
   les symboles non définis, en double ou dont la qualification `const` ne concorde pas.
 * **Indications de cartouche.** `#title`, `#version`, `#texture`, `#sound` dans la source ; `--rom-xml` écrit la définition de
   ROM de `packrom` et `--build-scripts` les scripts (`Make.sh`, `Make.bat`, un `Makefile`) qui convertissent les ressources (PNG et WAV, ou d'autres formats avec MEDIAtoVIRCON) et empaquettent la cartouche.
+* **Cartes de tuiles.** `#tilemap LEVEL "level.tmx"` fait d'une couche d'une carte Tiled le tableau `LEVEL[y][x]` en ROM, avec
+  `LEVEL_WIDTH`, `LEVEL_HEIGHT` et la taille des tuiles en macros ; aucune conversion ([docs/USAGE.fr.md](docs/USAGE.fr.md), section 4).
 * **Musique et effets sonores depuis un fichier `.tone`.** `#tone tunes "music.tone"` ajoute V32SYNTH : instruments,
   morceaux et effets écrits en MML qu'un petit lecteur joue note par note sur la SPU (`synth_play(tunes_theme)`,
   `synth_update()` à chaque image), quelques Ko au lieu de longs enregistrements VSND ([docs/SYNTH.md](docs/SYNTH.md)).

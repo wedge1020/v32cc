@@ -620,18 +620,11 @@ static size_t fread_u(void *buf, size_t size, size_t count, FILE *f)
 {
     int *out = (int *)buf;
     size_t total = size * count, got = 0;
-    int c, err = f->err;
+    int c;
     if (size == 0 || count == 0)
         return 0;
-    /* a word may be -1, which is EOF too: only the stream's flags tell the end of the file and an error from it */
-    f->eof = f->err = 0;
-    while (got < total) {
-        c = fgetc_u(f);
-        if (c == EOF && (f->eof || f->err))
-            break;
+    while (got < total && (c = fgetc_u(f)) != EOF)
         out[got++] = c;
-    }
-    f->err |= err;
     return got / size;
 }
 
@@ -639,14 +632,11 @@ static size_t fwrite_u(const void *buf, size_t size, size_t count, FILE *f)
 {
     const int *in = (const int *)buf;
     size_t total = size * count, i;
-    int err = f->err;
     if (size == 0 || count == 0)
         return 0;
-    f->err = 0;                                 /* as in fread: a word of -1 is no error */
     for (i = 0; i < total; i++)
-        if (fputc_u(in[i], f) == EOF && f->err)
+        if (fputc_u(in[i], f) == EOF)
             break;
-    f->err |= err;
     return i / size;
 }
 

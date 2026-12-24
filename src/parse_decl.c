@@ -311,7 +311,7 @@ static void convert_keywords(Token *tok)
 
 /* Attributes seen since the last declaration was bound; declare_global()
  * and function_definition() move them onto the Obj. */
-static struct { int naked, noinline, no_yield, used, noreturn, always_inline, hot, cold, has_addr; long addr; } pend_attr;
+static struct { int naked, noinline, no_yield, used, noreturn, always_inline, hot, cold, has_addr, rom; long addr; } pend_attr;
 
 /* Attributes that are accepted and have no effect here (nothing to warn about); anything else is reported. */
 static const char *ignored_attrs[] = {
@@ -339,6 +339,7 @@ static int note_attribute(Token *tok)
     else if (len == 13 && !strncmp(p, "always_inline", 13)) pend_attr.always_inline = 1;
     else if (len == 3 && !strncmp(p, "hot", 3)) pend_attr.hot = 1;
     else if (len == 4 && !strncmp(p, "cold", 4)) pend_attr.cold = 1;
+    else if (len == 9 && !strncmp(p, "v32cc_rom", 9)) pend_attr.rom = 1;    /* (#tilemap's array) */
     else if (len == 7 && !strncmp(p, "address", 7)) return 1;
     else {
         for (i = 0; ignored_attrs[i]; i++)
@@ -363,6 +364,7 @@ static void apply_pending_attrs(Obj *o)
     o->is_always_inline |= pend_attr.always_inline;
     o->is_hot |= pend_attr.hot;
     o->is_cold |= pend_attr.cold;
+    o->is_const_data |= pend_attr.rom;      /* in ROM in the stock dialect too */
     if (pend_attr.has_addr && !o->is_function) {
         o->has_fixed_addr = 1;
         o->fixed_addr = pend_attr.addr;
@@ -1971,6 +1973,8 @@ Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr)
             g->is_definition = 1;
             g->tok = keep_token(name);
             g->src_file = name->file ? name->file->name : NULL;
+            g->is_const_data = pend_attr.rom;  /* #tilemap inside a function */
+            pend_attr.rom = 0;
             push_scope(tok_str(name))->var = g;
             constexpr_note(attr, g, tok, name);
             if (attr->is_embedded && tok_equal(tok, "=")) {

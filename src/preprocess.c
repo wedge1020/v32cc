@@ -10,6 +10,7 @@
 #ifndef V32CC_NO_TONE
 #include "v32synth.h"         /* V32SYNTH core: .tone files (shared with v32lua, v32c++, V32BASIC, v32as) */
 #endif
+#include "tmx.h"
 #include <time.h>
 #include <ctype.h>
 
@@ -1598,6 +1599,98 @@ static Token *tone_directive(Token *tok, Token *start)
 
 #endif /* V32CC_NO_TONE */
 
+/* The #tilemap hints of this translation unit: NAME, the file found, the layer asked for ("" = the first one). */
+static Vec tilemap_names, tilemap_files, tilemap_layers;
+
+static char *tok_string(Token *t)
+{
+    Buf b;
+    int i;
+    memset(&b, 0, sizeof b);
+    for (i = 0; i < t->slen; i++)
+        buf_putc(&b, t->sdata[i]);
+    return b.len ? buf_take(&b) : xstrdup("");
+}
+
+/* #tilemap NAME "level.tmx" ["Layer"].  tok is `tilemap`; returns what follows, with the map's layer as C put in front
+ * of it, `static const int NAME[height][width]` (ROM data, tile numbers as tiled2vircon makes them), and the macros
+ * NAME_WIDTH, NAME_HEIGHT, NAME_TILE_WIDTH and NAME_TILE_HEIGHT defined.  The generated tokens sit on the hint's line.
+ * __v32cc_rom__ keeps the map in ROM in the stock dialect too, where other const data stays in RAM. */
+static Token *tilemap_directive(Token *tok, Token *start)
+{
+    Token *name = tok->next, *file, *layer = NULL, *t, *gen, *last;
+    char err[512], *hint, *found, *want, *n;
+    Vec searched;
+    TmxLayer map;
+    Buf b;
+    int i, x, y;
+    file = name->at_bol || name->kind == TK_EOF ? name : name->next;
+    for (t = tok->next; !t->at_bol && t->kind != TK_EOF; t = t->next)
+        ;
+    if (name->kind != TK_IDENT || name->at_bol || file->kind != TK_STR || file->at_bol) {
+        error_tok(tok, "#tilemap needs a name and a file name string: #tilemap NAME \"level.tmx\" [\"Layer\"]");
+        return t;
+    }
+    if (!file->next->at_bol && file->next->kind == TK_STR)
+        layer = file->next;
+    last = layer ? layer->next : file->next;
+    if (!last->at_bol && last->kind != TK_EOF)
+        warn_kind(last, "extra-token", "extra tokens at the end of #tilemap");
+    n = tok_str(name);
+    hint = tok_string(file);
+    want = layer ? tok_string(layer) : "";
+    memset(&searched, 0, sizeof searched);
+    found = cpp_find_data_file(hint, 1, start->file ? start->file->name : NULL, &searched);
+    if (!found) {
+        error_tok(file, "#tilemap file \"%s\" not found (looked in %s)", hint, cpp_dir_list(&searched));
+        return t;
+    }
+    for (i = 0; i < tilemap_names.len; i++)
+        if (!strcmp(tilemap_names.data[i], n)) {
+            if (strcmp(tilemap_files.data[i], found) || strcmp(tilemap_layers.data[i], want))
+                error_tok(name, "#tilemap: '%s' is already another file or layer", n);
+            return t;                           /* the same hint again (a header read twice) */
+        }
+    {
+        Arena *sv = perm_enter();               /* the lists outlive the stream's arena */
+        vec_push(&tilemap_names, xstrdup(n));
+        vec_push(&tilemap_files, xstrdup(found));
+        vec_push(&tilemap_layers, xstrdup(want));
+        perm_leave(sv);
+    }
+    dep_add(found);
+    if (tmx_read(found, layer ? want : NULL, &map, err, sizeof err)) {
+        error_tok(file, "#tilemap: %s", err);
+        return t;
+    }
+    if (map.flipped > 0)
+        warn_kind(file, "rom-hint", "#tilemap \"%s\": flip marks dropped; %d tiles", hint, map.flipped);
+    cpp_define(xformat("%s_WIDTH", n), xformat("%d", map.width));
+    cpp_define(xformat("%s_HEIGHT", n), xformat("%d", map.height));
+    cpp_define(xformat("%s_TILE_WIDTH", n), xformat("%d", map.tile_width));
+    cpp_define(xformat("%s_TILE_HEIGHT", n), xformat("%d", map.tile_height));
+    memset(&b, 0, sizeof b);
+    buf_printf(&b, "static const __attribute__((__v32cc_rom__)) int %s[%d][%d] = {", n, map.height, map.width);
+    for (y = 0; y < map.height; y++) {
+        buf_puts(&b, "{");
+        for (x = 0; x < map.width; x++)
+            buf_printf(&b, "%u,", map.tiles[(size_t)y * map.width + x]);
+        buf_puts(&b, "},");
+    }
+    buf_puts(&b, "};\n");
+    tmx_free(&map);
+    gen = tokenize(new_temp_file(start->file ? start->file->name : "<built-in>", buf_take(&b)));
+    for (last = gen; ; last = last->next) {
+        last->file = start->file;
+        last->line = start->line;
+        last->col = start->col;
+        if (last->next->kind == TK_EOF)
+            break;
+    }
+    last->next = t;
+    return gen;
+}
+
 static Token *preprocess_run(Token *tok, Stream *st)
 {
     Token head, *cur = &head;
@@ -1903,6 +1996,12 @@ static Token *preprocess_run(Token *tok, Stream *st)
             continue;
         }
 
+        if (tok_equal(tok, "tilemap")) {
+            /* #tilemap NAME "level.tmx" ["Layer"]: a layer of a Tiled map as a const array in ROM */
+            tok = tilemap_directive(tok, start);
+            continue;
+        }
+
         if (tok_equal(tok, "texture") || tok_equal(tok, "sound")) {
             /* #texture NAME "file" / #sound NAME "file" (v32c++): the files go into the ROM definition */
             Vec *list = tok_equal(tok, "texture") ? &rom_textures : &rom_sounds;
@@ -2090,6 +2189,10 @@ void cpp_init(void)
     cond_incl = NULL;
     include_depth = 0;
     counter_value = 0;
+    memset(&tilemap_names, 0, sizeof tilemap_names);
+    memset(&tilemap_files, 0, sizeof tilemap_files);
+    memset(&tilemap_layers, 0, sizeof tilemap_layers);
+    tilemap_names.perm = tilemap_files.perm = tilemap_layers.perm = 1;
 
     add_builtin("__FILE__", file_macro);
     add_builtin("__LINE__", line_macro);

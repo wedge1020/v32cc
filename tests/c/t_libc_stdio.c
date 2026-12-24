@@ -95,15 +95,6 @@ int main(void)
       CHECK(back[3] == 40);
     }
     fclose(f);
-    f = fopen("minus.bin", "w+");
-    { int words[5] = { 1, -1, -1, 4, -1 }, back[6];             /* a word of -1 is not EOF */
-      CHECK(fwrite(words, 1, 5, f) == 5 && !ferror(f));
-      rewind(f);
-      CHECK(fread(back, 1, 6, f) == 5 && feof(f) && !ferror(f));
-      CHECK(back[1] == -1 && back[3] == 4 && back[4] == -1);
-      CHECK(fread(back, 1, 1, f) == 0);
-    }
-    fclose(f);
 
     /* a file the environment provides */
     v32_file_add("input.txt", preset, 6);

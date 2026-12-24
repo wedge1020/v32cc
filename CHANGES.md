@@ -5,11 +5,13 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 (`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261224-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
 
-## 2026-12-24 (version `20261224-dev`; words of -1 in files)
+## 2026-12-24 (version `20261224-dev`; Tiled maps)
 
-- **Fix (library)**: `fwrite` stopped at a word of -1, and `fread` ended there, because both took it for `EOF`. A file that held one was cut short:
-  on a memory card, a save with 32 flags packed into a full word (0xFFFFFFFF) could not be written, and the good save before it was replaced by
-  the short one. Both now look at the stream's error and end-of-file flags. Checked in `tests/c/t_libc_stdio.c`.
+- **`#tilemap NAME "level.tmx" ["Layer"]`**: a layer of a Tiled map (the first tile layer, or the one named) as
+  `static const int NAME[height][width]` in ROM (also with `--stock-mode`), with the macros `NAME_WIDTH`, `NAME_HEIGHT`,
+  `NAME_TILE_WIDTH` and `NAME_TILE_HEIGHT`. The tile numbers are those of `tiled2vircon`. The file is looked for like that of
+  `#texture`, `-MD` lists it, and `-E` writes the array out. The reader is `src/tmx.c`, the same in every v32 tool that reads
+  `.tmx`. Tests: `tests/tilemap.py` and `tests/c/t_tilemap.c`. See [docs/USAGE.md](docs/USAGE.md) section 4.
 
 ## 2026-12-20 (version `20261220-dev`; POSIX names for v32nix, headroom for the on-system linker)
 

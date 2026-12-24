@@ -317,7 +317,7 @@ If you prefer not to write the Makefile, `--build-scripts=make` writes one for y
 
 ## 4. Describing the cartridge in the source
 
-The stock tools want a hand-written XML for each cartridge. `v32cc` reads five directives (they are v32c++'s, not the stock
+The stock tools want a hand-written XML for each cartridge. `v32cc` reads six directives (all but `#tilemap` are v32c++'s, not the stock
 compiler's) and writes the XML, and the scripts that build the cartridge, itself:
 
 | Directive | Meaning |
@@ -327,6 +327,7 @@ compiler's) and writes the XML, and the scripts that build the cartridge, itself
 | `#texture NAME "path/image.png"` | Adds a texture. `NAME` becomes a macro for its index (0, 1, 2, ... in order of appearance; the same file again keeps its index). |
 | `#sound NAME "path/sound.wav"` | The same for a sound. |
 | `#tone NAME "path/music.tone"` | V32SYNTH: reads the `.tone` file, adds one `#sound` per waveform it uses, puts the bank in ROM and defines `NAME_song`, `NAME_instrument`, ... for `synth_play` and the rest of `<v32synth.h>` ([SYNTH.md](SYNTH.md)). |
+| `#tilemap NAME "level.tmx" ["Layer"]` | A layer of a Tiled map as `static const int NAME[height][width]` in ROM, with `NAME_WIDTH` ... (below). |
 
 Put them in one header that every unit includes. `src/game.h`:
 
@@ -365,6 +366,34 @@ Paths in the directives are searched relative to the including file, then the `-
 that names the path as written and the folders looked in; the build scripts then expect the file where the including file's folder would have it.
 With `-c` (and through `-E`) the object carries that place too, as an absolute path (the file where it was found, or where the including file's folder would have it),
 so a later link run from another folder converts the same file a whole-program build does.
+
+### Tile maps: `#tilemap`
+
+```c
+#tilemap LEVEL "maps/level.tmx"            // the map's first tile layer
+#tilemap WALLS "maps/level.tmx" "walls"    // the layer called "walls"
+```
+
+The line behaves as if this had been written there (for a 40 x 30 map of 16 x 16 tiles):
+
+```c
+#define LEVEL_WIDTH 40
+#define LEVEL_HEIGHT 30
+#define LEVEL_TILE_WIDTH 16
+#define LEVEL_TILE_HEIGHT 16
+static const int LEVEL[30][40] = { ... };
+```
+
+so `LEVEL[y][x]` is the tile at column `x`, row `y` (top row first). The numbers are those of the stock `tiled2vircon`: the tile's id
+minus the map's first id, so an empty place and tile 0 are both 0. Flipped and turned tiles lose their flip marks (a `-Wrom-hint`
+warning). The array is in ROM, also with `--stock-mode`, and needs no conversion step or ROM definition entry. Being `static`, it can
+sit in a header that several units include: each unit that reads it has its own copy in the cartridge, and a unit that does not
+stores nothing (but `--stock-mode` and `--keep-data` keep unused data).
+
+The file is looked for like that of the other directives (below); a full path is accepted, and `-MD` lists it. Layer data may be CSV,
+Base64 (plain, zlib or gzip) or XML. A missing file or layer, a damaged or infinite map, and a second `#tilemap` of the same name with
+another file or layer are errors; the same line again (a header read twice) is ignored. `-E` writes the array out, so its output no
+longer needs the `.tmx`.
 
 ### The ROM definition: `--rom-xml`
 

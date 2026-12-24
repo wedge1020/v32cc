@@ -1032,6 +1032,7 @@ e
 y las directivas de Vircon32
 .BI "#texture " NOMBRE " \(dqarchivo\(dq" ,
 .BI "#sound " NOMBRE " \(dqarchivo\(dq" ,
+.BI "#tilemap " NOMBRE " \(dqnivel.tmx\(dq [\(dqCapa\(dq]" ,
 .BI "#tone " NOMBRE " \(dqarchivo.tone\(dq" ,
 .BI "#title \(dq" texto \(dq
 y
@@ -1059,6 +1060,20 @@ Un
 sin punto (\fB3\fR) también es un aviso, pues
 .B packrom
 lo rechaza: escriba \fB3.0\fR.
+.B #tilemap
+pone en la ROM una capa de un mapa de Tiled (la primera capa de baldosas, o la que se nombre) como
+.BI "static const int " NOMBRE [ alto ][ ancho ]
+y define
+.IB NOMBRE _WIDTH\fR,
+.IB NOMBRE _HEIGHT\fR,
+.IB NOMBRE _TILE_WIDTH
+y
+.IB NOMBRE _TILE_HEIGHT\fR.
+Los números de baldosa son los de
+.BR tiled2vircon .
+El archivo se busca como los demás, y
+.B \-MD
+lo incluye.
 .B #tone
 lee un archivo de V32SYNTH (instrumentos, canciones y efectos de sonido), añade un
 .B #sound

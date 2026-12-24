@@ -333,8 +333,8 @@ Si prefiere no escribir el Makefile, `--build-scripts=make` escribe uno por uste
 
 ## 4. Describir el cartucho en el código fuente
 
-Las herramientas de serie quieren un XML escrito a mano para cada cartucho. `v32cc` lee cinco directivas (son de v32c++, no
-del compilador de serie) y escribe él mismo el XML y los scripts que construyen el cartucho:
+Las herramientas de serie quieren un XML escrito a mano para cada cartucho. `v32cc` lee seis directivas (todas menos `#tilemap` son de
+v32c++; ninguna es del compilador de serie) y escribe él mismo el XML y los scripts que construyen el cartucho:
 
 | Directiva | Significado |
 |---|---|
@@ -343,6 +343,7 @@ del compilador de serie) y escribe él mismo el XML y los scripts que construyen
 | `#texture NAME "path/image.png"` | Añade una textura. `NAME` se convierte en una macro con su índice (0, 1, 2, ... por orden de aparición; el mismo archivo otra vez conserva su índice). |
 | `#sound NAME "path/sound.wav"` | Lo mismo para un sonido. |
 | `#tone NAME "path/music.tone"` | V32SYNTH: lee el archivo `.tone`, añade un `#sound` por cada forma de onda que usa, coloca el banco en la ROM y define `NAME_song`, `NAME_instrument`, ... para `synth_play` y el resto de `<v32synth.h>` ([SYNTH.md](SYNTH.md)). |
+| `#tilemap NAME "level.tmx" ["Layer"]` | Una capa de un mapa de Tiled como `static const int NAME[alto][ancho]` en la ROM, con `NAME_WIDTH` ... (abajo). |
 
 Póngalas en una cabecera que incluyan todas las unidades. `src/game.h`:
 
@@ -381,6 +382,35 @@ Las rutas de las directivas se buscan relativas al archivo que las incluye, y lu
 carpetas donde se buscó; los scripts esperan entonces el archivo donde lo tendría la carpeta del archivo que incluye.
 Con `-c` (y a través de `-E`) el objeto lleva también ese lugar, como ruta absoluta (el archivo donde se encontró, o donde lo tendría la carpeta del archivo que incluye),
 de modo que un enlace posterior lanzado desde otra carpeta convierte el mismo archivo que una compilación de programa completo.
+
+### Mapas de baldosas: `#tilemap`
+
+```c
+#tilemap LEVEL "maps/level.tmx"            // la primera capa de baldosas del mapa
+#tilemap WALLS "maps/level.tmx" "walls"    // la capa llamada "walls"
+```
+
+La línea se comporta como si allí se hubiera escrito esto (para un mapa de 40 x 30 con baldosas de 16 x 16):
+
+```c
+#define LEVEL_WIDTH 40
+#define LEVEL_HEIGHT 30
+#define LEVEL_TILE_WIDTH 16
+#define LEVEL_TILE_HEIGHT 16
+static const int LEVEL[30][40] = { ... };
+```
+
+así que `LEVEL[y][x]` es la baldosa de la columna `x`, fila `y` (primero la fila de arriba). Los números son los de `tiled2vircon`
+de serie: el identificador de la baldosa menos el primero del mapa, de modo que un hueco vacío y la baldosa 0 valen 0. Las baldosas
+volteadas o giradas pierden sus marcas (un aviso `-Wrom-hint`). El array está en la ROM, también con `--stock-mode`, y no necesita
+paso de conversión ni entrada en la definición de ROM. Al ser `static`, puede estar en una cabecera que incluyan varias unidades: cada
+unidad que lo lee tiene su copia en el cartucho, y la que no, no guarda nada (pero `--stock-mode` y `--keep-data` conservan los datos
+sin usar).
+
+El archivo se busca como el de las demás directivas (abajo); se acepta una ruta completa, y `-MD` lo incluye. Los datos de la capa
+pueden ser CSV, Base64 (sin comprimir, zlib o gzip) o XML. Un archivo o capa que faltan, un mapa dañado o infinito, y un segundo
+`#tilemap` con el mismo nombre y otro archivo o capa son errores; la misma línea repetida (una cabecera leída dos veces) se ignora.
+`-E` escribe el array, así que su salida ya no necesita el `.tmx`.
 
 ### La definición de ROM: `--rom-xml`
 

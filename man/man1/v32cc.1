@@ -1040,6 +1040,7 @@ and
 and the Vircon32 directives
 .BI "#texture " NAME " \(dqfile\(dq" ,
 .BI "#sound " NAME " \(dqfile\(dq" ,
+.BI "#tilemap " NAME " \(dqlevel.tmx\(dq [\(dqLayer\(dq]" ,
 .BI "#tone " NAME " \(dqfile.tone\(dq" ,
 .BI "#title \(dq" text \(dq
 and
@@ -1059,6 +1060,20 @@ and
 are kept in objects (and archives) and reach the ROM definition of the link.
 Without them the title is the output file's name and the version
 .BR 1.0 .
+.B #tilemap
+puts a layer of a Tiled map (the first tile layer, or the one named) into ROM as
+.BI "static const int " NAME [ height ][ width ]
+and defines
+.IB NAME _WIDTH\fR,
+.IB NAME _HEIGHT\fR,
+.IB NAME _TILE_WIDTH
+and
+.IB NAME _TILE_HEIGHT\fR.
+The tile numbers are those of
+.BR tiled2vircon .
+The file is looked for like the others, and
+.B \-MD
+lists it.
 .B #tone
 reads a V32SYNTH file (instruments, songs and sound effects), adds one
 .B #sound

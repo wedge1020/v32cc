@@ -184,7 +184,7 @@ endif()
 #   SOURCE FILES (the list is the base Makefile's SRCS)
 # ----------------------------------------------------------------------------
 
-set(V32CC_NAMES util stages tokenize preprocess v32synth type parse_expr parse_grammar parse_decl parse_init
+set(V32CC_NAMES util stages tokenize preprocess v32synth tmx type parse_expr parse_grammar parse_decl parse_init
                 parse_stmt parse_atomic parse_wide lint buildscript link gen clobbers objfile)
 set(V32CC_SRC "")
 foreach(n IN LISTS V32CC_NAMES)
@@ -521,7 +521,7 @@ if(BUILD_TESTING)
     find_package(Python3 COMPONENTS Interpreter)
     set(V32CC_WORK "${CMAKE_CURRENT_BINARY_DIR}/work")
     if(Python3_Interpreter_FOUND)
-        foreach(d linkerr symlinks outdirs asmlabels constinit tagtype limits stages hints debuginfo)
+        foreach(d linkerr symlinks outdirs asmlabels constinit tagtype limits tilemap stages hints debuginfo)
             file(MAKE_DIRECTORY "${V32CC_WORK}/${d}")
         endforeach()
         add_test(NAME coverage
@@ -545,6 +545,9 @@ if(BUILD_TESTING)
         add_test(NAME limits
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/limits.py"
                          "$<TARGET_FILE:v32cc>" "${V32CC_WORK}/limits")
+        add_test(NAME tilemap
+                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/tilemap.py"
+                         "$<TARGET_FILE:v32cc>" "${V32CC_WORK}/tilemap")
         add_test(NAME synth
                  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/synth.py"
                          "$<TARGET_FILE:v32cc>" "${V32CC_WORK}/synth")

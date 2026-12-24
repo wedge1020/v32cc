@@ -341,8 +341,8 @@ Si vous préférez ne pas écrire le Makefile, `--build-scripts=make` en écrit 
 
 ## 4. Décrire la cartouche dans la source
 
-Les outils officiels demandent un XML écrit à la main pour chaque cartouche. `v32cc` lit cinq directives (ce sont celles de
-v32c++, pas celles du compilateur officiel) et écrit lui-même le XML, ainsi que les scripts qui construisent la cartouche :
+Les outils officiels demandent un XML écrit à la main pour chaque cartouche. `v32cc` lit six directives (toutes sauf `#tilemap` sont
+celles de v32c++ ; aucune n'est du compilateur officiel) et écrit lui-même le XML, ainsi que les scripts qui construisent la cartouche :
 
 | Directive | Signification |
 |---|---|
@@ -351,6 +351,7 @@ v32c++, pas celles du compilateur officiel) et écrit lui-même le XML, ainsi qu
 | `#texture NAME "path/image.png"` | Ajoute une texture. `NAME` devient une macro pour son indice (0, 1, 2, ... dans l'ordre d'apparition ; le même fichier une seconde fois garde son indice). |
 | `#sound NAME "path/sound.wav"` | De même pour un son. |
 | `#tone NAME "path/music.tone"` | V32SYNTH : lit le fichier `.tone`, ajoute un `#sound` par forme d'onde utilisée, place la banque en ROM et définit `NAME_song`, `NAME_instrument`, ... pour `synth_play` et le reste de `<v32synth.h>` ([SYNTH.md](SYNTH.md)). |
+| `#tilemap NAME "level.tmx" ["Layer"]` | Une couche d'une carte Tiled comme `static const int NAME[hauteur][largeur]` en ROM, avec `NAME_WIDTH` ... (ci-dessous). |
 
 Mettez-les dans un seul en-tête que chaque unité inclut. `src/game.h` :
 
@@ -389,6 +390,35 @@ Les chemins des directives sont cherchés relativement au fichier qui inclut, pu
 consultés ; les scripts attendent alors le fichier là où le dossier du fichier qui inclut le placerait.
 Avec `-c` (et par `-E`) l'objet porte aussi cet emplacement, en chemin absolu (le fichier là où il a été trouvé, ou là où le dossier du fichier qui inclut le placerait),
 de sorte qu'une édition de liens lancée plus tard depuis un autre dossier convertit le même fichier qu'une compilation du programme entier.
+
+### Cartes de tuiles : `#tilemap`
+
+```c
+#tilemap LEVEL "maps/level.tmx"            // la première couche de tuiles de la carte
+#tilemap WALLS "maps/level.tmx" "walls"    // la couche appelée « walls »
+```
+
+La ligne se comporte comme si l'on avait écrit ceci à cet endroit (pour une carte de 40 x 30 à tuiles de 16 x 16) :
+
+```c
+#define LEVEL_WIDTH 40
+#define LEVEL_HEIGHT 30
+#define LEVEL_TILE_WIDTH 16
+#define LEVEL_TILE_HEIGHT 16
+static const int LEVEL[30][40] = { ... };
+```
+
+`LEVEL[y][x]` est donc la tuile de la colonne `x`, ligne `y` (la ligne du haut d'abord). Les nombres sont ceux de l'outil officiel
+`tiled2vircon` : l'identifiant de la tuile moins le premier de la carte, si bien qu'une case vide et la tuile 0 valent toutes deux 0.
+Les tuiles retournées ou pivotées perdent leurs marques (un avertissement `-Wrom-hint`). Le tableau est en ROM, même avec
+`--stock-mode`, et ne demande ni conversion ni entrée dans la définition de ROM. Étant `static`, il peut se trouver dans un en-tête
+inclus par plusieurs unités : chaque unité qui le lit en a sa copie dans la cartouche, les autres ne stockent rien (mais
+`--stock-mode` et `--keep-data` gardent les données inutilisées).
+
+Le fichier est cherché comme celui des autres directives (ci-dessous) ; un chemin complet est accepté, et `-MD` le liste. Les données
+d'une couche peuvent être en CSV, en Base64 (brut, zlib ou gzip) ou en XML. Un fichier ou une couche manquants, une carte abîmée ou
+infinie, et un second `#tilemap` du même nom avec un autre fichier ou une autre couche sont des erreurs ; la même ligne répétée (un
+en-tête lu deux fois) est ignorée. `-E` écrit le tableau, sa sortie n'a donc plus besoin du `.tmx`.
 
 ### La définition de ROM : `--rom-xml`
 

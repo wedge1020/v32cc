@@ -35,7 +35,7 @@ Not carried over: **columns** (a diagnostic through the pipe has the column of t
 text as `#pragma v32cc title "text"` / `version "text"` lines (since 2026-11-25; they are kept in objects as `title` / `version`
 lines), and `#texture` / `#sound` file lists as `#pragma v32cc texture "file" ["path"]` lines (the optional second string is where the
 file is, or where the including file's folder would have it; objects keep it as a `from` line), which `v32cc1` (and the
-preprocessor) read; the ids were already substituted. Loop pragmas (`#pragma unroll`, docs/HINTS.md) become one
+preprocessor) read; the ids were already substituted. `#tilemap` needs no such line: `v32cpp` writes its array into the text. Loop pragmas (`#pragma unroll`, docs/HINTS.md) become one
 `#pragma v32cc loop hot unroll 4` line before the loop, followed by a line marker; `v32cc1` attaches it to the next
 token.
 

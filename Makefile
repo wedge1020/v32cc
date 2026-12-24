@@ -18,7 +18,7 @@
 #
 # Checking (the tests need python3; the ones marked * also need the stock `assemble` and the `vrun` tool, see below)
 #   make check        the cheap self-test, no console needed: stagetest hintstest debugtest, the link diagnostics
-#                     (tests/linkerr.py), tests/symlinks.py, tests/outdirs.py, tests/asmlabels.py, tests/constinit.py, tests/tagtype.py and mancheck
+#                     (tests/linkerr.py), tests/symlinks.py, tests/outdirs.py, tests/asmlabels.py, tests/constinit.py, tests/tagtype.py, tests/tilemap.py and mancheck
 #   make stagetest    check that the stages and the driver give the all-in-one's objects, assembly and diagnostics
 #   make hintstest    check the optimizer hints (-O1 / --emit-hints; docs/HINTS.md)
 #   make debugtest    check the -g markers (docs/DEBUG.md)
@@ -181,7 +181,7 @@ override CS := $(patsubst %/DevelopmentTools,%,$(CS))
 
 # ---- sources ---------------------------------------------------------------
 
-SRCS     = util stages tokenize preprocess v32synth type parse_expr parse_grammar parse_decl parse_init \
+SRCS     = util stages tokenize preprocess v32synth tmx type parse_expr parse_grammar parse_decl parse_init \
            parse_stmt parse_atomic parse_wide lint buildscript link gen clobbers objfile main
 OBJS     = $(addprefix $(BUILD)/obj/,$(addsuffix .o,$(SRCS)))
 HDRS     = $(INC)/v32cc.h $(SRC)/parse.h
@@ -448,6 +448,7 @@ check: all stagetest hintstest debugtest mancheck covtest
 	$(PYTHON) tests/lintgen.py $(V32CC) $(WORK)/lintgen
 	$(PYTHON) tests/limits.py $(V32CC) $(WORK)/limits
 	$(PYTHON) tests/synth.py $(V32CC) $(WORK)/synth
+	$(PYTHON) tests/tilemap.py $(V32CC) $(WORK)/tilemap
 
 # the stages  as a  pipeline: byte-identical  objects and  assembly, same
 # diagnostics (needs no assembler or console)
