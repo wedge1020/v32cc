@@ -2,8 +2,14 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261220-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261224-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-12-24 (version `20261224-dev`; words of -1 in files)
+
+- **Fix (library)**: `fwrite` stopped at a word of -1, and `fread` ended there, because both took it for `EOF`. A file that held one was cut short:
+  on a memory card, a save with 32 flags packed into a full word (0xFFFFFFFF) could not be written, and the good save before it was replaced by
+  the short one. Both now look at the stream's error and end-of-file flags. Checked in `tests/c/t_libc_stdio.c`.
 
 ## 2026-12-20 (version `20261220-dev`; POSIX names for v32nix, headroom for the on-system linker)
 
