@@ -7,6 +7,7 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 
 ## 2026-12-25 (version `20261225-dev`; V32SYNTH without clicks)
 
+- `src/v32synth.c` (the copy shared by the v32 tools) has a new MIDI importer; nothing here uses it.
 - **Fix (library): the V32SYNTH player clicked.** A note that began while another sounded, a note that ended in the
   middle of its wave, and a large step of a short envelope made the sound jump, which was heard as crackling
   (HULLABAHUE's music). The player now starts a note, and moves a voice whose volume takes a large step, where its
