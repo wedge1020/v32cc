@@ -135,6 +135,65 @@ def volume_test(v32cc, work, put):
     check(got == want, 'volumes: SPU channels of voices 1, 8, 9, 12 (group and master levels, then independent voice '
                        'levels, clamping, invalid voices, mute and unmute; a song restart changes no level): %s' % got)
 
+# no clicks: a sine note over another and its end, then the same with a square
+CLICKTONE = r'''tempo 120
+instrument soft wave=sine vol=1 adsr=0,0,1,0
+instrument hard wave=square vol=1 adsr=0,0,1,0
+'''
+
+CLICKMAIN = r'''#tone ct "music/click.tone"
+#include "time.h"
+void wait() { synth_update(); end_frame(); }
+void main()
+{
+    synth_note( 1, ct_soft, 57, 0, 15 ); wait(); wait();
+    synth_note( 1, ct_soft, 64, 0, 12 ); wait(); wait();
+    synth_volume( 5 ); wait(); wait();
+    synth_note( 1, ct_soft, 0, 0, 0 ); wait(); wait();
+    synth_note( 2, ct_hard, 57, 0, 15 ); wait(); wait();
+    synth_note( 2, ct_hard, 0, 0, 0 ); wait();
+    while( true ) { synth_update(); end_frame(); }
+}
+'''
+
+def make_cart(asm_, work, name, waves):
+    """NAME.asm in work -> NAME.v32 with these waves of music/ as its sounds"""
+    rc, out = run([asm_, name + '.asm', '-o', name + '.vbin'], work)
+    if rc: return out
+    vbin = open(os.path.join(work, name + '.vbin'), 'rb').read()
+    sounds = b''
+    for w in waves:
+        wav = open(os.path.join(work, 'music', 'v32synth_%s.wav' % w), 'rb').read()
+        ch = struct.unpack('<H', wav[22:24])[0]               # mono or stereo
+        n = struct.unpack('<I', wav[40:44])[0] // 2 // ch
+        sounds += b'V32-VSND' + struct.pack('<I', n) + b''.join(wav[44 + 2 * i * ch:46 + 2 * i * ch] * 2 for i in range(n))
+    hdr = b'V32-CART' + struct.pack('<II', 1, 0) + b'synth test'.ljust(64, b'\0') + struct.pack('<IIII', 1, 0, 0, len(waves))
+    hdr += struct.pack('<IIIIII', 128, len(vbin), 128 + len(vbin), 0, 128 + len(vbin), len(sounds))
+    open(os.path.join(work, name + '.v32'), 'wb').write(hdr.ljust(128, b'\0') + vbin + sounds)
+    return ''
+
+def click_test(v32cc, work, put):
+    tools = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
+    asm_ = os.environ.get('V32_AS') or os.path.join(tools, 'v32as', 'bin', 'v32as')
+    sim = os.environ.get('V32_SIM') or os.path.join(tools, 'v32sim', 'bin', 'v32sim')
+    if not (os.path.isfile(asm_) and os.path.isfile(sim)):
+        print('skip  no clicks: no v32as / v32sim (set V32_AS and V32_SIM)')
+        return
+    put('music/click.tone', CLICKTONE); put('click.c', CLICKMAIN)
+    rc, out = run([v32cc, 'click.c', '-o', 'click.asm'], work)
+    if rc == 0: out = make_cart(asm_, work, 'click', ['sine', 'square'])
+    check(rc == 0 and out == '', 'no clicks: the program builds' + (': ' + out.strip() if out else ''))
+    if rc or out: return
+    run([sim, '-r', '-q', '--fast', '--max-frames=30', '--audio=click.wav', 'click.v32'], work)
+    wav = open(os.path.join(work, 'click.wav'), 'rb').read()[44:]
+    left = [struct.unpack_from('<h', wav, i)[0] for i in range(0, len(wav) - 3, 4)]
+    first = next((i for i, x in enumerate(left) if x), 0)
+    sine = left[max(first - 1, 0):first + 7 * 735]            # the sine's part: 6 frames and its last period
+    jump = max(abs(b - a) for a, b in zip(sine, sine[1:]))
+    # a sine of E4 (speed 1.9) moves two stored samples at a time: 392 at most at full volume
+    check(len(set(sine)) > 200 and jump < 400, 'no clicks: a note over a note, a volume step and the end of a note do '
+          'not jump (largest step %d)' % jump)
+
 FAILS = 0
 def check(ok, what):
     global FAILS
@@ -197,6 +256,7 @@ def main():
     check(rc != 0, '#tone without a name is an error')
 
     volume_test(v32cc, work, put)
+    click_test(v32cc, work, put)
 
     print('--- synth: ' + ('all passed' if FAILS == 0 else '%d failed' % FAILS))
 

@@ -2,8 +2,19 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261224-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261225-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-12-25 (version `20261225-dev`; V32SYNTH without clicks)
+
+- **Fix (library): the V32SYNTH player clicked.** A note that began while another sounded, a note that ended in the
+  middle of its wave, and a large step of a short envelope made the sound jump, which was heard as crackling
+  (HULLABAHUE's music). The player now starts a note, and moves a voice whose volume takes a large step, where its
+  wave is as high as what was heard last, and lets a finished note run to the end of its wave. For `sine`, `triangle`,
+  `nestri` and the soft waves; `saw`, the pulses and the noises are made of jumps and play as before.
+- The bank holds 65 heights for each of these waves in use, and the high half of instrument word 19 says where they
+  are (the low half is the loop end, as before). An object file with a bank from an older v32cc plays without the
+  change. `inc/v32synth.h`, `src/v32synth.c`; test in `tests/synth.py`; [docs/SYNTH.md](docs/SYNTH.md), "No clicks".
 
 ## 2026-12-24 (version `20261224-dev`; Tiled maps)
 
