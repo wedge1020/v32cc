@@ -2,8 +2,16 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261225-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261227-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-12-27 (version `20261227-dev`; release check)
+
+- **`make mancheck` failed wherever mandoc is installed**: `mandoc -Tlint` stops at STYLE notes (lines over 80 bytes, about 100
+  of them), so `make check` and `make test` failed there. It now runs `mandoc -Tlint -Wwarning`, and the two warnings left are
+  fixed: a `.PP` right after `.SS` in v32cc(1) (English, Spanish, French) and an unclosed quote in v32term(3).
+- Checked: `make check` (stagetest 169, hintstest 184, debugtest 245, and the rest) and `make test` with the stock `assemble` and
+  v32sim's `vrun` all pass.
 
 ## 2026-12-25 (version `20261225-dev`; V32SYNTH without clicks)
 
