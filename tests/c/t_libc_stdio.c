@@ -105,6 +105,30 @@ int main(void)
     }
     fclose(f);
 
+    /* fwrite and fread move whole blocks: over the end of what is there, past it, at the end only, and after ungetc */
+    f = fopen("block.bin", "w+");
+    { static int big[300], back[400]; int k, bad = 0;
+      for (k = 0; k < 300; k++) big[k] = k - 5;
+      CHECK(fwrite(big, 1, 300, f) == 300 && ftell(f) == 300);
+      CHECK(fseek(f, 290, SEEK_SET) == 0 && fwrite(big, 2, 10, f) == 10 && ftell(f) == 310);
+      CHECK(fseek(f, 320, SEEK_SET) == 0 && fwrite(big, 1, 3, f) == 3);
+      rewind(f);
+      CHECK(fread(back, 1, 400, f) == 323 && feof(f) && !ferror(f));
+      for (k = 0; k < 323; k++)
+          if (back[k] != (k < 290 ? k - 5 : k < 310 ? k - 295 : k < 320 ? 0 : k - 325)) bad++;
+      CHECK(bad == 0);
+      rewind(f);
+      CHECK(fgetc(f) == -5 && ungetc('u', f) == 'u' && fread(back, 1, 3, f) == 3 && back[0] == 'u' && back[1] == -4 && back[2] == -3 && !feof(f));
+      fclose(f);
+      f = fopen("block.bin", "a");
+      CHECK(fwrite(big, 1, 2, f) == 2 && fread(back, 1, 1, f) == 0 && ferror(f));
+      fclose(f);
+      f = fopen("block.bin", "r");
+      CHECK(fwrite(big, 1, 2, f) == 0 && ferror(f));
+      CHECK(fseek(f, 322, SEEK_SET) == 0 && fread(back, 1, 9, f) == 3 && back[0] == -3 && back[1] == -5 && back[2] == -4);
+    }
+    fclose(f);
+
     /* a file the environment provides */
     v32_file_add("input.txt", preset, 6);
     f = fopen("input.txt", "r");

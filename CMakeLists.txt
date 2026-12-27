@@ -117,7 +117,7 @@ check_include_file(unistd.h V32CC_HAVE_UNISTD_H)
 if(MSVC OR NOT V32CC_HAVE_UNISTD_H)
     message(FATAL_ERROR
         "v32cc: needs a GCC- or Clang-style toolchain with <unistd.h>. On "
-        "Windows, build with MSYS2 + MinGW-w64, e.g. from a UCRT64 shell:\n"
+        "Windows, build with MSYS2 + MinGW-w64, e.g. from a MINGW64 shell:\n"
         "    cmake -S . -B build-cmake -G \"MSYS Makefiles\"")
 endif()
 
@@ -437,20 +437,9 @@ endif()
 #   DEFINE THE INSTALL PROCESS
 # ----------------------------------------------------------------------------
 
-# On Windows the DLLs the programs load from the toolchain (none when they are
-# linked -static) are installed beside them: cmake/V32WindowsRuntime.cmake.
-# CMake does not do this when cross-compiling (from Linux, say).
-if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
-    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/V32WindowsRuntime.cmake")
-    install(TARGETS v32cc
-            RUNTIME_DEPENDENCIES ${V32_WINDOWS_RUNTIME_OPTIONS}
-            RUNTIME DESTINATION "${V32CC_INSTALL_BINDIR}"
-            COMPONENT binaries)
-else()
-    install(TARGETS v32cc
-            RUNTIME DESTINATION "${V32CC_INSTALL_BINDIR}"
-            COMPONENT binaries)
-endif()
+install(TARGETS v32cc
+        RUNTIME DESTINATION "${V32CC_INSTALL_BINDIR}"
+        COMPONENT binaries)
 
 # the headers: the whole inc/ tree except the compiler's own v32cc.h
 install(DIRECTORY inc/

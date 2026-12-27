@@ -636,7 +636,7 @@ mancheck:
 	@status=0; for f in $(MANPAGES); do \
 	   LC_ALL=C awk -v v='$(VERSION)' "$$MANCHECK_AWK" "$$f" || status=1; \
 	 done; \
-	 if command -v mandoc >/dev/null 2>&1; then mandoc -Tlint -Wwarning $(MANPAGES) || status=1; fi; \
+	 if command -v mandoc >/dev/null 2>&1; then mandoc -Tlint $(MANPAGES) || status=1; fi; \
 	 if command -v groff >/dev/null 2>&1 || command -v nroff >/dev/null 2>&1; then \
 	   if man --version >/dev/null 2>&1; then for f in $(MANPAGES); do man -l "$$f" >/dev/null || status=1; done; fi; \
 	 fi; \

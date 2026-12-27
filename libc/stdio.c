@@ -625,6 +625,24 @@ static size_t fread_u(void *buf, size_t size, size_t count, FILE *f)
         return 0;
     /* a word may be -1, which is EOF too: only the stream's flags tell the end of the file and an error from it */
     f->eof = f->err = 0;
+    if (f->kind == 1 && (f->mode & 1)) {        /* a memory file: all at once */
+        if (f->ungot) {
+            out[got++] = f->ungot - 1;
+            f->ungot = 0;
+        }
+        c = f->vf->len - f->pos;
+        if (c > (int)(total - got))
+            c = (int)(total - got);
+        if (c > 0) {
+            memcpy(out + got, f->vf->data + f->pos, c);
+            f->pos += c;
+            got += c;
+        }
+        if (got < total)
+            f->eof = 1;
+        f->err = err;
+        return got / size;
+    }
     while (got < total) {
         c = fgetc_u(f);
         if (c == EOF && (f->eof || f->err))
@@ -642,6 +660,20 @@ static size_t fwrite_u(const void *buf, size_t size, size_t count, FILE *f)
     int err = f->err;
     if (size == 0 || count == 0)
         return 0;
+    if (f->kind == 1 && (f->mode & 2) && !f->vf->sink) {
+        if (f->mode & 4)
+            f->pos = f->vf->len;
+        if (vf_reserve(f->vf, f->pos + (int)total)) {   /* a memory file with room: all at once (without: word by word, as far as it goes) */
+            if (f->pos > f->vf->len)            /* seeking past the end leaves zeros */
+                memset(f->vf->data + f->vf->len, 0, f->pos - f->vf->len);
+            memcpy(f->vf->data + f->pos, in, total);
+            f->pos += (int)total;
+            if (f->pos > f->vf->len)
+                f->vf->len = f->pos;
+            f->vf->dirty = 1;
+            return count;
+        }
+    }
     f->err = 0;                                 /* as in fread: a word of -1 is no error */
     for (i = 0; i < total; i++)
         if (fputc_u(in[i], f) == EOF && f->err)
