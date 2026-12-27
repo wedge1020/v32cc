@@ -652,12 +652,13 @@ static void write_leaf(struct InitData *d, Initializer *init, Type *ty, int off)
     Node *e;
     if (!init->expr)
         return;
-    if (opt_stock_dialect && !is_aggregate(ty) && current_init_obj && needs_runtime(init->expr)) {
-        /* the word stays 0 in the image; the unit's __v32_dyninit stores the value before main (parse_decl.c) */
+    if (opt_stock_dialect && current_init_obj && needs_runtime(init->expr)) {
+        /* the word (of a struct copied from another: the words) stays 0 in the image; the unit's __v32_dyninit stores the
+         * value before main (parse_decl.c) */
         Obj *var = current_init_obj;
         Token *t = init->expr->tok;
         Node *lv;
-        if (off == 0 && !is_aggregate(var->ty))
+        if (ty == var->ty)              /* the whole object, not its first element or member */
             lv = new_var_node(var, t);
         else {
             Node *a = new_unary(ND_ADDR, new_var_node(var, t), t);

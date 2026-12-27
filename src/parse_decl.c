@@ -1621,6 +1621,7 @@ static void global_variable(Token **rest, Token *tok, Type *basety, VarAttr *att
             var->is_definition = 1;
             var->is_tentative = 0;
             current_init_obj = var;
+            cur_off = max_off = 0;      /* temporaries: in the frame of __v32_dyninit, if it is one that runs */
             gvar_initializer(&tok, tok->next, var);
             current_init_obj = NULL;
             if (is_const_object(var->ty) && !opt_stock_dialect)    /* (stock: const data stays in RAM) */
@@ -2085,6 +2086,7 @@ static void parse_begin(void)
  * as the stock compiler runs them. */
 static Node dyn_head, *dyn_tail;
 static Vec dyn_vars;
+static int dyn_size;        /* the frame of __v32_dyninit: what the initializers need for temporaries (a struct that a call returns) */
 
 void add_dyn_init(Obj *var, Node *stmt)
 {
@@ -2092,6 +2094,8 @@ void add_dyn_init(Obj *var, Node *stmt)
     if (!dyn_tail)
         dyn_tail = &dyn_head;
     dyn_tail = dyn_tail->next = stmt;
+    if (max_off > dyn_size)
+        dyn_size = max_off;
     for (k = 0; k < dyn_vars.len; k++)
         if (dyn_vars.data[k] == var)
             return;
@@ -2115,7 +2119,7 @@ static void finish_dyn_init(void)
     blk = new_node(ND_BLOCK, dyn_head.next->tok);
     blk->body = dyn_head.next;
     fn->body = blk;
-    fn->stack_size = 0;
+    fn->stack_size = dyn_size;
     current_fn = fn;
     current_init_obj = NULL;
     for (k = 0; k < dyn_vars.len; k++) {            /* what the stores and the expressions refer to */
@@ -2130,6 +2134,7 @@ static void finish_dyn_init(void)
     dyn_head.next = NULL;
     dyn_tail = NULL;
     dyn_vars.len = 0;
+    dyn_size = 0;
 }
 
 static Program *parse_end(void)
