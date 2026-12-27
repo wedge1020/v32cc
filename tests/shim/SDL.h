@@ -12,6 +12,7 @@
 #endif
 inline int SDL_Init(unsigned) { return 0; }
 inline void SDL_Quit() {}
+inline void SDL_SetMainReady() {}   // called since ComputerSoftware 2752f54 (Dec 27, 2026), with SDL_MAIN_HANDLED
 inline void SDL_free(void* p) { std::free(p); }
 inline char* SDL_GetBasePath() {
     char buf[PATH_MAX];
