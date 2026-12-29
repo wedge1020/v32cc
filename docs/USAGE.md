@@ -327,7 +327,7 @@ compiler's) and writes the XML, and the scripts that build the cartridge, itself
 | `#texture NAME "path/image.png"` | Adds a texture. `NAME` becomes a macro for its index (0, 1, 2, ... in order of appearance; the same file again keeps its index). |
 | `#sound NAME "path/sound.wav"` | The same for a sound. |
 | `#tone NAME "path/music.tone"` | V32SYNTH: reads the `.tone` file, adds one `#sound` per waveform it uses, puts the bank in ROM and defines `NAME_song`, `NAME_instrument`, ... for `synth_play` and the rest of `<v32synth.h>` ([SYNTH.md](SYNTH.md)). |
-| `#tilemap NAME "level.tmx" ["Layer"]` | A layer of a Tiled map as `static const int NAME[height][width]` in ROM, with `NAME_WIDTH` ... (below). |
+| `#tilemap NAME "level.tmx" ["Layer"]`, `"ground.vmap" WIDTH [HEIGHT]` | A layer of a Tiled map (or a converted `.vmap`) as `static const int NAME[height][width]` in ROM, with `NAME_WIDTH` ... (below). |
 
 Put them in one header that every unit includes. `src/game.h`:
 
@@ -394,6 +394,21 @@ The file is looked for like that of the other directives (below); a full path is
 Base64 (plain, zlib or gzip) or XML. A missing file or layer, a damaged or infinite map, and a second `#tilemap` of the same name with
 another file or layer are errors; the same line again (a header read twice) is ignored. `-E` writes the array out, so its output no
 longer needs the `.tmx`.
+
+**Maps already converted (`.vmap`).** The stock `tiled2vircon` and `MEDIAtoVIRCON map.tmx` write one `.vmap` for each layer: only the
+tile numbers, a 32-bit word each, row by row.
+
+```c
+#tilemap GROUND "ground.vmap" 40 30        // 40 x 30 tiles
+#tilemap SKY "sky.vmap" 40                 // 40 wide; the height is worked out
+```
+
+The file does not say how wide the map is, so `WIDTH` is needed, in tiles; `HEIGHT` is checked if given. Both are plain whole numbers,
+not macros. Give both: a wrong width that happens to divide the number of tiles gives a skewed map unnoticed. There is
+`GROUND_WIDTH` and `GROUND_HEIGHT`, but no tile size. A number below 0 stays as it is. A missing width, a size the tiles do not fill and
+a file that is no `.vmap` (empty, or not 4 bytes per tile) are errors. `tiled2vircon` writes 0 for a tile flipped horizontally; releases
+up to v26.11.05 also write a broken file from a map whose Tile Layer Format is Base64 (use CSV there, or `MEDIAtoVIRCON`). If you
+have the `.tmx`, naming that is simpler.
 
 ### The ROM definition: `--rom-xml`
 

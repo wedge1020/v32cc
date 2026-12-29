@@ -343,7 +343,7 @@ v32c++; ninguna es del compilador de serie) y escribe él mismo el XML y los scr
 | `#texture NAME "path/image.png"` | Añade una textura. `NAME` se convierte en una macro con su índice (0, 1, 2, ... por orden de aparición; el mismo archivo otra vez conserva su índice). |
 | `#sound NAME "path/sound.wav"` | Lo mismo para un sonido. |
 | `#tone NAME "path/music.tone"` | V32SYNTH: lee el archivo `.tone`, añade un `#sound` por cada forma de onda que usa, coloca el banco en la ROM y define `NAME_song`, `NAME_instrument`, ... para `synth_play` y el resto de `<v32synth.h>` ([SYNTH.md](SYNTH.md)). |
-| `#tilemap NAME "level.tmx" ["Layer"]` | Una capa de un mapa de Tiled como `static const int NAME[alto][ancho]` en la ROM, con `NAME_WIDTH` ... (abajo). |
+| `#tilemap NAME "level.tmx" ["Layer"]`, `"ground.vmap" WIDTH [HEIGHT]` | Una capa de un mapa de Tiled (o un `.vmap` ya convertido) como `static const int NAME[alto][ancho]` en la ROM, con `NAME_WIDTH` ... (abajo). |
 
 Póngalas en una cabecera que incluyan todas las unidades. `src/game.h`:
 
@@ -411,6 +411,22 @@ El archivo se busca como el de las demás directivas (abajo); se acepta una ruta
 pueden ser CSV, Base64 (sin comprimir, zlib o gzip) o XML. Un archivo o capa que faltan, un mapa dañado o infinito, y un segundo
 `#tilemap` con el mismo nombre y otro archivo o capa son errores; la misma línea repetida (una cabecera leída dos veces) se ignora.
 `-E` escribe el array, así que su salida ya no necesita el `.tmx`.
+
+**Mapas ya convertidos (`.vmap`).** El `tiled2vircon` de serie y `MEDIAtoVIRCON map.tmx` escriben un `.vmap` por capa: solo los
+números de baldosa, una palabra de 32 bits cada uno, fila por fila.
+
+```c
+#tilemap GROUND "ground.vmap" 40 30        // 40 x 30 baldosas
+#tilemap SKY "sky.vmap" 40                 // 40 de ancho; el alto se calcula
+```
+
+El archivo no dice lo ancho que es el mapa, así que `WIDTH` hace falta, en baldosas; `HEIGHT`, si se da, se comprueba. Los dos son
+números enteros escritos tal cual, no macros. Dé los dos: un ancho equivocado que divida el número de baldosas da un mapa torcido sin
+que se note. Hay `GROUND_WIDTH` y `GROUND_HEIGHT`, pero no el tamaño de baldosa. Un número menor que 0 se queda como está. Falta de
+ancho, un tamaño que las baldosas no llenan y un archivo que no es un `.vmap` (vacío, o sin 4 bytes por baldosa) son errores.
+`tiled2vircon` escribe 0 por una baldosa volteada en horizontal; las versiones hasta la v26.11.05 además escriben un archivo dañado
+a partir de un mapa cuyo formato de capa de baldosas es Base64 (use CSV, o `MEDIAtoVIRCON`). Si tiene el `.tmx`, es más sencillo
+nombrar ese.
 
 ### La definición de ROM: `--rom-xml`
 

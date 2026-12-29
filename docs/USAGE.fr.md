@@ -351,7 +351,7 @@ celles de v32c++ ; aucune n'est du compilateur officiel) et écrit lui-même le 
 | `#texture NAME "path/image.png"` | Ajoute une texture. `NAME` devient une macro pour son indice (0, 1, 2, ... dans l'ordre d'apparition ; le même fichier une seconde fois garde son indice). |
 | `#sound NAME "path/sound.wav"` | De même pour un son. |
 | `#tone NAME "path/music.tone"` | V32SYNTH : lit le fichier `.tone`, ajoute un `#sound` par forme d'onde utilisée, place la banque en ROM et définit `NAME_song`, `NAME_instrument`, ... pour `synth_play` et le reste de `<v32synth.h>` ([SYNTH.md](SYNTH.md)). |
-| `#tilemap NAME "level.tmx" ["Layer"]` | Une couche d'une carte Tiled comme `static const int NAME[hauteur][largeur]` en ROM, avec `NAME_WIDTH` ... (ci-dessous). |
+| `#tilemap NAME "level.tmx" ["Layer"]`, `"ground.vmap" WIDTH [HEIGHT]` | Une couche d'une carte Tiled (ou un `.vmap` déjà converti) comme `static const int NAME[hauteur][largeur]` en ROM, avec `NAME_WIDTH` ... (ci-dessous). |
 
 Mettez-les dans un seul en-tête que chaque unité inclut. `src/game.h` :
 
@@ -419,6 +419,22 @@ Le fichier est cherché comme celui des autres directives (ci-dessous) ; un chem
 d'une couche peuvent être en CSV, en Base64 (brut, zlib ou gzip) ou en XML. Un fichier ou une couche manquants, une carte abîmée ou
 infinie, et un second `#tilemap` du même nom avec un autre fichier ou une autre couche sont des erreurs ; la même ligne répétée (un
 en-tête lu deux fois) est ignorée. `-E` écrit le tableau, sa sortie n'a donc plus besoin du `.tmx`.
+
+**Cartes déjà converties (`.vmap`).** L'outil officiel `tiled2vircon` et `MEDIAtoVIRCON map.tmx` écrivent un `.vmap` par couche :
+seulement les numéros de tuile, un mot de 32 bits chacun, ligne par ligne.
+
+```c
+#tilemap GROUND "ground.vmap" 40 30        // 40 x 30 tuiles
+#tilemap SKY "sky.vmap" 40                 // 40 de large ; la hauteur est calculée
+```
+
+Le fichier ne dit pas la largeur de la carte : `WIDTH` est donc nécessaire, en tuiles ; `HEIGHT`, si elle est donnée, est vérifiée.
+Les deux sont des nombres entiers écrits tels quels, pas des macros. Donnez les deux : une largeur fausse qui divise le nombre de
+tuiles donne une carte décalée sans que cela se voie. Il y a `GROUND_WIDTH` et `GROUND_HEIGHT`, mais pas la taille des tuiles. Un
+nombre inférieur à 0 reste tel quel. Une largeur absente, une taille que les tuiles ne remplissent pas et un fichier qui n'est pas un
+`.vmap` (vide, ou pas 4 octets par tuile) sont des erreurs. `tiled2vircon` écrit 0 pour une tuile retournée horizontalement ; les
+versions jusqu'à la v26.11.05 écrivent aussi un fichier abîmé à partir d'une carte dont le format de calque de tuiles est Base64
+(utilisez CSV, ou `MEDIAtoVIRCON`). Si vous avez le `.tmx`, il est plus simple de nommer celui-là.
 
 ### La définition de ROM : `--rom-xml`
 

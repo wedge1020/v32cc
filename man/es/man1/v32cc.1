@@ -1,5 +1,5 @@
 '\" -*- coding: UTF-8 -*-
-.TH V32CC 1 "27 de diciembre de 2026" "v32cc 20261227-dev" "Manual de v32cc"
+.TH V32CC 1 "29 de diciembre de 2026" "v32cc 20261229-dev" "Manual de v32cc"
 .SH NOMBRE
 v32cc \- compilador y enlazador de C para la consola Vircon32
 .SH SINOPSIS
@@ -1032,6 +1032,7 @@ y las directivas de Vircon32
 .BI "#texture " NOMBRE " \(dqarchivo\(dq" ,
 .BI "#sound " NOMBRE " \(dqarchivo\(dq" ,
 .BI "#tilemap " NOMBRE " \(dqnivel.tmx\(dq [\(dqCapa\(dq]" ,
+.BI "#tilemap " NOMBRE " \(dqground.vmap\(dq " "ANCHO [ALTO]" ,
 .BI "#tone " NOMBRE " \(dqarchivo.tone\(dq" ,
 .BI "#title \(dq" texto \(dq
 y
@@ -1073,6 +1074,12 @@ Los números de baldosa son los de
 El archivo se busca como los demás, y
 .B \-MD
 lo incluye.
+Un
+.B .vmap
+ya convertido (solo los números de baldosa) se nombra igual, seguido de su tamaño en baldosas,
+.IR ANCHO " [" ALTO ],
+en números enteros escritos tal cual: el archivo no dice lo ancho que es el mapa, y no hay macros
+.BR _TILE_ .
 .B #tone
 lee un archivo de V32SYNTH (instrumentos, canciones y efectos de sonido), añade un
 .B #sound

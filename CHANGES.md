@@ -2,8 +2,16 @@
 
 The dated history of v32cc, newest first. It was kept as "status snapshot" paragraphs in NOTES.md; the paragraphs are moved
 here unchanged (square brackets mark a later remark). NOTES.md holds the current status and the to-do list. The version string
-(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261227-dev`. The first release will be cut from the entry below
+(`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20261229-dev`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
+
+## 2026-12-29 (version `20261229-dev`; converted maps)
+
+- **`#tilemap NAME "ground.vmap" WIDTH [HEIGHT]`**: the directive now takes a `.vmap`, the converted map that `tiled2vircon` and
+  `MEDIAtoVIRCON` write. The file holds only the tile numbers, so the width in tiles goes after it; the height is worked out, or
+  checked if given. Used like a map from a `.tmx`, without `NAME_TILE_WIDTH` and `NAME_TILE_HEIGHT`. `-MD` lists the file.
+- `src/tmx.c` and `src/tmx.h` (shared by the v32 tools) read `.vmap` files now.
+- Tests: `tests/tilemap.py` and `tests/c/t_tilemap.c` (with `tests/c/tilemap.vmap`). See [docs/USAGE.md](docs/USAGE.md) section 4.
 
 ## 2026-12-27 (version `20261227-dev`; release check)
 

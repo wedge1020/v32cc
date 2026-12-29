@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """`#tilemap NAME "level.tmx" ["Layer"]`: a layer of a Tiled map as `static const int NAME[h][w]` in ROM with the macros
-NAME_WIDTH ...  The values on the console are checked by tests/c/t_tilemap.c (make test); this checks the rest and needs
+NAME_WIDTH ...  Also `#tilemap NAME "ground.vmap" WIDTH [HEIGHT]`, the converted map.  The values on the console are checked by tests/c/t_tilemap.c (make test); this checks the rest and needs
 no assembler or console.
 
 usage: tilemap.py <v32cc> <workdir>
 """
-import os, re, shutil, subprocess, sys
+import os, re, shutil, struct, subprocess, sys
 
 FAILS = 0
 def check(ok, what):
@@ -85,6 +85,37 @@ def main():
     error('#tilemap A "maps/level.tmx"\n#tilemap A "maps/flip.tmx"\n', r'e\.c:2:\d+: error: .*already', 'one name, two files')
     error('#tilemap A "maps/level.tmx"\n#tilemap A "maps/level.tmx" "walls & doors"\n', r'e\.c:2:.*already', 'one name, two layers')
     error('#tilemap "maps/level.tmx"\n', r'e\.c:1:.*needs a name', 'no name')
+
+    # .vmap: little-endian words, no size.  -1 stays; 0x40000000 is a flip mark and goes
+    def vmap(name, data):
+        with open(os.path.join(work, 'maps', name), 'wb') as f: f.write(data)
+    words = struct.pack('<8i', 1, 0, -1, 0x40000005, 7, 8, 9, 10)
+    vmap('g.vmap', words)
+    vmap('h.VMap', words)
+    put('vmap.c', '#tilemap G "maps/g.vmap" 4\n#tilemap G "maps/g.vmap" 4 2\n#tilemap H "maps/h.VMap" 2 4\n'
+                  '#if G_WIDTH != 4 || G_HEIGHT != 2 || H_WIDTH != 2 || H_HEIGHT != 4\n#error size\n#endif\n'
+                  '#if defined G_TILE_WIDTH || defined G_TILE_HEIGHT\n#error tile size\n#endif\n'
+                  'int r;\nvoid main() { r = G[r][r] + H[r][r]; }\n')
+    rc, out = cc('-Wall', '-Wextra', 'vmap.c', '-o', 'vmap.asm', '-MD')
+    check(rc == 0, '.vmap, height omitted and given, the size macros ' + out.strip())
+    if rc == 0:
+        words = '0x00000001, 0x00000000, 0xFFFFFFFF, 0x00000005, 0x00000007, 0x00000008, 0x00000009, 0x0000000A'
+        check(get('vmap.asm').count(words) == 2, '.vmap: the words, -1 kept, the flip mark dropped')
+        check('flip marks dropped; 1 tiles' in out, '.vmap: a warning for the flip mark')
+        check('g.vmap' in get('vmap.d') and 'h.VMap' in get('vmap.d'), '-MD lists the .vmap')
+
+    error('#tilemap A "maps/g.vmap"\n', r'e\.c:1:\d+: error: .*how wide.*has 8 tiles', '.vmap without a width')
+    error('#tilemap A "maps/g.vmap" 3\n', r'e\.c:1:.*has 8 tiles, not rows of 3', 'a width the tiles do not fill')
+    error('#tilemap A "maps/g.vmap" 4 3\n', r'e\.c:1:.*has 8 tiles, not 4 x 3', 'a wrong height')
+    error('#tilemap A "maps/g.vmap" 4\n#tilemap A "maps/g.vmap" 4 3\n', r'e\.c:2:.*not 4 x 3', 'the hint again, wrong height')
+    error('#tilemap A "maps/g.vmap" 4\n#tilemap A "maps/g.vmap" 2\n', r'e\.c:2:.*already', 'one name, two widths')
+    error('#tilemap A "maps/g.vmap" "ground"\n', r'e\.c:1:.*size of the map in tiles', 'a layer name for a .vmap')
+    error('#define W 4\n#tilemap A "maps/g.vmap" W\n', r'e\.c:2:.*whole numbers', 'a macro as the width')
+    vmap('empty.vmap', b'')
+    error('#tilemap A "maps/empty.vmap" 4\n', r'e\.c:1:.*not a \.vmap', 'an empty .vmap')
+    vmap('odd.vmap', b'12345')
+    error('#tilemap A "maps/odd.vmap" 1\n', r'e\.c:1:.*not a \.vmap', 'not 4 bytes per tile')
+    error('#tilemap A "maps/none.vmap" 4\n', r'e\.c:1:.*none\.vmap.*not found', 'a missing .vmap')
 
 if __name__ == '__main__':
     main()

@@ -1602,6 +1602,15 @@ static Token *tone_directive(Token *tok, Token *start)
 /* The #tilemap hints of this translation unit: NAME, the file found, the layer asked for ("" = the first one). */
 static Vec tilemap_names, tilemap_files, tilemap_layers;
 
+/* a whole number from 1 to 1048576, as the size of a .vmap is written; else 0 */
+static int tilemap_number(Token *t)
+{
+    char *s = tok_str(t);
+    int w, h;
+    const char *e = vmap_size(s, &w, &h);
+    return e && !*e && !h ? w : 0;
+}
+
 static char *tok_string(Token *t)
 {
     Buf b;
@@ -1612,9 +1621,9 @@ static char *tok_string(Token *t)
     return b.len ? buf_take(&b) : xstrdup("");
 }
 
-/* #tilemap NAME "level.tmx" ["Layer"].  tok is `tilemap`; returns what follows, with the map's layer as C put in front
+/* #tilemap NAME "level.tmx" ["Layer"], or "ground.vmap" WIDTH [HEIGHT].  tok is `tilemap`; returns what follows, with the map's layer as C put in front
  * of it, `static const int NAME[height][width]` (ROM data, tile numbers as tiled2vircon makes them), and the macros
- * NAME_WIDTH, NAME_HEIGHT, NAME_TILE_WIDTH and NAME_TILE_HEIGHT defined.  The generated tokens sit on the hint's line.
+ * NAME_WIDTH, NAME_HEIGHT, NAME_TILE_WIDTH and NAME_TILE_HEIGHT defined (a .vmap does not say the last two).  The generated tokens sit on the hint's line.
  * __v32cc_rom__ keeps the map in ROM in the stock dialect too, where other const data stays in RAM. */
 static Token *tilemap_directive(Token *tok, Token *start)
 {
@@ -1623,7 +1632,7 @@ static Token *tilemap_directive(Token *tok, Token *start)
     Vec searched;
     TmxLayer map;
     Buf b;
-    int i, x, y;
+    int i, x, y, vmap, size[2] = { 0, 0 };
     file = name->at_bol || name->kind == TK_EOF ? name : name->next;
     for (t = tok->next; !t->at_bol && t->kind != TK_EOF; t = t->next)
         ;
@@ -1631,14 +1640,25 @@ static Token *tilemap_directive(Token *tok, Token *start)
         error_tok(tok, "#tilemap needs a name and a file name string: #tilemap NAME \"level.tmx\" [\"Layer\"]");
         return t;
     }
-    if (!file->next->at_bol && file->next->kind == TK_STR)
-        layer = file->next;
-    last = layer ? layer->next : file->next;
-    if (!last->at_bol && last->kind != TK_EOF)
-        warn_kind(last, "extra-token", "extra tokens at the end of #tilemap");
     n = tok_str(name);
     hint = tok_string(file);
-    want = layer ? tok_string(layer) : "";
+    vmap = vmap_named(hint);
+    last = file->next;
+    if (vmap) {
+        for (i = 0; !last->at_bol && last->kind != TK_EOF; i++, last = last->next)
+            if (i == 2 || last->kind != TK_PPNUM || !(size[i] = tilemap_number(last))) {
+                error_tok(last, "after a .vmap goes the size of the map in tiles, as one or two whole numbers above 0: "
+                                "#tilemap NAME \"ground.vmap\" WIDTH [HEIGHT]");
+                return t;
+            }
+    } else if (!last->at_bol && last->kind == TK_STR) {
+        layer = last;
+        last = last->next;
+    }
+    if (!last->at_bol && last->kind != TK_EOF)
+        warn_kind(last, "extra-token", "extra tokens at the end of #tilemap");
+    /* what tells two hints of one name apart: the layer, or the width (the height is only checked) */
+    want = layer ? tok_string(layer) : vmap ? xformat("%d", size[0]) : "";
     memset(&searched, 0, sizeof searched);
     found = cpp_find_data_file(hint, 1, start->file ? start->file->name : NULL, &searched);
     if (!found) {
@@ -1648,7 +1668,9 @@ static Token *tilemap_directive(Token *tok, Token *start)
     for (i = 0; i < tilemap_names.len; i++)
         if (!strcmp(tilemap_names.data[i], n)) {
             if (strcmp(tilemap_files.data[i], found) || strcmp(tilemap_layers.data[i], want))
-                error_tok(name, "#tilemap: '%s' is already another file or layer", n);
+                error_tok(name, "#tilemap: '%s' is already another file or %s", n, vmap ? "size" : "layer");
+            else if (vmap && size[1] && vmap_read(found, size[0], size[1], &map, err, sizeof err))
+                error_tok(file, "#tilemap: %s", err);
             return t;                           /* the same hint again (a header read twice) */
         }
     {
@@ -1659,7 +1681,8 @@ static Token *tilemap_directive(Token *tok, Token *start)
         perm_leave(sv);
     }
     dep_add(found);
-    if (tmx_read(found, layer ? want : NULL, &map, err, sizeof err)) {
+    if (vmap ? vmap_read(found, size[0], size[1], &map, err, sizeof err)
+             : tmx_read(found, layer ? want : NULL, &map, err, sizeof err)) {
         error_tok(file, "#tilemap: %s", err);
         return t;
     }
@@ -1667,14 +1690,19 @@ static Token *tilemap_directive(Token *tok, Token *start)
         warn_kind(file, "rom-hint", "#tilemap \"%s\": flip marks dropped; %d tiles", hint, map.flipped);
     cpp_define(xformat("%s_WIDTH", n), xformat("%d", map.width));
     cpp_define(xformat("%s_HEIGHT", n), xformat("%d", map.height));
-    cpp_define(xformat("%s_TILE_WIDTH", n), xformat("%d", map.tile_width));
-    cpp_define(xformat("%s_TILE_HEIGHT", n), xformat("%d", map.tile_height));
+    if (!vmap) {
+        cpp_define(xformat("%s_TILE_WIDTH", n), xformat("%d", map.tile_width));
+        cpp_define(xformat("%s_TILE_HEIGHT", n), xformat("%d", map.tile_height));
+    }
     memset(&b, 0, sizeof b);
     buf_printf(&b, "static const __attribute__((__v32cc_rom__)) int %s[%d][%d] = {", n, map.height, map.width);
     for (y = 0; y < map.height; y++) {
         buf_puts(&b, "{");
         for (x = 0; x < map.width; x++)
-            buf_printf(&b, "%u,", map.tiles[(size_t)y * map.width + x]);
+            if (map.tiles[(size_t)y * map.width + x] == 0x80000000u)
+                buf_puts(&b, "-2147483647-1,");
+            else
+                buf_printf(&b, "%d,", (int)map.tiles[(size_t)y * map.width + x]);
         buf_puts(&b, "},");
     }
     buf_puts(&b, "};\n");
@@ -1997,7 +2025,7 @@ static Token *preprocess_run(Token *tok, Stream *st)
         }
 
         if (tok_equal(tok, "tilemap")) {
-            /* #tilemap NAME "level.tmx" ["Layer"]: a layer of a Tiled map as a const array in ROM */
+            /* #tilemap NAME "level.tmx" ["Layer"] or "ground.vmap" WIDTH [HEIGHT]: a tile map as a const array in ROM */
             tok = tilemap_directive(tok, start);
             continue;
         }

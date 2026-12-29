@@ -10,7 +10,7 @@ headers.
 **User guide:** [docs/USAGE.md](docs/USAGE.md): installing, a first cartridge, multi-file projects, cartridge hints, the C
 library, debugging, and porting from the stock compiler. **Every option:** `man v32cc` ([man/man1/v32cc.1](man/man1/v32cc.1)).
 
-`v32cc --version` prints `20261227-dev`. The version is defined once, as `V32CC_VERSION` in `inc/v32cc.h`; `make version VERSION=...`
+`v32cc --version` prints `20261229-dev`. The version is defined once, as `V32CC_VERSION` in `inc/v32cc.h`; `make version VERSION=...`
 stamps it into the man pages and these documents.
 
 ---
@@ -99,7 +99,8 @@ v32cc also writes the ROM definition for `packrom` and `Make.sh` / `Make.bat` sc
 * **Cartridge hints.** `#title`, `#version`, `#texture`, `#sound` in the source; `--rom-xml` writes the `packrom` ROM
   definition and `--build-scripts` the scripts (`Make.sh`, `Make.bat`, a `Makefile`) that convert the assets (PNG and WAV, or other media through MEDIAtoVIRCON) and pack the cartridge.
 * **Tile maps.** `#tilemap LEVEL "level.tmx"` makes a layer of a Tiled map the array `LEVEL[y][x]` in ROM, with `LEVEL_WIDTH`,
-  `LEVEL_HEIGHT` and the tile size as macros; no conversion step ([docs/USAGE.md](docs/USAGE.md), section 4).
+  `LEVEL_HEIGHT` and the tile size as macros; no conversion step. A converted `.vmap` works too: `"ground.vmap" WIDTH [HEIGHT]`
+  ([docs/USAGE.md](docs/USAGE.md), section 4).
 * **Music and sound effects from a `.tone` file.** `#tone tunes "music.tone"` adds V32SYNTH: instruments, songs and
   effects written in MML, played note by note on the SPU by a small player (`synth_play(tunes_theme)`, `synth_update()`
   each frame), a few KB instead of long VSND recordings ([docs/SYNTH.md](docs/SYNTH.md)).

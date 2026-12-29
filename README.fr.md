@@ -12,7 +12,7 @@ fichiers, indications de cartouche, la bibliothèque C, débogage et portage dep
 options :** `man v32cc` ([man/fr/man1/v32cc.1](man/fr/man1/v32cc.1) en français, [man/man1/v32cc.1](man/man1/v32cc.1) en
 anglais).
 
-`v32cc --version` affiche `20261227-dev`. La version est définie une seule fois, sous le nom `V32CC_VERSION` dans
+`v32cc --version` affiche `20261229-dev`. La version est définie une seule fois, sous le nom `V32CC_VERSION` dans
 `inc/v32cc.h` ; `make version VERSION=...` l'inscrit dans les pages de manuel et dans ces documents.
 
 *Les liens vers `docs/USAGE.md` pointent ici vers la traduction française `docs/USAGE.fr.md` ; les autres documents
@@ -106,7 +106,8 @@ construisent toute la cartouche. Voir [docs/USAGE.fr.md](docs/USAGE.fr.md). Un d
 * **Indications de cartouche.** `#title`, `#version`, `#texture`, `#sound` dans la source ; `--rom-xml` écrit la définition de
   ROM de `packrom` et `--build-scripts` les scripts (`Make.sh`, `Make.bat`, un `Makefile`) qui convertissent les ressources (PNG et WAV, ou d'autres formats avec MEDIAtoVIRCON) et empaquettent la cartouche.
 * **Cartes de tuiles.** `#tilemap LEVEL "level.tmx"` fait d'une couche d'une carte Tiled le tableau `LEVEL[y][x]` en ROM, avec
-  `LEVEL_WIDTH`, `LEVEL_HEIGHT` et la taille des tuiles en macros ; aucune conversion ([docs/USAGE.fr.md](docs/USAGE.fr.md), section 4).
+  `LEVEL_WIDTH`, `LEVEL_HEIGHT` et la taille des tuiles en macros ; aucune conversion. Un `.vmap` déjà converti
+  convient aussi : `"ground.vmap" WIDTH [HEIGHT]` ([docs/USAGE.fr.md](docs/USAGE.fr.md), section 4).
 * **Musique et effets sonores depuis un fichier `.tone`.** `#tone tunes "music.tone"` ajoute V32SYNTH : instruments,
   morceaux et effets écrits en MML qu'un petit lecteur joue note par note sur la SPU (`synth_play(tunes_theme)`,
   `synth_update()` à chaque image), quelques Ko au lieu de longs enregistrements VSND ([docs/SYNTH.md](docs/SYNTH.md)).

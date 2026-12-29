@@ -11,7 +11,7 @@ compilador de serie se compilan sin cambios, con las cabeceras de serie.
 indicaciones de cartucho, la biblioteca de C, depuración y portado desde el compilador de serie. **Todas las opciones:**
 `man v32cc` ([man/man1/v32cc.1](man/man1/v32cc.1)).
 
-`v32cc --version` imprime `20261227-dev`. La versión se define una sola vez, como `V32CC_VERSION` en `inc/v32cc.h`; `make version VERSION=...`
+`v32cc --version` imprime `20261229-dev`. La versión se define una sola vez, como `V32CC_VERSION` en `inc/v32cc.h`; `make version VERSION=...`
 la estampa en las páginas de manual y en estos documentos.
 
 Los demás documentos a los que enlaza este archivo (`docs/*.md`, `NOTES.md`, `CHANGES.md`) permanecen en inglés, igual que
@@ -104,7 +104,8 @@ cartucho completo. Véase [docs/USAGE.es.md](docs/USAGE.es.md). Una carpeta que 
 * **Indicaciones de cartucho.** `#title`, `#version`, `#texture`, `#sound` en el código fuente; `--rom-xml` escribe la
   definición de ROM de `packrom` y `--build-scripts` los scripts (`Make.sh`, `Make.bat`, un `Makefile`) que convierten los recursos (PNG y WAV, u otros formatos con MEDIAtoVIRCON) y empaquetan el cartucho.
 * **Mapas de baldosas.** `#tilemap LEVEL "level.tmx"` convierte una capa de un mapa de Tiled en el array `LEVEL[y][x]` en la ROM,
-  con `LEVEL_WIDTH`, `LEVEL_HEIGHT` y el tamaño de baldosa como macros; sin paso de conversión ([docs/USAGE.es.md](docs/USAGE.es.md), sección 4).
+  con `LEVEL_WIDTH`, `LEVEL_HEIGHT` y el tamaño de baldosa como macros; sin paso de conversión. También vale un `.vmap` ya
+  convertido: `"ground.vmap" WIDTH [HEIGHT]` ([docs/USAGE.es.md](docs/USAGE.es.md), sección 4).
 * **Música y efectos de sonido desde un archivo `.tone`.** `#tone tunes "music.tone"` añade V32SYNTH: instrumentos,
   canciones y efectos escritos en MML que un pequeño reproductor toca nota a nota en la SPU (`synth_play(tunes_theme)`,
   `synth_update()` en cada fotograma), unos pocos KB en lugar de largas grabaciones VSND ([docs/SYNTH.md](docs/SYNTH.md)).
