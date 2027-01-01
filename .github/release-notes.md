@@ -24,7 +24,7 @@ Pick the zip for your system: `v32cc-@VERSION@-<os>-<arch>.zip`.
 | Windows | x86_64, arm64 |
 | macOS | x86_64 (Intel), arm64 (Apple silicon), once they are built: GitHub does not always have a Mac free |
 | Linux | x86_64, arm64, armv7 and armv8 (Raspberry Pi) |
-| OpenBSD, Haiku | included when their (optional) builds succeeded |
+| OpenBSD 7.9, Haiku R1/beta6 | included when their (optional) builds succeeded |
 
 Each zip unpacks straight into your `v32tools` folder (`/usr/local/Vircon32/v32tools`, or `C:\Program Files\Vircon32\v32tools` on Windows) and holds `v32cc`, its headers (`include/v32cc/`), the C libraries (`library/v32cc/`), the documentation and the manual pages (`docs/v32cc/`: the README, the user guide `docs/USAGE.md` and the section 1 man pages in English, Spanish (`es/`) and French (`fr/`)). v32cc finds its headers and libraries next to itself, so it works wherever you unpack it. Check a download against `SHA256SUMS.txt`. Everything in the zip is named for v32cc, so it sits beside v32as, v32lua and the other tools, also when a bundle such as the v32tools collection or Vircon32's ExtendedDevTools installs them together; it does not replace the stock `compile` unless you link it under that name. You also need an assembler (`v32as`, a separate project, or the stock `assemble` with `--standard`) and the Vircon32 DevTools (`packrom`, `png2vircon`, `wav2vircon`) on your `PATH` to make cartridges.
 
