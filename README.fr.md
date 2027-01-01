@@ -242,6 +242,12 @@ native exécute `scripts/smoke_test.sh` à partir de la disposition du zip et do
 la construction Linux. Une exécution `release` produit une version brouillon avec les zips, `SHA256SUMS.txt` et le texte de
 `.github/release-notes.md`. `.github/workflows/ci.yml` lance les vérifications légères à chaque push.
 
+**Zips de publication sur votre propre ordinateur.** `make release-build` crée le zip de publication de ce système, le
+teste et le place dans `build/dist/`, comme le workflow de publication ; `make release-upload` l'ajoute à la version
+publiée sur GitHub, avec sa somme de contrôle (il demande d'abord, et a besoin de `gh`). C'est pour quand GitHub n'a
+pas de Mac libre : les zips macOS du workflow sont facultatifs. Sur un Mac, `MAC_ARCH=x86_64` ou `arm64` crée celui de
+l'autre type. `make archive` copie aussi ces zips dans `../`.
+
 Pour publier une version : `make version VERSION=YYYYMMDD` (sans `-dev` ; `V=` fonctionne toujours), ajouter l'entrée à
 CHANGES.md, valider (commit), lancer le workflow avec `build_type: release`, relire le brouillon, publier ; puis
 `make version VERSION=<suivante>-dev`. `make version` seul réinscrit partout la version actuelle de l'en-tête. `make archive` (qui nettoie d'abord)

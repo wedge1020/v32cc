@@ -5,6 +5,18 @@ here unchanged (square brackets mark a later remark). NOTES.md holds the current
 (`v32cc --version`, `V32CC_VERSION` in `inc/v32cc.h`) is `20270101-release`. The first release will be cut from the entry below
 (`make version VERSION=YYYYMMDD` stamps it).
 
+## 2027-01-01 (version `20270101-release`; release zips)
+
+- **`make release-build`** makes this system's release zip in `build/dist`, from a copy of the sources, and tries it out; **`make release-upload`** puts it
+  into the release on GitHub with its checksum. Scripts: `scripts/release-build.sh`, `scripts/release-upload.sh`.
+- `make archive` copies this version's release zips from `build/dist` to `../` before it cleans.
+- **Fix: the release zips.** The workflow stopped at "expected four C library archives" (there are eight since `--long-long=64`), and left out `libv32ll` and
+  `libv32tlsf`, which `--long-long=64` and `--malloc=tlsf` link. Every archive in `bin/lib` is in the zip now, and the zip is tried with both options.
+- `scripts/stage_package.sh` lays out the release zip, for the workflow and for `make release-build`.
+- Release workflow: the macOS zips are optional. They are made by a job of its own (`make release-build`) that the release does not wait for, and join the
+  release when GitHub had a Mac; `with_macos` turns it off. When something else fails, the release is still made, as a draft whose text says what is missing.
+- The macOS tests on every push are in a workflow of their own, `ci-macos.yml`.
+
 ## 2026-12-29 (version `20261229-dev`; converted maps)
 
 - **`#tilemap NAME "ground.vmap" WIDTH [HEIGHT]`**: the directive now takes a `.vmap`, the converted map that `tiled2vircon` and

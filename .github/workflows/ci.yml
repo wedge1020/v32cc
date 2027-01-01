@@ -5,6 +5,7 @@ name: CI
 # release smoke test. On macOS and Windows only the compiler is built (the C
 # library is the same on every host) and the smoke test uses the Linux
 # build's library and compares its outputs with the Linux build's.
+# macOS is in ci-macos.yml: GitHub does not always have a Mac.
 on:
   push:
     branches: ['**']
@@ -68,8 +69,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS (clang)
-            runner: macos-latest
           - name: Windows (MSYS2 UCRT64)
             runner: windows-latest
             windows: true

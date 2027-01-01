@@ -49,6 +49,7 @@
 #                     and the man pages in /usr/local/share/man (may need sudo; PREFIX, VROOT, MANDIR and DESTDIR can be set)
 #   make man-install / man-uninstall   only the man pages (into $(MANDIR), default $(PREFIX)/share/man)
 #   make uninstall / make sysuninstall   remove what the matching install put there
+#   make release-build   this system's release zip, in build/dist; make release-upload puts it into the release
 #   make archive      clean, then zip the sources (without build products) to ../v32cc-project-YYYYMMDD.zip, YYYYMMDD being
 #                     the date part of the version (V32CC_VERSION), not today's date
 #
@@ -739,11 +740,27 @@ clean:
 	@rm -rvf $(BUILD) $(BIN) .*.sw[op] *~ core *.zip *.patch ../$(PROJ)-project.zip ../$(PROJ)-project-*.zip
 	@find . -name __pycache__ -type d -prune -exec rm -rf {} +
 
+# make release-build: this system's release zip, as the release workflow makes it, tried out; into build/dist. It builds a copy of the sources, so
+# bin/ stays as it is. make release-upload: into that release on GitHub, with its checksum (needs gh). For when GitHub has no Mac, for example; on a
+# Mac, MAC_ARCH=x86_64 or arm64 is the other kind. See scripts/release-build.sh and scripts/release-upload.sh
+.PHONY: release-build release-upload keep-release
+release-build:
+	@MAKE="$(MAKE)" sh scripts/release-build.sh
+release-upload:
+	@sh scripts/release-upload.sh $(FILES)
+# for make archive: this version's release zips go beside the archive, before `make clean` deletes them
+keep-release: | $(filter release-build,$(MAKECMDGOALS))
+	@for z in build/dist/v32cc-$(VERSION)-*.zip; do \
+	    [ -f "$$z" ] || continue; n=$${z##*/}; \
+	    cp -p "$$z" "../$$n.part" && mv -f "../$$n.part" "../$$n" || exit 1; echo "copied ../$$n"; \
+	done
+
 # The sources only: no build products (build/, bin/), no bytecode caches, no editor leftovers, no earlier archives,
 # no .git. The dotfiles that belong to the repository (.github/, .gitignore, .gitattributes) are included.
 # The name carries the date part of the version (V32CC_VERSION), e.g. ../v32cc-project-20261126.zip.
 #
-archive: clean
+archive: keep-release
+	@$(MAKE) --no-print-directory clean
 	zip -r ../$(PROJ)-project-$(ARCHDATE).zip . -x '.git/*' 'build/*' 'bin/*' 'build-*/*' 'bin-*/*' '__pycache__/*' '*/__pycache__/*' \
 	    '*.pyc' '*.zip' '*.patch' '*~' '.*.sw[op]' '*.o' '*.d'
 	@echo "wrote ../$(PROJ)-project-$(ARCHDATE).zip"

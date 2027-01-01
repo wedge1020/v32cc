@@ -235,6 +235,12 @@ Windows, macOS y Linux (x86_64, arm64, Raspberry Pi) y, si tienen éxito, OpenBS
 Linux. Una ejecución `release` crea un borrador de versión con los zips, `SHA256SUMS.txt` y el texto de
 `.github/release-notes.md`. `.github/workflows/ci.yml` ejecuta las comprobaciones baratas en cada push.
 
+**Zips de publicación en tu propio ordenador.** `make release-build` crea el zip de publicación de este sistema, lo
+prueba y lo deja en `build/dist/`, como el flujo de trabajo de publicación; `make release-upload` lo añade a la
+versión publicada en GitHub, con su suma de comprobación (pregunta antes, y necesita `gh`). Sirve para cuando GitHub
+no tiene un Mac libre: los zips de macOS del flujo de trabajo son opcionales. En un Mac, `MAC_ARCH=x86_64` o `arm64`
+crea el del otro tipo. `make archive` también copia estos zips a `../`.
+
 Para sacar una versión: `make version VERSION=YYYYMMDD` (sin `-dev`; `V=` sigue valiendo), añada la entrada a CHANGES.md, haga
 commit, ejecute el flujo de trabajo con `build_type: release`, revise el borrador, publíquelo; después
 `make version VERSION=<siguiente>-dev`. `make version` sin más vuelve a sellar en todas partes la versión actual del encabezado. `make archive` (que limpia antes) escribe

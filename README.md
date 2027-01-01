@@ -220,6 +220,11 @@ Raspberry Pi) and, when they succeed, OpenBSD and Haiku. Every native build runs
 and must write byte-for-byte the same output as the Linux build. A `release` run makes a draft release with the zips,
 `SHA256SUMS.txt` and the text of `.github/release-notes.md`. `.github/workflows/ci.yml` runs the cheap checks on every push.
 
+**Release zips on your own computer.** `make release-build` makes this system's release zip, tests it and puts it in
+`build/dist/`, as the release workflow does; `make release-upload` adds it to the release on GitHub, with its checksum
+(it asks first, and needs `gh`). This is for when GitHub has no Mac free: the workflow's macOS zips are optional. On a
+Mac, `MAC_ARCH=x86_64` or `arm64` makes the other kind. `make archive` copies these zips to `../` too.
+
 To cut a release: `make version VERSION=YYYYMMDD` (no `-dev`; `V=` still works), add the entry to CHANGES.md, commit, run the
 workflow with `build_type: release`, review the draft, publish; then `make version VERSION=<next>-dev`. `make version` alone re-stamps the
 header's current version everywhere. `make archive` (which cleans first) writes the sources to `../v32cc-project-YYYYMMDD.zip`, the date being the one in
